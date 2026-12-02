@@ -5,18 +5,24 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
+import '../../models/artifact_location.dart';
 import '../../models/artifact_model.dart';
 import '../../services/supabase_service.dart';
+import '../../services/phone_location.dart';
 import '../../services/ai_service.dart';
 import '../../services/tripo_service.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/model_storage.dart';
 import '../scanner/model_viewer_screen.dart';
 import '../../widgets/angle_gallery.dart';
+import '../../widgets/artifact_location_row.dart';
 import '../../widgets/glass_card.dart';
 
 class ArtifactsScreen extends StatefulWidget {
-  const ArtifactsScreen({super.key});
+  const ArtifactsScreen({super.key, this.locationSource});
+
+  /// Phone GPS; tests pass a fake one.
+  final PhoneLocationSource? locationSource;
 
   @override
   State<ArtifactsScreen> createState() => _ArtifactsScreenState();
@@ -27,9 +33,16 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   final AiService _aiService = AiService();
   final ImagePicker _picker = ImagePicker();
   
-  Future<void> _launchMaps() async {
-    final Uri url = Uri.parse('https://www.google.com/maps/search/?api=1&query=Nazarbayev+Intellectual+School+Almaty+Zhamakaeva+145');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+  late final PhoneLocationSource _locator = widget.locationSource ?? const GeolocatorLocationSource();
+
+  /// Saved locations by artifact id (public.artifact_locations).
+  Map<String, ArtifactLocation> _locations = const {};
+
+  /// Artifact whose location is being taken or saved.
+  String? _locatingId;
+
+  Future<void> _openMap(ArtifactLocation location) async {
+    if (!await launchUrl(location.mapsUri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Не удалось открыть карты')),
@@ -51,6 +64,63 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     super.initState();
     _loadArtifacts();
     _setupRealtime();
+  }
+
+  /// Locations are optional: on a server without the table the list still works.
+  Future<void> _loadLocations() async {
+    try {
+      final locations = await _supabaseService.getArtifactLocations();
+      if (!mounted) return;
+      setState(() => _locations = Map.unmodifiable(mergeLocations(_locations, locations)));
+    } catch (e) {
+      debugPrint('Artifact locations not loaded: $e');
+    }
+  }
+
+  void _putLocation(ArtifactLocation location) {
+    setState(() => _locations = Map.unmodifiable({..._locations, location.artifactId: location}));
+  }
+
+  /// The button on an artifact card: takes the phone's position and saves it.
+  Future<void> _setLocationFromPhone(ArtifactModel artifact) async {
+    if (_locatingId != null) return;
+    setState(() => _locatingId = artifact.id);
+    try {
+      final fix = await _locator.current();
+      final saved = await _supabaseService.setArtifactLocation(ArtifactLocation(
+        artifactId: artifact.id,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        accuracy: fix.accuracy,
+      ));
+      if (!mounted) return;
+      _putLocation(saved);
+      _showSnack(S.current.locationSaved, background: AppColors.mint);
+    } on LocationUnavailable catch (e) {
+      if (mounted) _showSnack(e.message, background: AppColors.red);
+    } catch (e) {
+      if (mounted) _showSnack('${S.current.locationSaveError}: $e', background: AppColors.red);
+    } finally {
+      if (mounted) setState(() => _locatingId = null);
+    }
+  }
+
+  /// Saves the position taken while a new artifact was being analysed. Silent:
+  /// a missing location never fails the new artifact.
+  Future<void> _saveLocationWhenReady(String artifactId, Future<PhoneFix?> fixFuture) async {
+    final fix = await fixFuture;
+    if (fix == null) return;
+    try {
+      final saved = await _supabaseService.setArtifactLocation(ArtifactLocation(
+        artifactId: artifactId,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        accuracy: fix.accuracy,
+      ));
+      if (mounted) _putLocation(saved);
+    } catch (e) {
+      debugPrint('Location of the new artifact not saved: $e');
+    }
   }
 
   void _setupRealtime() {
@@ -82,6 +152,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         _artifacts = data;
         _isLoading = false;
       });
+      unawaited(_loadLocations());
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
@@ -385,6 +456,9 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
     if (image == null || !mounted) return;
 
+    // Taken in parallel with the analysis; null when the phone cannot tell.
+    final fixFuture = tryLocate(_locator);
+
     setState(() {
       _isAiAnalyzing = true;
       _aiProgress = 0;
@@ -412,6 +486,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       };
 
       final newArtifact = await _supabaseService.createArtifact(newArtifactData);
+      unawaited(_saveLocationWhenReady(newArtifact.id, fixFuture));
       if (!mounted) return;
 
       setState(() {
@@ -786,35 +861,11 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                   const SizedBox(height: 12),
                   
                   // Location line
-                  InkWell(
-                    onTap: _launchMaps,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.location_on_rounded, color: AppColors.mint, size: 16),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${S.current.location}: ',
-                            style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
-                          ),
-                          Flexible(
-                            child: Text(
-                              S.current.schoolName,
-                              style: const TextStyle(
-                                color: AppColors.mint, 
-                                fontSize: 12, 
-                                fontWeight: FontWeight.w700,
-                                decoration: TextDecoration.underline,
-                                decorationColor: AppColors.mint,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  ArtifactLocationRow(
+                    location: _locations[artifact.id],
+                    busy: _locatingId == artifact.id,
+                    onOpenMap: _openMap,
+                    onSetFromPhone: () => _setLocationFromPhone(artifact),
                   ),
                   const SizedBox(height: 12),
 

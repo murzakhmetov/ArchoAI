@@ -9,6 +9,14 @@ abstract class AppStrings {
   String get temperature;
   String get humidity;
   String get airQuality;
+  String get airTemperature;
+  String get airHumidity;
+  String get soilTemperature;
+  String get soilMoisture;
+  String get airSection;
+  String get soilSection;
+  String get noData;
+  String get noSoilSensor;
   
   String get currentReading;
   String get optimalRange;
@@ -28,7 +36,16 @@ abstract class AppStrings {
   String get condition;
   String get cracks;
   String get location;
-  String get schoolName;
+  String get locationNotSet;
+  String get locationFromPhone;
+  String get locationUpdateFromPhone;
+  String get locationSaved;
+  String get locationSaveError;
+  String get locationServiceOff;
+  String get locationDenied;
+  String get locationDeniedForever;
+  String get locationTimeout;
+  String locationAccuracy(int meters);
 
   String get average;
   String get peak;
@@ -85,6 +102,14 @@ class RuStrings extends AppStrings {
   @override String get temperature => 'Температура';
   @override String get humidity => 'Влажность';
   @override String get airQuality => 'Качество воздуха';
+  @override String get airTemperature => 'Температура воздуха';
+  @override String get airHumidity => 'Влажность воздуха';
+  @override String get soilTemperature => 'Температура почвы';
+  @override String get soilMoisture => 'Влажность почвы';
+  @override String get airSection => 'Воздух';
+  @override String get soilSection => 'Почва';
+  @override String get noData => 'Нет данных';
+  @override String get noSoilSensor => 'Датчик почвы не прислал данные';
   
   @override String get currentReading => 'ТЕКУЩИЙ ПОКАЗАТЕЛЬ';
   @override String get optimalRange => 'ОПТИМАЛЬНЫЙ ДИАПАЗОН';
@@ -104,7 +129,16 @@ class RuStrings extends AppStrings {
   @override String get condition => 'Состояние';
   @override String get cracks => 'Трещины';
   @override String get location => 'Местоположение';
-  @override String get schoolName => 'НИШ ФМН г. Алматы';
+  @override String get locationNotSet => 'не указано';
+  @override String get locationFromPhone => 'Определить по телефону';
+  @override String get locationUpdateFromPhone => 'Обновить по телефону';
+  @override String get locationSaved => 'Местоположение сохранено';
+  @override String get locationSaveError => 'Не удалось сохранить местоположение';
+  @override String get locationServiceOff => 'Включите геолокацию на телефоне';
+  @override String get locationDenied => 'Нет доступа к геолокации';
+  @override String get locationDeniedForever => 'Доступ к геолокации запрещён: разрешите его в настройках телефона';
+  @override String get locationTimeout => 'Не удалось определить местоположение, попробуйте на улице';
+  @override String locationAccuracy(int meters) => '±$meters м';
 
   @override String get average => 'СРЕДНЕЕ';
   @override String get peak => 'ПИК';
@@ -184,6 +218,14 @@ class EnStrings extends AppStrings {
   @override String get temperature => 'Temperature';
   @override String get humidity => 'Humidity';
   @override String get airQuality => 'Air Quality';
+  @override String get airTemperature => 'Air Temperature';
+  @override String get airHumidity => 'Air Humidity';
+  @override String get soilTemperature => 'Soil Temperature';
+  @override String get soilMoisture => 'Soil Moisture';
+  @override String get airSection => 'Air';
+  @override String get soilSection => 'Soil';
+  @override String get noData => 'No data';
+  @override String get noSoilSensor => 'The soil sensor has not sent data';
   
   @override String get currentReading => 'CURRENT READING';
   @override String get optimalRange => 'OPTIMAL RANGE';
@@ -203,7 +245,16 @@ class EnStrings extends AppStrings {
   @override String get condition => 'Condition';
   @override String get cracks => 'Cracks';
   @override String get location => 'Location';
-  @override String get schoolName => 'NIS PMN Almaty';
+  @override String get locationNotSet => 'not set';
+  @override String get locationFromPhone => 'Use phone location';
+  @override String get locationUpdateFromPhone => 'Update from phone';
+  @override String get locationSaved => 'Location saved';
+  @override String get locationSaveError => 'Could not save the location';
+  @override String get locationServiceOff => 'Turn on location services on the phone';
+  @override String get locationDenied => 'Location permission denied';
+  @override String get locationDeniedForever => 'Location access is blocked: allow it in the phone settings';
+  @override String get locationTimeout => 'Could not get a location fix, try outdoors';
+  @override String locationAccuracy(int meters) => '±$meters m';
 
   @override String get average => 'AVERAGE';
   @override String get peak => 'PEAK';
@@ -266,6 +317,10 @@ class RU {
   static String get temperature => S.current.temperature;
   static String get humidity => S.current.humidity;
   static String get airQuality => S.current.airQuality;
+  static String get airTemperature => S.current.airTemperature;
+  static String get airHumidity => S.current.airHumidity;
+  static String get soilTemperature => S.current.soilTemperature;
+  static String get soilMoisture => S.current.soilMoisture;
   static String get currentReading => S.current.currentReading;
   static String get optimalRange => S.current.optimalRange;
   static String get aboveRecommended => S.current.aboveRecommended;

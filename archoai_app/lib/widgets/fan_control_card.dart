@@ -6,18 +6,18 @@ import 'glass_card.dart';
 
 /// Shows the fan state the ESP32 reports and lets the user override it.
 ///
-/// [telemetry] is what the fans do now; [control] is what the app asked for.
+/// [state] is what the fans do now; [control] is what the app asked for.
 /// Every change goes to [onChanged]; the parent writes it to Firebase.
 class FanControlCard extends StatefulWidget {
   const FanControlCard({
     super.key,
-    required this.telemetry,
+    required this.state,
     required this.control,
     required this.onChanged,
     this.busy = false,
   });
 
-  final BoxTelemetry telemetry;
+  final FanState state;
   final FanControl control;
   final ValueChanged<FanControl> onChanged;
   final bool busy;
@@ -41,15 +41,15 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
   @override
   void didUpdateWidget(covariant FanControlCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.telemetry.fanOn != widget.telemetry.fanOn ||
-        oldWidget.telemetry.fanPower != widget.telemetry.fanPower) {
+    if (oldWidget.state.fanOn != widget.state.fanOn ||
+        oldWidget.state.fanPower != widget.state.fanPower) {
       _syncSpin();
     }
   }
 
   // Spin speed follows the real fan power: 2 s per turn at 1 %, 0.4 s at 100 %.
   void _syncSpin() {
-    final t = widget.telemetry;
+    final t = widget.state;
     if (!t.fanOn || t.fanPower <= 0) {
       _spin.stop();
       return;
@@ -67,7 +67,7 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.telemetry;
+    final t = widget.state;
     final c = widget.control;
     final manual = c.mode == FanMode.manual;
     final spinning = t.fanOn && t.fanPower > 0;

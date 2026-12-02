@@ -1,15 +1,16 @@
-// Data of the "Box" unit: an ESP32 with a DHT sensor and fans, synced through
-// Firebase Realtime Database.
+// Data of the "Box" unit: an ESP32 with a DHT sensor and fans.
 //
-// Database layout (the ESP32 firmware must use the same names):
-//   /box/telemetry  written by the ESP32
-//     temperature  number, °C
-//     humidity     number, %
+// Readings (air temperature and humidity) go to Supabase, table public.box_data
+// (migration 20261203000001): the ESP32 inserts, the app reads.
+//
+// The fans go through Firebase Realtime Database (the ESP32 firmware must use the
+// same names):
+//   /box/state    written by the ESP32
 //     fan_on       bool, fans are spinning now
 //     fan_power    int 0-100, the power the ESP32 applies now
 //     mode         "auto" | "manual", the mode the ESP32 runs in now
 //     updated_at   int, ms since epoch (the ESP32 sends {".sv": "timestamp"})
-//   /box/control    written by the app, read by the ESP32
+//   /box/control  written by the app, read by the ESP32
 //     mode         "auto" (ESP32 decides from its own sensor) | "manual"
 //     enabled      bool, manual mode only: fans on or off
 //     power        int 0-100, manual mode only: fan power in percent
@@ -42,18 +43,44 @@ bool _parseBool(Object? raw, {required bool fallback}) {
   return fallback;
 }
 
-/// What the ESP32 reports: its sensor readings and the real fan state.
-class BoxTelemetry {
-  final double? temperature;
-  final double? humidity;
+/// One row of public.box_data.
+class BoxReading {
+  final int? id;
+  final double temperature;
+  final double humidity;
+  final DateTime createdAt;
+
+  const BoxReading({
+    this.id,
+    required this.temperature,
+    required this.humidity,
+    required this.createdAt,
+  });
+
+  /// Null for a row without usable values.
+  static BoxReading? fromJson(Map<String, dynamic> json) {
+    final temperature = _parseDouble(json['temperature']);
+    final humidity = _parseDouble(json['humidity']);
+    final createdAt = DateTime.tryParse(json['created_at']?.toString() ?? '');
+    if (temperature == null || humidity == null || createdAt == null) return null;
+    final id = json['id'];
+    return BoxReading(
+      id: id is num ? id.toInt() : null,
+      temperature: temperature,
+      humidity: humidity,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// What the ESP32 reports about its fans.
+class FanState {
   final bool fanOn;
   final int fanPower;
   final FanMode mode;
   final DateTime? updatedAt;
 
-  const BoxTelemetry({
-    this.temperature,
-    this.humidity,
+  const FanState({
     this.fanOn = false,
     this.fanPower = 0,
     this.mode = FanMode.auto,
@@ -61,12 +88,10 @@ class BoxTelemetry {
   });
 
   /// Accepts whatever the database returns, including null (empty database).
-  factory BoxTelemetry.fromJson(Object? json) {
-    if (json is! Map) return const BoxTelemetry();
+  factory FanState.fromJson(Object? json) {
+    if (json is! Map) return const FanState();
     final updated = _parseDouble(json['updated_at']);
-    return BoxTelemetry(
-      temperature: _parseDouble(json['temperature']),
-      humidity: _parseDouble(json['humidity']),
+    return FanState(
       fanOn: _parseBool(json['fan_on'], fallback: false),
       fanPower: _parsePower(json['fan_power'], fallback: 0),
       mode: _parseMode(json['mode']),
@@ -75,8 +100,6 @@ class BoxTelemetry {
           : DateTime.fromMillisecondsSinceEpoch(updated.round()),
     );
   }
-
-  bool get hasReadings => temperature != null && humidity != null;
 }
 
 /// What the app asks for. A missing node means auto mode.
@@ -109,17 +132,17 @@ class FanControl {
       };
 }
 
-/// Both nodes of one poll.
-class BoxSnapshot {
-  final BoxTelemetry telemetry;
+/// Both Firebase nodes of one poll.
+class FanSnapshot {
+  final FanState state;
   final FanControl control;
 
-  const BoxSnapshot({required this.telemetry, required this.control});
+  const FanSnapshot({required this.state, required this.control});
 
-  factory BoxSnapshot.fromJson(Object? json) {
+  factory FanSnapshot.fromJson(Object? json) {
     final map = json is Map ? json : const {};
-    return BoxSnapshot(
-      telemetry: BoxTelemetry.fromJson(map['telemetry']),
+    return FanSnapshot(
+      state: FanState.fromJson(map['state']),
       control: FanControl.fromJson(map['control']),
     );
   }

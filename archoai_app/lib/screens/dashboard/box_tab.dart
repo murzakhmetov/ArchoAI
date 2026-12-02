@@ -4,43 +4,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../config/app_colors.dart';
+import '../../config/localization.dart';
 import '../../models/box_data.dart';
-import '../../models/sensor_data.dart';
+import '../../services/box_readings_service.dart';
 import '../../services/box_service.dart';
 import '../../widgets/fan_control_card.dart';
 import '../../widgets/metric_card.dart';
 
 const Duration _pollInterval = Duration(seconds: 3);
-const int _maxHistory = 200;
+const Duration _readingsTimeout = Duration(seconds: 10);
+const int _historyLimit = 100;
+const int _sparklinePoints = 20;
 
-/// Adds a reading to [history] unless it repeats the last one. Returns a new list.
-List<SensorData> appendBoxReading(List<SensorData> history, BoxTelemetry t) {
-  final temperature = t.temperature;
-  final humidity = t.humidity;
-  if (temperature == null || humidity == null) return history;
-  final at = t.updatedAt ?? DateTime.now();
-  if (history.isNotEmpty) {
-    final last = history.last;
-    final sameTime = t.updatedAt != null && last.createdAt == at;
-    final sameValues = t.updatedAt == null &&
-        last.temperature == temperature &&
-        last.humidity == humidity;
-    if (sameTime || sameValues) return history;
-  }
-  final next = [
-    ...history,
-    SensorData(temperature: temperature, humidity: humidity, airQuality: 0, createdAt: at),
-  ];
-  return next.length > _maxHistory ? next.sublist(next.length - _maxHistory) : next;
-}
-
-/// The "Box" tab: air temperature and humidity from the ESP32 and its fans.
+/// The "Box" tab: air temperature and humidity of the Box ESP32 (Supabase) and
+/// its fans (Firebase). The two sources are independent: one failing does not
+/// hide the other.
 class BoxTab extends StatefulWidget {
-  const BoxTab({super.key, this.active = true, this.service});
+  const BoxTab({super.key, this.active = true, this.service, this.readings});
 
-  /// Polls Firebase only while the tab is on screen.
+  /// Polls only while the tab is selected.
   final bool active;
+
+  /// Firebase client of the fans; tests pass a fake one.
   final BoxService? service;
+
+  /// Source of the readings; defaults to the Supabase server in use.
+  final BoxReadingsSource? readings;
 
   @override
   State<BoxTab> createState() => _BoxTabState();
@@ -49,30 +38,42 @@ class BoxTab extends StatefulWidget {
 class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
   late final BoxService _service;
   late final bool _ownsService;
+  late final BoxReadingsSource _readings;
   Timer? _timer;
-  bool _loading = true;
-  bool _fetching = false;
-  String? _error;
-  BoxTelemetry _telemetry = const BoxTelemetry();
+  bool _appResumed = true;
+
+  // Readings (Supabase)
+  bool _readingsLoaded = false;
+  bool _fetchingReadings = false;
+  String? _readingsError;
+  List<BoxReading> _history = const [];
+
+  // Fans (Firebase)
+  bool _fansLoaded = false;
+  // True after the first successful answer: until then the card would show
+  // defaults, and a tap could send a command built on them.
+  bool _fansReady = false;
+  bool _fetchingFans = false;
+  String? _fansError;
+  FanState _fanState = const FanState();
   FanControl _control = const FanControl();
-  List<SensorData> _history = const [];
   // A write in flight: polls must not put the old command back on screen.
   bool _writing = false;
   // Bumped on every write; a poll that started before a write drops its control.
   int _controlVersion = 0;
-  bool _appResumed = true;
 
   @override
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
     _service = widget.service ?? BoxService.fromEnv(dotenv.isInitialized ? dotenv.env : const {});
+    _readings = widget.readings ?? const SupabaseBoxReadings();
     WidgetsBinding.instance.addObserver(this);
   }
 
   // Polls only while BOX is the selected dashboard tab, the app is in the
-  // foreground and TickerMode is on (it is off under a pushed route). A hidden
-  // bottom-bar tab keeps TickerMode on, so the poll continues there.
+  // foreground and TickerMode is on (it is off under a pushed route). The
+  // dashboard passes active=false while another bottom-bar tab is shown.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -116,31 +117,57 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     _timer = null;
   }
 
-  Future<void> _refresh() async {
-    if (_fetching) return;
-    _fetching = true;
+  Future<void> _refresh() => Future.wait([_refreshReadings(), _refreshFans()]);
+
+  Future<void> _refreshReadings() async {
+    if (_fetchingReadings) return;
+    _fetchingReadings = true;
+    try {
+      // A hung request would block every later poll (_fetchingReadings).
+      final rows = await _readings.fetchRecent(limit: _historyLimit).timeout(_readingsTimeout);
+      if (!mounted) return;
+      setState(() {
+        _history = List.unmodifiable(rows);
+        _readingsError = null;
+        _readingsLoaded = true;
+      });
+    } catch (e) {
+      debugPrint('Box readings failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _readingsError = e.toString();
+        _readingsLoaded = true;
+      });
+    } finally {
+      _fetchingReadings = false;
+    }
+  }
+
+  Future<void> _refreshFans() async {
+    if (_fetchingFans) return;
+    _fetchingFans = true;
     final version = _controlVersion;
     final startedDuringWrite = _writing;
     try {
       final snap = await _service.fetch();
       if (!mounted) return;
       setState(() {
-        _telemetry = snap.telemetry;
+        _fanState = snap.state;
         if (!startedDuringWrite && !_writing && version == _controlVersion) {
           _control = snap.control;
         }
-        _history = appendBoxReading(_history, snap.telemetry);
-        _error = null;
-        _loading = false;
+        _fansError = null;
+        _fansLoaded = true;
+        _fansReady = true;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
-        _loading = false;
+        _fansError = e.toString();
+        _fansLoaded = true;
       });
     } finally {
-      _fetching = false;
+      _fetchingFans = false;
     }
   }
 
@@ -166,16 +193,17 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     }
   }
 
-  List<double> _sparkline(double Function(SensorData) pick) {
+  List<double> _sparkline(double Function(BoxReading) pick) {
     final values = _history.map(pick).toList();
-    return values.length > 20 ? values.sublist(values.length - 20) : values;
+    return values.length > _sparklinePoints ? values.sublist(values.length - _sparklinePoints) : values;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
+    if (!_readingsLoaded && !_fansLoaded) {
       return const Center(child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5));
     }
+    final latest = _history.isEmpty ? null : _history.last;
     return RefreshIndicator(
       onRefresh: _refresh,
       color: AppColors.cyan,
@@ -184,37 +212,46 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
         children: [
-          if (_error != null) ...[
-            _ErrorBanner(message: _error!),
+          if (_readingsError != null) ...[
+            _ErrorBanner(text: 'Нет связи с сервером данных: $_readingsError'),
             const SizedBox(height: 12),
           ],
-          if (_telemetry.hasReadings) ...[
+          if (latest != null) ...[
             MetricCard(
-              title: 'Температура воздуха',
-              value: _telemetry.temperature!.toStringAsFixed(1),
+              title: S.current.airTemperature,
+              value: latest.temperature.toStringAsFixed(1),
               unit: '°C',
               icon: Icons.thermostat_outlined,
               accentColor: AppColors.cyan,
-              sparklineData: _sparkline((d) => d.temperature),
+              sparklineData: _sparkline((r) => r.temperature),
             ),
             const SizedBox(height: 12),
             MetricCard(
-              title: 'Влажность',
-              value: _telemetry.humidity!.toStringAsFixed(1),
+              title: S.current.airHumidity,
+              value: latest.humidity.toStringAsFixed(1),
               unit: '%',
               icon: Icons.water_drop_outlined,
               accentColor: AppColors.mint,
-              sparklineData: _sparkline((d) => d.humidity),
+              sparklineData: _sparkline((r) => r.humidity),
             ),
-          ] else if (_error == null)
-            const _NoReadings(),
+          ] else if (_readingsLoaded && _readingsError == null)
+            const _NoReadings()
+          else if (!_readingsLoaded)
+            const _Loading(),
           const SizedBox(height: 16),
-          FanControlCard(
-            telemetry: _telemetry,
-            control: _control,
-            busy: _writing,
-            onChanged: _sendControl,
-          ),
+          if (_fansError != null) ...[
+            _ErrorBanner(text: 'Нет связи с Firebase: $_fansError'),
+            const SizedBox(height: 12),
+          ],
+          if (_fansReady)
+            FanControlCard(
+              state: _fanState,
+              control: _control,
+              busy: _writing,
+              onChanged: _sendControl,
+            )
+          else if (_fansError == null)
+            const _Loading(),
         ],
       ),
     );
@@ -222,8 +259,8 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message});
-  final String message;
+  const _ErrorBanner({required this.text});
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -239,12 +276,27 @@ class _ErrorBanner extends StatelessWidget {
           const Icon(Icons.cloud_off_rounded, color: AppColors.textTertiary, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              'Нет связи с Firebase: $message',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-            ),
+            child: Text(text, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 24),
+      child: Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2),
+        ),
       ),
     );
   }
@@ -264,7 +316,7 @@ class _NoReadings extends StatelessWidget {
           Text('Нет данных с ESP32 (Box)', style: TextStyle(color: AppColors.textSecondary, fontSize: 15)),
           SizedBox(height: 6),
           Text(
-            'ESP32 пишет показания в /box/telemetry',
+            'ESP32 пишет показания в таблицу box_data',
             style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
           ),
         ],

@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/box_data.dart';
 import '../models/sensor_data.dart';
+import '../models/artifact_location.dart';
 import '../models/artifact_model.dart';
 import 'backend_service.dart';
 import 'local_storage_service.dart';
@@ -95,6 +97,22 @@ class SupabaseService {
     return SensorData.fromJson(list.first);
   }
 
+  /// Newest Box readings (public.box_data), returned oldest first.
+  Future<List<BoxReading>> getBoxReadings({int limit = 100}) async {
+    final response = await _client
+        .from('box_data')
+        .select('id, temperature, humidity, created_at')
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    return (response as List)
+        .map((json) => BoxReading.fromJson(Map<String, dynamic>.from(json as Map)))
+        .whereType<BoxReading>()
+        .toList()
+        .reversed
+        .toList();
+  }
+
   Stream<List<Map<String, dynamic>>> streamSensorData() {
     return _client
         .from('sensor_data')
@@ -139,6 +157,9 @@ class SupabaseService {
           temperature: 20.0 + (i % 5),
           humidity: 45.0 + (i % 10),
           airQuality: 400.0 + (i * 20),
+          airPpm: 450.0 + (i % 6) * 25,
+          soilMoisture: 42.0 - (i % 8),
+          soilTemperature: 18.0 + (i % 4) * 0.5,
           createdAt: time,
         ));
       }
@@ -447,6 +468,32 @@ class SupabaseService {
         .from('artifacts')
         .update({'image_path': imageUrl})
         .eq('id', artifactId);
+  }
+
+  //  Artifact locations (public.artifact_locations, migration 20261203000002)
+
+  /// Every saved location by artifact id. A separate query on purpose: on a
+  /// server without the table only this call fails, not the artifact list.
+  Future<Map<String, ArtifactLocation>> getArtifactLocations() async {
+    final response = await _client
+        .from('artifact_locations')
+        .select('artifact_id, latitude, longitude, accuracy, updated_at');
+    final locations = <String, ArtifactLocation>{};
+    for (final row in response as List) {
+      final loc = ArtifactLocation.fromJson(Map<String, dynamic>.from(row as Map));
+      if (loc != null) locations[loc.artifactId] = loc;
+    }
+    return locations;
+  }
+
+  /// Saves (or replaces) the location of an artifact and returns the stored row.
+  Future<ArtifactLocation> setArtifactLocation(ArtifactLocation location) async {
+    final row = await _client
+        .from('artifact_locations')
+        .upsert(location.toUpsertJson(), onConflict: 'artifact_id')
+        .select('artifact_id, latitude, longitude, accuracy, updated_at')
+        .single();
+    return ArtifactLocation.fromJson(row) ?? location;
   }
 
   Future<ArtifactModel> createArtifact(Map<String, dynamic> data) async {
