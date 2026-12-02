@@ -40,12 +40,11 @@ void main() {
   });
 
   group('MetricCard', () {
-    Widget card({String status = 'NORMAL', List<double>? sparkline, VoidCallback? onTap}) {
+    Widget card({List<double>? sparkline, VoidCallback? onTap}) {
       return _host(MetricCard(
         title: 'Temperature',
         value: '21.5',
         unit: '°C',
-        status: status,
         icon: Icons.thermostat_outlined,
         sparklineData: sparkline,
         onTap: onTap,
@@ -60,13 +59,11 @@ void main() {
       expect(find.text('°C'), findsOneWidget);
     });
 
-    testWidgets('shows a status badge only when the status is not NORMAL', (tester) async {
-      await tester.pumpWidget(card(status: 'NORMAL'));
+    testWidgets('never shows a status badge', (tester) async {
+      await tester.pumpWidget(card());
       expect(find.byType(StatusBadge), findsNothing);
-
-      await tester.pumpWidget(card(status: 'WARNING'));
-      expect(find.byType(StatusBadge), findsOneWidget);
-      expect(find.text('WARNING'), findsOneWidget);
+      expect(find.text('WARNING'), findsNothing);
+      expect(find.text('CRITICAL'), findsNothing);
     });
 
     testWidgets('draws a sparkline with MIN and MAX captions from two points up', (tester) async {
@@ -98,18 +95,19 @@ void main() {
   // The screens below run without Supabase and without a network: Supabase and the
   // AI client are not initialised, so their calls fail fast and the screens must cope.
   group('screens without a backend', () {
-    testWidgets('dashboard shows no verdict while loading, then offline instead of LIVE', (tester) async {
+    testWidgets('dashboard has Spike and Box tabs and no online/offline badge', (tester) async {
       await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
 
-      // First load still running.
-      expect(find.text('LIVE'), findsNothing);
-      expect(find.text('НЕ В СЕТИ'), findsNothing);
+      expect(find.text('SPIKE'), findsOneWidget);
+      expect(find.text('BOX'), findsOneWidget);
 
       // The load fails because Supabase is not initialised: there is no reading.
       await tester.pump();
       expect(find.text('Ошибка загрузки данных'), findsOneWidget);
-      expect(find.text('НЕ В СЕТИ'), findsOneWidget);
+      expect(find.text('НЕ В СЕТИ'), findsNothing);
       expect(find.text('LIVE'), findsNothing);
+      expect(find.text('Условия хранения'), findsNothing);
+      expect(find.text('Статус устройства'), findsNothing);
 
       // The 30 s refresh timer must be harmless, also after the screen is gone.
       await tester.pump(const Duration(seconds: 31));

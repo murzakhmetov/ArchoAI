@@ -242,9 +242,6 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
 
     final double safeMin = _getSafeMin();
     final double safeMax = _getSafeMax();
-    final bool isCurrentOutside = currentVal < safeMin || currentVal > safeMax;
-    final String statusText = _getStatusText(currentVal, safeMin, safeMax);
-    final Color statusColor = isCurrentOutside ? AppColors.amber : AppColors.mint;
     final ChartRange range = computeChartRange(
       values,
       safeMin: safeMin,
@@ -303,15 +300,6 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 1,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              statusText.toUpperCase(),
-                              style: TextStyle(
-                                color: statusColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -590,11 +578,11 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
             const SizedBox(height: 32),
             Row(
               children: [
-                Expanded(child: _buildStatItem(RU.average, avg, safeMin, safeMax, Icons.analytics_outlined)),
+                Expanded(child: _buildStatItem(RU.average, avg, Icons.analytics_outlined)),
                 const SizedBox(width: 12),
-                Expanded(child: _buildStatItem(RU.peak, max, safeMin, safeMax, Icons.trending_up_rounded)),
+                Expanded(child: _buildStatItem(RU.peak, max, Icons.trending_up_rounded)),
                 const SizedBox(width: 12),
-                Expanded(child: _buildStatItem(RU.lowest, min, safeMin, safeMax, Icons.trending_down_rounded)),
+                Expanded(child: _buildStatItem(RU.lowest, min, Icons.trending_down_rounded)),
               ],
             ),
             const SizedBox(height: 32),
@@ -662,9 +650,8 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
     );
   }
 
-  Widget _buildStatItem(String label, double val, double min, double max, IconData icon) {
-    final bool isOutside = val < min || val > max;
-    final Color valueColor = isOutside ? AppColors.amber : AppColors.textPrimary;
+  Widget _buildStatItem(String label, double val, IconData icon) {
+    const Color valueColor = AppColors.textPrimary;
     return GlassCard(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -684,10 +671,4 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
   double _getSafeMax() => widget.title == RU.temperature ? 22 : (widget.title == RU.humidity ? 50 : 500);
   // Humidity and air quality cannot go below zero; temperature has no such limit.
   double? _getAxisFloor() => widget.title == RU.temperature ? null : 0;
-
-  String _getStatusText(double val, double min, double max) {
-    if (val < min) return RU.belowRecommended;
-    if (val > max) return RU.aboveRecommended;
-    return RU.optimalRange;
-  }
 }

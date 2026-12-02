@@ -4,10 +4,12 @@ import 'package:intl/intl.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/sensor_data.dart';
+import '../../services/box_service.dart';
 import '../../services/supabase_service.dart';
 import '../../widgets/metric_card.dart';
 import '../chat/ai_chat_screen.dart';
 import '../../widgets/glass_card.dart';
+import 'box_tab.dart';
 import 'metric_detail_screen.dart';
 
 // A reading older than this means the device has stopped reporting.
@@ -24,14 +26,21 @@ bool isDeviceOnline(DateTime? latest, {DateTime? now}) {
   return age >= -_clockSkewTolerance && age < _deviceOnlineThreshold;
 }
 
+/// Spike: the existing sensor unit (Supabase). Box: the ESP32 with fans (Firebase).
+enum DashboardTab { spike, box }
+
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.boxService});
+
+  /// Firebase client of the Box tab; tests pass a fake one.
+  final BoxService? boxService;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  DashboardTab _tab = DashboardTab.spike;
   SensorData? _latestData;
   List<SensorData> _history = [];
   bool _isLoading = true;
@@ -45,8 +54,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _loadData();
-    // Re-render every 30 s so the online badge and the "updated x min ago" text
-    // age even when no new reading arrives.
+    // Re-render every 30 s so the "updated x min ago" text ages even when no new
+    // reading arrives.
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       setState(() {});
@@ -62,8 +71,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  // Safety net for a dead realtime channel: the badge must not claim that the
-  // device is offline only because the stream stopped delivering.
+  // Safety net for a dead realtime channel: fetch the newest reading when the
+  // stream has gone quiet.
   Future<void> _pollLatestIfStale() async {
     if (_pollingLatest || isDeviceOnline(_latestData?.createdAt)) return;
     _pollingLatest = true;
@@ -191,286 +200,311 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isOnline = isDeviceOnline(_latestData?.createdAt);
-    final Color statusColor = isOnline ? AppColors.mint : AppColors.red;
-
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _loadData,
-          color: AppColors.cyan,
-          backgroundColor: AppColors.surface,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              // Header
-              SliverToBoxAdapter(
+        child: Column(
+          children: [
+            _buildHeader(),
+            _buildTabSwitcher(),
+            Expanded(
+              // IndexedStack keeps the Box tab (and its history) alive while Spike is shown.
+              child: IndexedStack(
+                index: _tab.index,
+                children: [
+                  _buildSpikeTab(),
+                  BoxTab(active: _tab == DashboardTab.box, service: widget.boxService),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'ARCHO AI',
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                ),
+              ),
+              Text(
+                RU.dashboard.toUpperCase(),
+                style: TextStyle(
+                  color: AppColors.textSecondary.withValues(alpha: 0.6),
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
+          ),
+          GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const AiChatScreen()),
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.mint.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.mint.withValues(alpha: 0.3)),
+              ),
+              child: const Icon(Icons.psychology_rounded, color: AppColors.mint, size: 22),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabSwitcher() {
+    Widget tab(DashboardTab value, String label, IconData icon) {
+      final selected = _tab == value;
+      return Expanded(
+        child: GestureDetector(
+          key: Key('dashboard-tab-${value.name}'),
+          onTap: () => setState(() => _tab = value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.cyan.withValues(alpha: 0.12) : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected ? AppColors.cyan.withValues(alpha: 0.4) : Colors.transparent,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 16, color: selected ? AppColors.cyan : AppColors.textSecondary),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? AppColors.cyan : AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Row(
+          children: [
+            tab(DashboardTab.spike, 'SPIKE', Icons.sensors_rounded),
+            const SizedBox(width: 4),
+            tab(DashboardTab.box, 'BOX', Icons.inventory_2_outlined),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSpikeTab() {
+    return RefreshIndicator(
+      onRefresh: _loadData,
+      color: AppColors.cyan,
+      backgroundColor: AppColors.surface,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          if (_latestData != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+                child: _buildLastUpdateText(),
+              ),
+            ),
+          // Content
+          if (_isLoading)
+            const SliverFillRemaining(
+              child: Center(
+                child: CircularProgressIndicator(
+                  color: AppColors.cyan,
+                  strokeWidth: 2.5,
+                ),
+              ),
+            )
+          else if (_error != null)
+            SliverFillRemaining(
+              child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                  padding: const EdgeInsets.all(32),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'ARCHO AI',
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 2,
-                                ),
-                              ),
-                              Text(
-                                RU.dashboard.toUpperCase(),
-                                style: TextStyle(
-                                  color: AppColors.textSecondary.withValues(alpha: 0.6),
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Row(
-                            children: [
-                              // Until the first load finishes there is nothing to judge yet;
-                              // skipping the badge avoids a false "offline" flash on startup.
-                              if (!(_isLoading && _latestData == null)) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: statusColor.withValues(alpha: 0.2)),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        isOnline ? 'LIVE' : 'НЕ В СЕТИ',
-                                        style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              GestureDetector(
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (context) => const AiChatScreen()),
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.mint.withValues(alpha: 0.1),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: AppColors.mint.withValues(alpha: 0.3)),
-                                  ),
-                                  child: const Icon(Icons.psychology_rounded, color: AppColors.mint, size: 22),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      Icon(
+                        Icons.cloud_off_rounded,
+                        color: AppColors.textTertiary,
+                        size: 48,
                       ),
-                      if (_latestData != null) ...[
-                        const SizedBox(height: 12),
-                        _buildLastUpdateText(),
-                      ],
+                      const SizedBox(height: 16),
+                      Text(
+                        'Ошибка загрузки данных',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: AppColors.textTertiary,
+                          fontSize: 12,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 24),
+                      TextButton.icon(
+                        onPressed: _loadData,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Повторить'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.cyan,
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
-
-              // Content
-              if (_isLoading)
-                const SliverFillRemaining(
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.cyan,
-                      strokeWidth: 2.5,
+            )
+          else if (_latestData == null)
+            SliverFillRemaining(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.sensors_off_rounded,
+                      color: AppColors.textTertiary,
+                      size: 48,
                     ),
-                  ),
-                )
-              else if (_error != null)
-                SliverFillRemaining(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.cloud_off_rounded,
-                            color: AppColors.textTertiary,
-                            size: 48,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Ошибка загрузки данных',
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _error!,
-                            style: TextStyle(
-                              color: AppColors.textTertiary,
-                              fontSize: 12,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          TextButton.icon(
-                            onPressed: _loadData,
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: const Text('Повторить'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.cyan,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Нет данных с датчиков',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 16,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Подключите устройство ArchoAI',
+                      style: TextStyle(
+                        color: AppColors.textTertiary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  // Temperature card
+                  MetricCard(
+                    title: RU.temperature,
+                    value: _latestData!.temperature.toStringAsFixed(1),
+                    unit: '°C',
+                    icon: Icons.thermostat_outlined,
+                    accentColor: AppColors.cyan,
+                    sparklineData: _extractSparkline(_history, 'temperature'),
+                    onTap: () => _navigateToDetail(
+                      RU.temperature, '°C', Icons.thermostat_outlined, AppColors.cyan
+                    ),
                   ),
-                )
-              else if (_latestData == null)
-                SliverFillRemaining(
-                  child: Center(
+                  const SizedBox(height: 12),
+
+                  // Humidity card
+                  MetricCard(
+                    title: RU.humidity,
+                    value: _latestData!.humidity.toStringAsFixed(1),
+                    unit: '%',
+                    icon: Icons.water_drop_outlined,
+                    accentColor: AppColors.mint,
+                    sparklineData: _extractSparkline(_history, 'humidity'),
+                    onTap: () => _navigateToDetail(
+                      RU.humidity, '%', Icons.water_drop_outlined, AppColors.mint
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Air Quality card
+                  MetricCard(
+                    title: RU.airQuality,
+                    value: _latestData!.airQuality.toStringAsFixed(0),
+                    unit: 'PPM',
+                    icon: Icons.air_rounded,
+                    accentColor: AppColors.amber,
+                    sparklineData: _extractSparkline(_history, 'air_quality'),
+                    onTap: () => _navigateToDetail(
+                      RU.airQuality, 'PPM', Icons.air_rounded, AppColors.amber
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Summary card
+                  GlassCard(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.sensors_off_rounded,
-                          color: AppColors.textTertiary,
-                          size: 48,
-                        ),
-                        const SizedBox(height: 16),
                         const Text(
-                          'Нет данных с датчиков',
+                          'СВОДКА ПО МИКРОКЛИМАТУ',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 16,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.5,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Подключите устройство ArchoAI',
-                          style: TextStyle(
-                            color: AppColors.textTertiary,
-                            fontSize: 12,
-                          ),
+                        const SizedBox(height: 16),
+                        _buildSummaryRow(
+                          'Точек данных (24ч)',
+                          '${_history.length}',
+                          AppColors.textPrimary,
                         ),
                       ],
                     ),
                   ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
-                      // Temperature card
-                      MetricCard(
-                        title: RU.temperature,
-                        value: _latestData!.temperature.toStringAsFixed(1),
-                        unit: '°C',
-                        status: _latestData!.temperatureStatus,
-                        icon: Icons.thermostat_outlined,
-                        accentColor: AppColors.cyan,
-                        sparklineData: _extractSparkline(_history, 'temperature'),
-                        onTap: () => _navigateToDetail(
-                          RU.temperature, '°C', Icons.thermostat_outlined, AppColors.cyan
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Humidity card
-                      MetricCard(
-                        title: RU.humidity,
-                        value: _latestData!.humidity.toStringAsFixed(1),
-                        unit: '%',
-                        status: _latestData!.humidityStatus,
-                        icon: Icons.water_drop_outlined,
-                        accentColor: AppColors.mint,
-                        sparklineData: _extractSparkline(_history, 'humidity'),
-                        onTap: () => _navigateToDetail(
-                          RU.humidity, '%', Icons.water_drop_outlined, AppColors.mint
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Air Quality card
-                      MetricCard(
-                        title: RU.airQuality,
-                        value: _latestData!.airQuality.toStringAsFixed(0),
-                        unit: 'PPM',
-                        status: _latestData!.airQualityStatus,
-                        icon: Icons.air_rounded,
-                        accentColor: AppColors.amber,
-                        sparklineData: _extractSparkline(_history, 'air_quality'),
-                        onTap: () => _navigateToDetail(
-                          RU.airQuality, 'PPM', Icons.air_rounded, AppColors.amber
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Summary card
-                      GlassCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'СВОДКА ПО МИКРОКЛИМАТУ',
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 1.5,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            _buildSummaryRow(
-                              'Условия хранения',
-                              _getOverallStatus(),
-                              _getOverallStatusColor(),
-                            ),
-                            const SizedBox(height: 12),
-                            _buildSummaryRow(
-                              'Точек данных (24ч)',
-                              '${_history.length}',
-                              AppColors.textPrimary,
-                            ),
-                            const SizedBox(height: 12),
-                            _buildSummaryRow(
-                              'Статус устройства',
-                              isOnline ? 'Подключено' : 'Не в сети',
-                              statusColor,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 100),
-                    ]),
-                  ),
-                ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 100),
+                ]),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -520,29 +554,5 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ],
     );
-  }
-
-  String _getOverallStatus() {
-    if (_latestData == null) return 'Неизвестно';
-    final statuses = [
-      _latestData!.temperatureStatus,
-      _latestData!.humidityStatus,
-      _latestData!.airQualityStatus,
-    ];
-    if (statuses.contains('CRITICAL')) return 'Критично';
-    if (statuses.contains('WARNING')) return 'Внимание';
-    return 'Оптимально';
-  }
-
-  Color _getOverallStatusColor() {
-    final status = _getOverallStatus();
-    switch (status) {
-      case 'Критично':
-        return AppColors.red;
-      case 'Внимание':
-        return AppColors.amber;
-      default:
-        return AppColors.mint;
-    }
   }
 }

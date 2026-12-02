@@ -1,0 +1,86 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../models/box_data.dart';
+
+/// Database of the Box unit unless FIREBASE_DB_URL in .env names another one.
+const String defaultFirebaseDbUrl =
+    'https://wro-final-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+/// Reads and writes the Box nodes through the Firebase Realtime Database REST
+/// API, so the app needs no native Firebase setup (google-services.json).
+class BoxService {
+  BoxService({
+    String? databaseUrl,
+    this.authToken,
+    http.Client? client,
+    this.timeout = const Duration(seconds: 8),
+  })  : baseUrl = _normalize(databaseUrl),
+        _client = client ?? http.Client();
+
+  /// Builds the service from .env: FIREBASE_DB_URL and, when the database rules
+  /// require it, FIREBASE_DB_AUTH (an ID token or a database secret).
+  factory BoxService.fromEnv(Map<String, String> env, {http.Client? client}) {
+    final token = env['FIREBASE_DB_AUTH']?.trim();
+    return BoxService(
+      databaseUrl: env['FIREBASE_DB_URL'],
+      authToken: token == null || token.isEmpty ? null : token,
+      client: client,
+    );
+  }
+
+  final String baseUrl;
+  final String? authToken;
+  final Duration timeout;
+  final http.Client _client;
+
+  static String _normalize(String? url) {
+    final value = (url ?? '').trim();
+    final chosen = value.isEmpty ? defaultFirebaseDbUrl : value;
+    return chosen.endsWith('/') ? chosen.substring(0, chosen.length - 1) : chosen;
+  }
+
+  Uri _uri(String path) => Uri.parse('$baseUrl/$path.json').replace(
+        queryParameters: authToken == null ? null : {'auth': authToken!},
+      );
+
+  /// Telemetry and control in one request.
+  Future<BoxSnapshot> fetch() async {
+    final response = await _client.get(_uri('box')).timeout(timeout);
+    _check(response, 'read');
+    return BoxSnapshot.fromJson(jsonDecode(response.body));
+  }
+
+  /// Writes the fan command; the ESP32 picks it up on its next poll.
+  Future<void> setControl(FanControl control) async {
+    final response = await _client
+        .patch(
+          _uri('box/control'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(control.toJson()),
+        )
+        .timeout(timeout);
+    _check(response, 'write');
+  }
+
+  void _check(http.Response response, String action) {
+    if (response.statusCode >= 200 && response.statusCode < 300) return;
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw BoxServiceException(
+        'Firebase отклонил доступ ($action): проверьте правила базы данных',
+      );
+    }
+    throw BoxServiceException('Firebase: HTTP ${response.statusCode} ($action)');
+  }
+
+  void close() => _client.close();
+}
+
+class BoxServiceException implements Exception {
+  BoxServiceException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}

@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
 import 'glass_card.dart';
-import 'status_badge.dart';
 
 class MetricCard extends StatelessWidget {
   final String title;
   final String value;
   final String unit;
-  final String status;
   final IconData icon;
   final Color? accentColor;
   final List<double>? sparklineData;
@@ -19,7 +17,6 @@ class MetricCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.unit,
-    required this.status,
     required this.icon,
     this.accentColor,
     this.sparklineData,
@@ -63,8 +60,6 @@ class MetricCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (status.toUpperCase() != 'NORMAL')
-                  StatusBadge(label: status, status: status),
               ],
             ),
             const SizedBox(height: 16),
