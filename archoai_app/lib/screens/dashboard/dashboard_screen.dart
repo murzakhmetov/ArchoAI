@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/sensor_data.dart';
@@ -285,15 +286,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'ARCHO AI',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2,
-                ),
-              ),
+              const AppLogo(height: 30),
+              const SizedBox(height: 4),
               Text(
                 RU.dashboard.toUpperCase(),
                 style: TextStyle(

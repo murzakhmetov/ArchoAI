@@ -8,6 +8,7 @@ import 'package:archoai_app/screens/dashboard/dashboard_screen.dart';
 import 'package:archoai_app/services/box_readings_service.dart';
 import 'package:archoai_app/services/box_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
+import 'package:archoai_app/widgets/app_logo.dart';
 import 'package:archoai_app/widgets/metric_card.dart';
 import 'package:archoai_app/widgets/status_badge.dart';
 import 'package:flutter/material.dart';
@@ -454,6 +455,8 @@ void main() {
         expect(find.text(gone), findsNothing, reason: gone);
       }
       expect(find.byType(StatusBadge), findsNothing);
+      expect(find.byType(AppLogo), findsOneWidget);
+      expect(find.text('ARCHO AI'), findsNothing, reason: 'the logo image loads');
 
       await tester.pumpWidget(const SizedBox());
     });

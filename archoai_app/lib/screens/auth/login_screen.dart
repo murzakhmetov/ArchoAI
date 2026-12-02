@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../services/supabase_service.dart';
 import '../../widgets/neon_button.dart';
@@ -79,45 +80,8 @@ class _LoginScreenState extends State<LoginScreen>
               children: [
                 const SizedBox(height: 60),
 
-                // Logo area
-                Center(
-                  child: Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          AppColors.cyan.withValues(alpha: 0.2),
-                          AppColors.background,
-                        ],
-                      ),
-                      border: Border.all(
-                        color: AppColors.cyan.withValues(alpha: 0.3),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.architecture_rounded,
-                      color: AppColors.cyan,
-                      size: 36,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Title
-                const Center(
-                  child: Text(
-                    'ARCHOAI',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 6,
-                    ),
-                  ),
-                ),
+                // Logo
+                const Center(child: AppLogo(width: 280)),
                 const SizedBox(height: 8),
                 Center(
                   child: Text(
