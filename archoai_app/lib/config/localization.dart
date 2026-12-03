@@ -23,6 +23,8 @@ abstract class AppStrings {
   
   String get artifactType;
   String get material;
+  String get dimensions;
+  String get mm;
   String get era;
   String get purpose;
   String get condition;
@@ -99,6 +101,8 @@ class RuStrings extends AppStrings {
   
   @override String get artifactType => 'Тип';
   @override String get material => 'Материал';
+  @override String get dimensions => 'Размеры (Д × Ш × В)';
+  @override String get mm => 'мм';
   @override String get era => 'Эпоха';
   @override String get purpose => 'Назначение';
   @override String get condition => 'Состояние';
@@ -198,6 +202,8 @@ class EnStrings extends AppStrings {
   
   @override String get artifactType => 'Type';
   @override String get material => 'Material';
+  @override String get dimensions => 'Size (L × W × H)';
+  @override String get mm => 'mm';
   @override String get era => 'Era';
   @override String get purpose => 'Purpose';
   @override String get condition => 'Condition';

@@ -97,11 +97,16 @@ def capture_images_from_webcam(count=4):
     return photos
 
 
-def analyze_cracks_with_ml(original_bytes):
+def analyze_cracks_with_ml(original_bytes, real_size=None, size=(256, 256)):
+    """Crack-marked photo. real_size: (width, height) of the photo in mm (the turntable scanner with
+    the OAK-D measures it): the crack sizes are then written in mm, else in pixels. size: the
+    resolution DeepCrack works at."""
     print("\n[2/5] Обработка изображения локальной ML-моделью для разметки...")
     try:
-        result_img, visuals = inference(crack_model, original_bytes, (256, 256), "px")
-        _, encoded_buffer = cv2.imencode('.jpg', result_img)
+        dim, unit = (tuple(real_size), "mm") if real_size else ((256, 256), "px")
+        result_img, visuals = inference(crack_model, original_bytes, dim, unit, size)
+        # DeepCrack works in RGB, OpenCV writes BGR: without the conversion clay looked blue
+        _, encoded_buffer = cv2.imencode('.jpg', cv2.cvtColor(result_img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
         print("Изображение успешно размечено локальной ML-моделью.")
         return encoded_buffer.tobytes()
         
@@ -259,7 +264,8 @@ def generate_3d_model_with_tripo(images_bytes_list):
         return model_tripo_url
 
 
-def analyze_artifact_with_gemini(original_bytes):
+def analyze_artifact_with_gemini(original_bytes, note=None):
+    """note: extra facts for Gemini, e.g. the measured size of the artifact."""
     print("\n[4/5] Отправка ОРИГИНАЛЬНОГО изображения в Gemini API...")
     
     prompt = (
@@ -277,6 +283,8 @@ def analyze_artifact_with_gemini(original_bytes):
         "- crack_percentage: Precise visual estimate of damage/cracks from 0.0 to 100.0 (float).\n\n"
         "Return ONLY the JSON object. No preambles, no markdowns, no backticks."
     )
+    if note:
+        prompt += "\n\nMeasured facts (use them, do not output them): " + note
 
     # Retries and other models when Gemini is busy (503 "high demand"): see gemini_call.py
     response = gemini_call.generate(

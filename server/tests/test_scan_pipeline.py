@@ -58,7 +58,7 @@ class ScanPipelineTests(ServerTestCase):
         self.assertIn("УСПЕХ", output, "the script did not report a successful save:\n" + output[-3000:])
         return name, rows, output
 
-    def check_scan(self, name, rows, output):
+    def check_scan(self, name, rows, output, webcam=True):
         self.assertEqual(len(rows), 1, f"expected one artifact named {name!r}:\n{output[-2000:]}")
         row = rows[0]
         self.assertEqual(row["status"], "complete")
@@ -85,7 +85,8 @@ class ScanPipelineTests(ServerTestCase):
                      ':generateContent"'):
             self.assertIn(call, result, f"the scan did not call {call}")
         self.assertEqual(result.count('"POST", "/v3/files"'), 4, "four photos go to Tripo")
-        self.assertIn('"camera_indexes": [0]', result, "CAMERA_INDEX from the environment was not used")
+        if webcam:
+            self.assertIn('"camera_indexes": [0]', result, "CAMERA_INDEX from the environment was not used")
 
     def test_withbutton_scan_is_stored_on_the_pi(self):
         self.check_scan(*self.run_scan("withbutton.py"))
@@ -109,6 +110,34 @@ class ScanPipelineTests(ServerTestCase):
             self.assertEqual(photo.status_code, 200, url)
             self.assertTrue(photo.content.startswith(b"\xff\xd8\xff"), f"{url} is not a JPEG")
 
+
+    def test_turntable_scan_with_the_oak_d(self):
+        # A fake OAK-D (synthetic cylinder 70 x 70 x 100 mm with its depth): cut-outs, sizes, real scale.
+        name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1")
+        self.check_scan(name, rows, output, webcam=False)
+        row = rows[0]
+        self.assertIn("Фон вырезан на 6 из 6", output, output[-3000:])
+        self.assertAlmostEqual(row["height_mm"], 100, delta=8, msg=output[-1500:])
+        self.assertAlmostEqual(row["length_mm"], 70, delta=8)
+        self.assertAlmostEqual(row["width_mm"], 70, delta=8)
+        self.assertIn("реальному размеру", output)
+        result = output.split("HARNESS_RESULT ", 1)[1].splitlines()[0]
+        self.assertEqual(result.count('["UPLOAD", "png"]'), 4, "Tripo gets the four cut-outs as PNG")
+        model = requests.get(row["model_url"], timeout=TIMEOUT).content
+        self.assertIn(b'"archoai_height_m"', model, "the stored model is scaled to the measured height")
+        self.assertEqual(len(row["photo_urls"]), 6)
+        for url in row["photo_urls"][:2]:
+            photo = requests.get(url, timeout=TIMEOUT).content
+            self.assertTrue(photo.startswith(b"\xff\xd8\xff"))
+        self.assertIn("мм", output)
+
+    def test_late_3d_model_is_added_to_the_saved_artifact(self):
+        # Tripo slower than the time limit: the scan returns, the row is written with the model later.
+        name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1",
+                                           SCAN_TIME_LIMIT="1", HARNESS_TRIPO_POLLS="20")
+        self.assertIn("артефакт будет добавлен вместе с моделью", output, output[-2500:])
+        self.assertIn("Дожидаюсь 3D-модели", output, output[-2500:])
+        self.check_scan(name, rows, output, webcam=False)
 
     def test_turntable_scan_survives_a_busy_gemini(self):
         # Two 503 answers ("high demand"), then Gemini answers: retries keep the analysis.

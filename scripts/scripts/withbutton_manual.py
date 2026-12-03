@@ -99,7 +99,8 @@ def analyze_cracks_with_ml(original_bytes):
     print("\n[2/5] Обработка изображения локальной ML-моделью для разметки...")
     try:
         result_img, visuals = inference(crack_model, original_bytes, (256, 256), "px")
-        _, encoded_buffer = cv2.imencode('.jpg', result_img)
+        # DeepCrack works in RGB, OpenCV writes BGR: without the conversion clay looked blue
+        _, encoded_buffer = cv2.imencode('.jpg', cv2.cvtColor(result_img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
         print("Изображение успешно размечено локальной ML-моделью.")
         return encoded_buffer.tobytes()
     except (ZeroDivisionError, IndexError, TypeError, NameError) as e:

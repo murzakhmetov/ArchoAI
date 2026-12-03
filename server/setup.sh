@@ -79,6 +79,13 @@ if command -v node >/dev/null 2>&1 || [ -x "$HOME/.local/bin/node" ]; then
     && echo "   glb_tools: Node packages installed"
 fi
 
+# OAK-D Lite depth camera (turntable scanner): USB access without root for the Movidius chip.
+if [ ! -f /etc/udev/rules.d/80-movidius.rules ]; then
+  echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="03e7", MODE="0666"' | sudo tee /etc/udev/rules.d/80-movidius.rules >/dev/null
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  echo "   OAK-D: udev rule installed (reconnect the camera)"
+fi
+
 echo "== 4/4 archoai_app/.env"
 LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')"
 LAN_IP="${LAN_IP:-$(hostname -I | awk '{print $1}')}"

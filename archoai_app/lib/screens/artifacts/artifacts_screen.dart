@@ -932,6 +932,15 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
               color: artifact.condition.contains('Poor') ? AppColors.amber : AppColors.mint),
           ],
         ),
+        if (artifact.hasDimensions) ...[
+          const TableRow(children: [SizedBox(height: 16), SizedBox(height: 16)]),
+          TableRow(
+            children: [
+              _buildInfoItem(S.current.dimensions, formatDimensions(artifact)),
+              const SizedBox.shrink(),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1011,4 +1020,11 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       ),
     );
   }
+}
+
+/// "120 × 95 × 110 мм" (length × width × height), or '' when not measured.
+String formatDimensions(ArtifactModel artifact) {
+  if (!artifact.hasDimensions) return '';
+  String n(double v) => v.round().toString();
+  return '${n(artifact.lengthMm!)} × ${n(artifact.widthMm!)} × ${n(artifact.heightMm!)} ${S.current.mm}';
 }

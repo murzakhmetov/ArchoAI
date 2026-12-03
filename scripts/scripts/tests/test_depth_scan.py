@@ -1,0 +1,274 @@
+"""Unit tests for the OAK-D Lite part of the turntable scanner: depth_scan.py (segmentation and size),
+glb_scale.py (real-scale 3D model), scan_views.py and oak_camera.median_depth. No camera is used:
+synthetic depth maps and photos of a cylinder on a green table.
+
+Run from scripts/scripts:  python -m unittest discover -s tests -v
+"""
+import json
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+
+import depth_scan as ds  # noqa: E402
+import glb_scale  # noqa: E402
+import scan_views  # noqa: E402
+from oak_camera import Shot, median_depth  # noqa: E402
+
+FX = 466.0
+K = np.array([[FX, 0, 320], [0, FX, 240], [0, 0, 1]])
+
+
+def cylinder_depth(width_mm=70, height_mm=100, distance=300, shift_x=0, background=None):
+    """Depth (640 x 480) of an upright box-like artifact in the middle; optional far background."""
+    depth = np.zeros((480, 640), np.uint16)
+    if background:
+        depth[:200] = background
+    half_w = int(round(width_mm / 2 * FX / distance))
+    half_h = int(round(height_mm / 2 * FX / distance))
+    depth[240 - half_h:240 + half_h, 320 + shift_x - half_w:320 + shift_x + half_w] = distance
+    return depth
+
+
+def scene(width, height, half_w=54, half_h=77):
+    image = np.full((height, width, 3), (205, 190, 180), np.uint8)
+    s = width / 640
+    cv2.ellipse(image, (width // 2, int(410 * s)), (int(330 * s), int(110 * s)), 0, 0, 360, (60, 190, 40), -1)
+    cv2.rectangle(image, (width // 2 - int(half_w * s), int((240 - half_h) * s)),
+                  (width // 2 + int(half_w * s), int((240 + half_h) * s)), (70, 110, 180), -1)
+    return image
+
+
+class FindAndMeasureTests(unittest.TestCase):
+
+    def test_finds_the_artifact_in_front_of_a_far_background(self):
+        det = ds.find_object(cylinder_depth(background=1400), K)
+        self.assertIsNotNone(det)
+        self.assertAlmostEqual(det.distance_mm, 300)
+        x0, y0, x1, y1 = det.box
+        self.assertTrue(x0 < 320 < x1 and y0 < 240 < y1)
+        self.assertFalse(det.mask[:100].any(), "the background is not part of the artifact")
+
+    def test_size_of_one_view(self):
+        det = ds.find_object(cylinder_depth(80, 120), K)
+        height, width = ds.measure(det, cylinder_depth(80, 120), K)
+        self.assertAlmostEqual(height, 120, delta=3)
+        self.assertAlmostEqual(width, 80, delta=3)
+
+    def test_size_does_not_depend_on_the_distance(self):
+        for distance in (250, 400, 600):
+            depth = cylinder_depth(70, 100, distance)
+            height, width = ds.measure(ds.find_object(depth, K), depth, K)
+            self.assertAlmostEqual(height, 100, delta=4, msg=distance)
+            self.assertAlmostEqual(width, 70, delta=4, msg=distance)
+
+    def test_too_close_or_empty_gives_nothing(self):
+        self.assertIsNone(ds.find_object(np.zeros((480, 640), np.uint16), K))
+        self.assertIsNone(ds.find_object(cylinder_depth(distance=150), K), "closer than the stereo works")
+
+    def test_object_off_centre_is_still_found_when_it_touches_the_middle(self):
+        self.assertIsNotNone(ds.find_object(cylinder_depth(shift_x=60), K))
+
+    def test_combine_views_of_one_turn(self):
+        # an oval artifact: 90 mm one way, 60 mm the other, 100 mm tall
+        views = [(100, 90), (101, 75), (99, 62), (100, 90), (100, 76), (100, 60)]
+        self.assertEqual(ds.combine(views), (90, 60, 100))
+        self.assertEqual(ds.combine([None, (50, 40)]), (40, 40, 50))
+        # one view caught some background (130 mm): its opposite view (90 mm) wins
+        views[0] = (100, 130)
+        self.assertEqual(ds.combine(views), (90, 60, 100))
+        self.assertIsNone(ds.combine([None, None]))
+
+    def test_up_and_tilt(self):
+        imu_to_camera = np.diag([1.0, -1.0, -1.0, 1.0])  # as read from this OAK-D Lite
+        up = ds.up_from_accelerometer([0.0, 9.81, 0.0], imu_to_camera)
+        np.testing.assert_allclose(up, [0, -1, 0], atol=1e-9)
+        self.assertAlmostEqual(ds.tilt_degrees(up), 0, places=6)
+        t = np.radians(20)
+        self.assertAlmostEqual(ds.tilt_degrees([0, -np.cos(t), -np.sin(t)]), 20, places=6)
+
+    def test_height_uses_the_up_direction(self):
+        # camera looking down 30 degrees: the measured height must still be the real height
+        depth = cylinder_depth(70, 100)
+        det = ds.find_object(depth, K)
+        t = np.radians(30)
+        level, _ = ds.measure(det, depth, K, [0, -1, 0])
+        tilted, _ = ds.measure(det, depth, K, [0, -np.cos(t), -np.sin(t)])
+        self.assertAlmostEqual(tilted, level * np.cos(t), delta=2)
+
+    def test_guide_hints(self):
+        ok = ds.guide(ds.find_object(cylinder_depth(70, 100, 300), K), [0, -np.cos(0.35), -np.sin(0.35)])
+        self.assertTrue(all(good for _, good in ok), ok)
+        far = ds.guide(ds.find_object(cylinder_depth(70, 100, 900), K), None)
+        self.assertIn("придвиньте", far[0][0])
+        flat = ds.guide(ds.find_object(cylinder_depth(), K), [0, -1, 0])
+        self.assertTrue(any("наклоните" in text for text, _ in flat))
+        self.assertFalse(ds.guide(None, None)[0][1])
+
+
+class CutoutTests(unittest.TestCase):
+
+    def test_refined_mask_follows_the_artifact(self):
+        image = scene(1600, 1200)
+        coarse = ds.find_object(cylinder_depth(), K).mask
+        mask = ds.refine_mask(image, coarse)
+        self.assertEqual(mask.shape, (1200, 1600))
+        self.assertTrue(mask[600, 800], "the middle of the artifact")
+        self.assertFalse(mask[1100, 800], "the green table is background")
+        self.assertFalse(mask[50, 50], "the room is background")
+
+    def test_colour_mask_without_depth(self):
+        mask = ds.colour_mask(scene(1600, 1200))
+        self.assertIsNotNone(mask)
+        self.assertTrue(mask[600, 800])
+        self.assertFalse(mask[50, 50])
+
+    def test_square_crop_and_png(self):
+        image = scene(1600, 1200)
+        mask = ds.refine_mask(image, ds.find_object(cylinder_depth(), K).mask)
+        box = ds.square_box([mask], image.shape)
+        x0, y0, x1, y1 = box
+        self.assertEqual(x1 - x0, y1 - y0)
+        self.assertTrue(0 <= x0 and x1 <= 1600 and 0 <= y0 and y1 <= 1200)
+        png = ds.cutout_png(image, mask, box)
+        rgba = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(rgba.shape[2], 4)
+        self.assertEqual(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2, 3], 255, "the artifact is opaque")
+        self.assertEqual(rgba[2, 2, 3], 0, "the corner is transparent")
+
+    def test_flatten_background(self):
+        image = scene(640, 480)
+        mask = np.zeros((480, 640), bool)
+        mask[200:280, 300:340] = True
+        out = ds.flatten_background(image, mask)
+        np.testing.assert_array_equal(out[0, 0], out[470, 10])
+        np.testing.assert_array_equal(out[240, 320], image[240, 320])
+
+
+class ScanViewsTests(unittest.TestCase):
+
+    def shots(self):
+        ok, jpeg = cv2.imencode(".jpg", scene(1600, 1200))
+        return [Shot(jpeg=jpeg.tobytes(), depth=cylinder_depth(), intrinsics=K, up=np.array([0, -1.0, 0]))
+                for _ in range(6)]
+
+    def test_oak_views(self):
+        views = scan_views.prepare(self.shots(), log=lambda line: None)
+        self.assertEqual(len(views.photos), 6)
+        self.assertTrue(all(p.startswith(b"\xff\xd8\xff") for p in views.photos))
+        self.assertEqual([mime for _, _, mime in views.tripo], ["image/png"] * 6)
+        length, width, height = views.dimensions
+        self.assertAlmostEqual(height, 100, delta=5)
+        self.assertAlmostEqual(length, 70, delta=5)
+        self.assertEqual(views.row_fields(), {"length_mm": length, "width_mm": width, "height_mm": height})
+        self.assertIn("100 mm", views.gemini_note())
+        side = views.crack_real_size[0]
+        self.assertTrue(100 < side < 200, side)  # the square crop around a 100 mm artifact, with margin
+
+    def test_webcam_views_are_unchanged(self):
+        photos = [b"\xff\xd8\xff1", b"\xff\xd8\xff2"]
+        views = scan_views.prepare(photos)
+        self.assertEqual(views.photos, photos)
+        self.assertEqual(views.tripo[0], (photos[0], "view_1.jpg", "image/jpeg"))
+        self.assertIsNone(views.dimensions)
+        self.assertEqual(views.row_fields(), {})
+        self.assertIsNone(views.gemini_note())
+
+    def test_guide_draws_the_outline(self):
+        class Cam:
+            def latest_depth(self):
+                return cylinder_depth()
+
+            def up(self):
+                return np.array([0, -np.cos(0.35), -np.sin(0.35)])
+
+        frame = np.zeros((768, 1024, 3), np.uint8)
+        hints = scan_views.OakGuide(Cam())(frame)
+        self.assertTrue(hints and all(ok for _, ok in hints), hints)
+        self.assertTrue(frame.any(), "the outline is drawn")
+
+
+class MedianDepthTests(unittest.TestCase):
+
+    def test_median_ignores_holes_and_rare_pixels(self):
+        a = np.full((2, 2), 300, np.uint16)
+        b = a.copy(); b[0, 0] = 0
+        c = a.copy(); c[0, 0] = 0; c[1, 1] = 310
+        d = np.zeros((2, 2), np.uint16); d[0, 1] = 999; d[0, 0] = 300
+        out = median_depth([a, b, c, d])
+        self.assertEqual(out[0, 0], 300)  # seen in 2 of 4 frames: kept
+        self.assertEqual(out[1, 1], 300)
+        self.assertEqual(out[0, 1], 300, "one outlier does not move the median")
+        out = median_depth([b, c, np.zeros((2, 2), np.uint16)])
+        self.assertEqual(out[0, 0], 0, "seen in no frame")
+
+
+def tiny_glb(height=1.0, node=None):
+    vertices = struct.pack("<9f", -0.5, 0, 0, 0.5, 0, 0, 0, height, 0)
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [node or {"mesh": 0}],
+           "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                          "min": [-0.5, 0, 0], "max": [0.5, height, 0]}],
+           "bufferViews": [{"buffer": 0, "byteLength": 36}], "buffers": [{"byteLength": 36}]}
+    body = json.dumps(doc).encode()
+    body += b" " * (-len(body) % 4)
+    chunks = struct.pack("<I4s", len(body), b"JSON") + body + struct.pack("<I4s", 36, b"BIN\x00") + vertices
+    return b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+
+
+class GlbScaleTests(unittest.TestCase):
+
+    def test_scaled_to_the_measured_height(self):
+        out, factor = glb_scale.scale_glb_to_height(tiny_glb(2.0), 0.1)
+        self.assertAlmostEqual(factor, 0.05)
+        doc, rest = glb_scale._split(out)
+        lo, hi = glb_scale.bounds(doc)
+        self.assertAlmostEqual(hi[1] - lo[1], 0.1, places=6)
+        self.assertEqual(doc["asset"]["extras"]["archoai_height_m"], 0.1)
+        self.assertEqual(rest[0][1][:36], tiny_glb(2.0)[-36:], "the mesh data is untouched")
+        self.assertEqual(struct.unpack_from("<I", out, 8)[0], len(out), "the GLB length field is right")
+
+    def test_node_transforms_are_respected(self):
+        # the mesh node is already scaled x3 and rotated 90 degrees about X (Y becomes Z)
+        node = {"mesh": 0, "scale": [3, 3, 3], "rotation": [0.7071068, 0, 0, 0.7071068]}
+        doc, _ = glb_scale._split(tiny_glb(1.0, node))
+        lo, hi = glb_scale.bounds(doc)
+        self.assertAlmostEqual(hi[2] - lo[2], 3.0, places=4)
+        self.assertAlmostEqual(hi[1] - lo[1], 0.0, places=4)
+
+    def test_not_a_glb(self):
+        with self.assertRaises(ValueError):
+            glb_scale.scale_glb_to_height(b"nope", 0.1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FocusTests(unittest.TestCase):
+
+    def test_best_focus_finds_the_peak_between_samples(self):
+        from oak_camera import best_focus
+        rng = np.random.default_rng(1)
+        samples = [(l, 100 * np.exp(-((l - 0.37) / 0.05) ** 2) + 20 + rng.normal(0, 2))
+                   for l in np.repeat(np.linspace(0, 1, 21), 2)]
+        self.assertAlmostEqual(best_focus(samples), 0.37, delta=0.02)
+        self.assertIsNone(best_focus([]))
+
+    def test_one_noisy_frame_does_not_win(self):
+        from oak_camera import best_focus
+        samples = [(l, 50 - 100 * abs(l - 0.6)) for l in np.linspace(0, 1, 41)]
+        samples.append((0.1, 500))  # a single outlier frame
+        samples += [(0.1, 40), (0.1, 41)]
+        self.assertAlmostEqual(best_focus(samples), 0.6, delta=0.03)
+
+    def test_sharpness_box(self):
+        from oak_camera import sharpness
+        image = np.zeros((100, 100, 3), np.uint8)
+        image[::2, 50:] = 255  # stripes only on the right half
+        self.assertGreater(sharpness(image, (0.5, 0, 1, 1)), 100 * max(1.0, sharpness(image, (0, 0, 0.5, 1))))

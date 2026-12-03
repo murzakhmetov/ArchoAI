@@ -16,8 +16,16 @@ upload, Tripo 3D model, Gemini analysis, database), Q (or Ctrl+C) ends the scrip
 Settings (archoai_app/.env or the environment): SUPABASE_URL, SUPABASE_KEY (the Pi),
 SUPABASE_FALLBACK_URL, SUPABASE_FALLBACK_KEY (the cloud; empty: the Pi only), GEMINI_API_KEY,
 TRIPO_API_KEY, CAMERA_INDEX, TURNTABLE_PORT (default: the Arduino found on USB),
-SCAN_STEPS (default 6 photos per turn), SCAN_SETTLE_SECONDS (pause after each move, default 0.8).
+SCAN_STEPS (default 6 photos per turn), SCAN_SETTLE_SECONDS (pause after each move, default 0.8),
+SCAN_TIME_LIMIT (whole scan, default 240 s: a model Tripo delivers later is added to the artifact then).
 Hardware: Arduino Uno + CNC Shield V3 + NEMA 17 with the firmware turntable/turntable.ino.
+
+Camera: an OAK-D Lite when one is connected (SCAN_CAMERA=auto, the default; oak: only it; webcam:
+the USB webcam CAMERA_INDEX). With the OAK-D every view is a 13 MP photo with fixed focus, exposure
+and white balance plus a depth map: the artifact is cut out (Tripo gets it without the background),
+measured in mm (stored as length_mm / width_mm / height_mm, the 3D model is scaled to real size,
+cracks are measured in mm) and cropped so that it fills the stored photos. The window shows the
+distance and how to place the camera.
 """
 import json
 import struct
@@ -29,6 +37,7 @@ import threading
 import time
 import tty
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import requests
@@ -41,6 +50,9 @@ from supabase_models import clamp_crack_percentage, store_model
 from tripo_client import TripoClient, TripoError
 from glb_shrink import model_for_server
 from camera_view import CameraView, preview_wanted
+from glb_scale import scale_glb_to_height
+from oak_camera import OakCamera, oak_available
+import scan_views
 from turntable import Turntable
 
 SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
@@ -61,7 +73,25 @@ def tripo_views(photos):
     return [photos[i] for i in chosen]
 
 
+SCAN_CAMERA = (os.getenv("SCAN_CAMERA") or "auto").strip().lower()
+
+
 def open_camera():
+    """The OAK-D Lite when connected (SCAN_CAMERA auto / oak), else the USB webcam."""
+    if SCAN_CAMERA in ("auto", "oak"):
+        if oak_available():
+            try:
+                camera = OakCamera()
+                print(f"Камера: OAK-D Lite (13 МП + глубина), USB {camera.usb_speed}"
+                      + ("" if camera.usb_speed in ("SUPER", "SUPER_PLUS") else
+                         " - лучше синий порт USB 3, кадры пойдут быстрее") + ".")
+                return camera
+            except RuntimeError as exc:
+                if SCAN_CAMERA == "oak":
+                    raise
+                print(f"OAK-D не открылась ({exc}); используется веб-камера.")
+        elif SCAN_CAMERA == "oak":
+            raise RuntimeError("OAK-D Lite не найдена (SCAN_CAMERA=oak)")
     cap = cv2.VideoCapture(pipeline.CAMERA_INDEX, cv2.CAP_V4L2)
     if not cap.isOpened():
         cap = cv2.VideoCapture(pipeline.CAMERA_INDEX)
@@ -72,18 +102,29 @@ def open_camera():
     return cap
 
 
-def capture_turn(table, view):
-    """One full turn: photo, turn by one step, ... The table ends where it started."""
+def capture_turn(table, view, camera=None):
+    """One full turn: photo, turn by one step, ... The table ends where it started. With the OAK-D
+    (camera has shot()) every photo is a 13 MP Shot with depth, taken with focus, exposure and white
+    balance fixed for the whole turn; else JPEG bytes from the live picture."""
     print(f"\n[1/5] Съёмка: {SCAN_STEPS} фото, поворот по {STEP_DEGREES:g}°")
+    oak = camera is not None and hasattr(camera, "shot")
+    if oak:
+        view.set_status("Фокус и экспозиция...")
+        lens = camera.lock_exposure()
+        print(f"  Фокус, экспозиция и баланс белого зафиксированы (линза {lens}).")
     photos = []
-    for i in range(SCAN_STEPS):
-        angle = f"{i * STEP_DEGREES:g}°"
-        view.set_status(f"Фото {i + 1}/{SCAN_STEPS} ({angle})")
-        time.sleep(SETTLE_SECONDS)  # the table and the artifact stop shaking
-        photos.append(view.photo(after=time.monotonic()))
-        print(f"  Фото {i + 1}/{SCAN_STEPS} ({angle}) снято. Поворот на {STEP_DEGREES:g}°...")
-        view.set_status(f"Фото {i + 1}/{SCAN_STEPS} снято, поворот на {STEP_DEGREES:g}°...")
-        table.rotate(STEP_DEGREES)
+    try:
+        for i in range(SCAN_STEPS):
+            angle = f"{i * STEP_DEGREES:g}°"
+            view.set_status(f"Фото {i + 1}/{SCAN_STEPS} ({angle})")
+            time.sleep(SETTLE_SECONDS)  # the table and the artifact stop shaking
+            photos.append(camera.shot() if oak else view.photo(after=time.monotonic()))
+            print(f"  Фото {i + 1}/{SCAN_STEPS} ({angle}) снято. Поворот на {STEP_DEGREES:g}°...")
+            view.set_status(f"Фото {i + 1}/{SCAN_STEPS} снято, поворот на {STEP_DEGREES:g}°...")
+            table.rotate(STEP_DEGREES)
+    finally:
+        if oak:
+            camera.unlock()
     print(f"  Полный оборот выполнен, стол вернулся в начальное положение.")
     return photos
 
@@ -122,8 +163,10 @@ def viewer_unsupported_extensions(glb):
     return [name for name in required if name in VIEWER_UNSUPPORTED_EXTENSIONS]
 
 
-def make_3d_model(views):
-    """Tripo multiview model from up to 4 views. Returns (glb bytes, task id) or (None, task id or None)."""
+def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
+    """Tripo multiview model from up to 4 views (JPEG bytes or (bytes, filename, mime), e.g. PNG
+    cut-outs). Returns (glb bytes, task id) or (None, task id or None). timeout: seconds to wait
+    for the model (default TRIPO_WAIT_TIMEOUT_SECONDS); on_task(task_id) is called once it exists."""
     if not pipeline.TRIPO_API_KEY:
         print("\n[3.5/5] TRIPO_API_KEY не задан: 3D-модель пропущена.")
         return None, None
@@ -131,7 +174,9 @@ def make_3d_model(views):
     task_id = None
     try:
         client = TripoClient.from_env()
-        tokens = [client.upload_image(v, f"view_{i + 1}.jpg", "image/jpeg") for i, v in enumerate(views)]
+        views = [v if isinstance(v, tuple) else (v, f"view_{i + 1}.jpg", "image/jpeg") for i, v in enumerate(views)]
+        with ThreadPoolExecutor(max_workers=len(views)) as pool:  # parallel uploads: ~4x faster on Wi-Fi
+            tokens = list(pool.map(lambda v: client.upload_image(*v), views))
         try:
             task_id = client.create_multiview_to_model(dict(zip(pipeline.TRIPO_VIEW_ORDER, tokens)))
         except TripoError as exc:
@@ -144,8 +189,10 @@ def make_3d_model(views):
             print(f"  Multiview отклонён ({exc}); пробуем один снимок (image_to_model)...")
             task_id = client.create_image_to_model(tokens[0])
         print(f"  Задача Tripo: {task_id}. Генерация (1-3 минуты)...")
-        task = client.wait_for_task(task_id, timeout=pipeline.TRIPO_WAIT_TIMEOUT_SECONDS,
-                                    on_progress=pipeline.print_tripo_progress)
+        if on_task is not None:
+            on_task(task_id)
+        task = client.wait_for_task(task_id, timeout=timeout or pipeline.TRIPO_WAIT_TIMEOUT_SECONDS,
+                                    on_progress=on_progress or pipeline.print_tripo_progress)
         glb = client.download(task.model_url)  # Tripo links are temporary: keep the file itself
         unsupported = viewer_unsupported_extensions(glb)
         if unsupported:
@@ -169,33 +216,49 @@ def upload_photo(base_url, key, image_bytes, path):
     return f"{base_url}/storage/v1/object/public/{pipeline.BUCKET_NAME}/{path}"
 
 
-def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info):
-    """Photos, model and the artifact row on one server. Returns a short result line."""
+def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None):
+    """Photos, model and the artifact row on one server. Returns a short result line.
+
+    glb may be a function returning (glb bytes or None, task id): it is called after the photos are
+    uploaded, so the uploads run while Tripo is still generating."""
     image_url = upload_photo(base_url, key, analyzed, f"scans/{scan_id}/analyzed.jpg")
     photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/angle_{int(i * STEP_DEGREES):03d}.jpg")
                   for i, photo in enumerate(photos)]
+    if callable(glb):
+        glb, task_id = glb()
     model_url = None
     if glb is not None:
         stored = store_model(glb, base_url, key, tripo_task_id=task_id, fallback_bucket=pipeline.MODEL_BUCKET_NAME,
                              log=lambda line: print("  " + line))
         model_url = stored.url if stored else None
-    row = dict(info, id=artifact_id, image_path=image_url, photo_urls=photo_urls, status="complete" if model_url else "pending",
+    row = dict(info, **(extra or {}), id=artifact_id, image_path=image_url, photo_urls=photo_urls,
+               status="complete" if model_url else "pending",
                crack_percentage=clamp_crack_percentage(info.get("crack_percentage")))
     if model_url:
         row["model_url"] = model_url
     headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json",
                "Prefer": "return=minimal"}
     response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
-    note = ""
-    if response.status_code == 400 and "photo_urls" in response.text:
-        # A project without migration 20261128000001 has no photo_urls column: the photos are uploaded,
-        # the row is stored without the list.
-        row.pop("photo_urls")
+    missing = []
+    # A project without the newer migrations (photo_urls: 20261128000001, sizes: 20261203000001) lacks
+    # those columns: the row is stored without them (the photos are uploaded anyway).
+    while response.status_code == 400 and len(missing) < 6:
+        column = next((c for c in OPTIONAL_COLUMNS if c in row and f"'{c}'" in response.text), None)
+        if column is None:
+            break
+        row.pop(column)
+        missing.append(column)
         response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
-        note = ", без списка ракурсов (нет столбца photo_urls)"
     if response.status_code not in (200, 201):
         raise RuntimeError(f"запись в artifacts: код {response.status_code} {response.text[:200]}")
-    return f"{len(photo_urls)} фото, 3D-модель {'есть' if model_url else 'нет'}{note}"
+    note = f", без столбцов {', '.join(missing)} (нужна миграция)" if missing else ""
+    if "photo_urls" in missing:
+        note += ", без списка ракурсов"
+    sizes = " и размеры" if "height_mm" in row else ""
+    return f"{len(photo_urls)} фото{sizes}, 3D-модель {'есть' if model_url else 'нет'}{note}"
+
+
+OPTIONAL_COLUMNS = ("photo_urls", "length_mm", "width_mm", "height_mm")
 
 
 def unanalyzed_info(scan_id):
@@ -204,41 +267,115 @@ def unanalyzed_info(scan_id):
             "era": "Unknown", "purpose": "Unknown", "condition": "Not analyzed", "crack_percentage": 0.0}
 
 
-def scan(table, view):
-    photos = capture_turn(table, view)
+# Whole scan (photos, cut-outs, cracks, Gemini, 3D model, saving) in at most this many seconds.
+SCAN_TIME_LIMIT = float(os.getenv("SCAN_TIME_LIMIT") or 240)
+
+
+def scan(table, view, camera=None):
+    """One scan. Tripo starts as soon as the photos are ready; DeepCrack, Gemini and the photo uploads
+    run while it generates. If Tripo is not done within the time limit the scan returns (the next one
+    can start) and the artifact row is written with the model as soon as Tripo delivers."""
+    started = time.monotonic()
+    shots = capture_turn(table, view, camera)
     scan_id = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
     artifact_id = str(uuid.uuid4())  # the same id on every server
-    view.set_status("Поиск трещин (DeepCrack)...")
-    analyzed = pipeline.analyze_cracks_with_ml(photos[0])  # prints [2/5]
-    view.set_status("3D-модель (Tripo), 1-3 минуты...")
-    glb, task_id = make_3d_model(tripo_views(photos))  # prints [3.5/5]
-    view.set_status("Анализ артефакта (Gemini)...")
+    if shots and not isinstance(shots[0], (bytes, bytearray)):
+        print("\n[1.5/5] Вырезание фона и измерение по глубине...")
+        view.set_status("Вырезание фона и размеры...")
+    print(f"  [{time.monotonic() - started:.0f} с] съёмка завершена")
+    views = scan_views.prepare(shots)
+    photos = views.photos
+    print(f"  [{time.monotonic() - started:.0f} с] фото подготовлены, запуск Tripo")
+
+    model = {"glb": None, "task_id": None, "progress": 0}
+    model_ready = threading.Event()
+
+    def progress(value, status):
+        model["progress"] = value
+
+    def tripo():
+        try:
+            glb, task_id = make_3d_model(tripo_views(views.tripo), on_progress=progress,
+                                         on_task=lambda tid: model.update(task_id=tid))
+            if glb is not None and views.height_m:
+                try:
+                    glb, factor = scale_glb_to_height(glb, views.height_m)
+                    print(f"  Модель приведена к реальному размеру: высота {views.height_m * 1000:.0f} мм (x{factor:.3f}).")
+                except ValueError as exc:
+                    print(f"  Масштаб модели не изменён: {exc}")
+            model.update(glb=glb, task_id=task_id or model["task_id"])
+            print(f"  [{time.monotonic() - started:.0f} с] 3D-модель скачана")
+        finally:
+            model_ready.set()
+
+    threading.Thread(target=tripo, daemon=True).start()  # prints [3.5/5]
+
+    view.set_status("Поиск трещин (DeepCrack), 3D-модель уже строится...")
+    if views.crack_real_size:  # prints [2/5]
+        analyzed = pipeline.analyze_cracks_with_ml(views.crack_input, real_size=views.crack_real_size,
+                                                   size=scan_views.CRACK_SIZE)
+    else:
+        analyzed = pipeline.analyze_cracks_with_ml(views.crack_input)
+    view.set_status("Анализ артефакта (Gemini), 3D-модель строится...")
     try:
-        info = pipeline.analyze_artifact_with_gemini(photos[0])  # prints [4/5]
+        info = pipeline.analyze_artifact_with_gemini(views.gemini_input, views.gemini_note())  # prints [4/5]
     except Exception as exc:
         # Gemini stayed busy on every model: the photos and the model must not be lost. The artifact
         # is saved as "pending" with placeholder data; edit the details later in the app.
         print(f"  Gemini недоступен ({str(exc)[:160]}).\n  Скан сохраняется без описания (статус pending).")
         info = unanalyzed_info(scan_id)
-    print(f"\n[5/5] Сохранение: {info.get('name', '?')}")
-    view.set_status(f"Сохранение: {info.get('name', '?')}")
-    results = []
+    print(f"\n[5/5] Сохранение: {info.get('name', '?')} (фото загружаются, пока Tripo строит модель)")
+
     smaller = {}
-    for name, base_url, key in servers():
+    smaller_lock = threading.Lock()
+
+    def model_for(name):
+        def wait():
+            while not model_ready.wait(1.0):
+                view.set_status(f"3D-модель (Tripo): {model['progress']}%")
+            with smaller_lock:
+                return model_for_server(name, model["glb"], smaller), model["task_id"]
+        return wait
+
+    targets = servers()
+    results = [None] * len(targets)
+
+    def save(i, name, base_url, key):
         try:
-            model = model_for_server(name, glb, smaller)
-            line = save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, model, task_id, info)
+            line = save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, model_for(name),
+                                  None, info, views.row_fields())
             print(f"  {name}: сохранено ({line}).")
-            results.append(True)
+            results[i] = True
+            seconds = time.monotonic() - started
+            if seconds > SCAN_TIME_LIMIT:  # saved after the scan returned (Tripo was late)
+                print(f"\nУСПЕХ! {name}: артефакт сохранён вместе с 3D-моделью через {seconds:.0f} с.", flush=True)
         except Exception as exc:  # the other server still gets its copy
             print(f"  {name}: ОШИБКА: {exc}")
-            results.append(False)
+            results[i] = False
+
+    threads = [threading.Thread(target=save, args=(i, *target), daemon=True) for i, target in enumerate(targets)]
+    for thread in threads:
+        thread.start()
+    deadline = started + SCAN_TIME_LIMIT
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    seconds = time.monotonic() - started
+    if any(thread.is_alive() for thread in threads):
+        # The scanner's key may insert rows but not change them, so the row is written together with
+        # the model: the photos are uploaded, the row follows as soon as Tripo delivers.
+        print(f"\n3D-модель ещё строится ({model['progress']}%, {seconds:.0f} с): фото уже на серверах, артефакт "
+              "будет добавлен вместе с моделью автоматически. Можно сканировать дальше.")
+        LATE_SAVES.extend(thread for thread in threads if thread.is_alive())
+        return
     if all(results):
-        print("\nУСПЕХ! Скан сохранён на всех серверах.")
+        print(f"\nУСПЕХ! Скан сохранён на всех серверах за {seconds:.0f} с ({seconds / 60:.1f} мин).")
     elif any(results):
-        print("\nСкан сохранён не везде (см. выше).")
+        print(f"\nСкан сохранён не везде (см. выше), {seconds:.0f} с.")
     else:
-        print("\nСкан не сохранён ни на одном сервере.")
+        print(f"\nСкан не сохранён ни на одном сервере ({seconds:.0f} с).")
+
+
+LATE_SAVES = []  # saves still waiting for a Tripo model; main() waits for them before quitting
 
 
 class KeyReader:
@@ -282,9 +419,9 @@ class KeyReader:
 READY = "Готово: нажмите ПРОБЕЛ для сканирования, Q - выход"
 
 
-def run_scan(table, view):
+def run_scan(table, view, camera=None):
     try:
-        scan(table, view)
+        scan(table, view, camera)
     except Exception as exc:  # one failed scan must not end the session
         print(f"\nОшибка сканирования: {exc}")
 
@@ -293,7 +430,8 @@ def main():
     with Turntable() as table:
         print(f"Поворотный стол: {table.port} ({table.hello})")
         cap = open_camera()
-        view = CameraView(cap, show=preview_wanted())
+        guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
+        view = CameraView(cap, show=preview_wanted(), annotate=guide)
         if view.window_open:
             print("Окно камеры открыто: клавиши ПРОБЕЛ и Q работают и в нём.")
         worker = None
@@ -315,7 +453,7 @@ def main():
                     if key == "q":
                         break
                     if key == "r":
-                        worker = threading.Thread(target=run_scan, args=(table, view), daemon=True)
+                        worker = threading.Thread(target=run_scan, args=(table, view, cap), daemon=True)
                         worker.start()
         except KeyboardInterrupt:
             pass
@@ -324,6 +462,13 @@ def main():
                 print("\nДожидаюсь конца сканирования...")
                 while worker.is_alive():
                     view.update()
+            if any(t.is_alive() for t in LATE_SAVES):
+                print("\nДожидаюсь 3D-модели от Tripo, чтобы сохранить артефакт (Ctrl+C - не ждать)...")
+                try:
+                    while any(t.is_alive() for t in LATE_SAVES):
+                        view.update()
+                except KeyboardInterrupt:
+                    pass
             view.close()
             cap.release()
             try:

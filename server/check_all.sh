@@ -46,6 +46,30 @@ camera() {
 import os, sys, cv2
 from dotenv import dotenv_values
 index = int(dotenv_values(os.path.join(sys.argv[1], "archoai_app", ".env")).get("CAMERA_INDEX") or 0)
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "scripts"))
+try:
+    from oak_camera import oak_available
+except Exception:
+    oak_available = lambda: False
+if oak_available():  # the turntable scanner prefers the OAK-D Lite: one colour frame and one depth frame
+    import time
+    from oak_camera import OakCamera
+    try:
+        cam = OakCamera()
+    except RuntimeError as exc:
+        print(f"OAK-D: {exc} (busy? a scanner may be running)"); sys.exit(77)
+    try:
+        frame, start = None, time.monotonic()
+        while time.monotonic() - start < 10 and (frame is None or time.monotonic() - start < 3):
+            ok, latest = cam.read()  # 3 s: the stereo cameras settle their exposure
+            frame = latest if ok else frame
+        depth = cam.averaged_depth(after=time.monotonic(), frames=3)
+    finally:
+        cam.release()
+    ok = frame is not None and depth is not None and (depth > 0).mean() > 0.01
+    print(f"OAK-D Lite: {frame.shape[1]}x{frame.shape[0]} colour, depth {100 * (depth > 0).mean():.0f}% valid, USB {cam.usb_speed}"
+          if ok else "OAK-D Lite gave no picture or no depth")
+    sys.exit(0 if ok else 1)
 cap = cv2.VideoCapture(index, cv2.CAP_V4L2)
 if not cap.isOpened():
     print(f"no camera at index {index}"); sys.exit(77)

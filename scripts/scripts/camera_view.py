@@ -40,8 +40,11 @@ def preview_wanted(env=None):
 
 
 class CameraView:
-    def __init__(self, cap, show=True, title=WINDOW):
+    def __init__(self, cap, show=True, title=WINDOW, annotate=None):
         self.cap = cap
+        # annotate(frame) -> list of (text, ok): hints drawn at the bottom (the OAK-D distance guide);
+        # it may also draw on the frame.
+        self.annotate = annotate
         self.title = title
         self.show = show
         self._lock = threading.Lock()
@@ -143,10 +146,20 @@ class CameraView:
         cx, cy, arm = w // 2, h // 2, max(12, min(w, h) // 20)
         cv2.line(out, (cx - arm, cy), (cx + arm, cy), (0, 245, 160), 1, cv2.LINE_AA)
         cv2.line(out, (cx, cy - arm), (cx, cy + arm), (0, 245, 160), 1, cv2.LINE_AA)
+        hints = []
+        if self.annotate is not None:
+            try:
+                hints = self.annotate(out) or []
+            except Exception as exc:  # a broken hint must not stop the live picture
+                hints = [(f"подсказки: {exc}", False)]
         with self._lock:
             status = self._status
         if status:
             out = draw_text_bar(out, status, self._get_font(h))
+        if hints:
+            out = draw_text_bar(out, "  |  ".join(("✓ " if ok else "! ") + text for text, ok in hints),
+                                self._get_font(h), bottom=True,
+                                color=(140, 255, 140) if all(ok for _, ok in hints) else (255, 210, 90))
         return out
 
     def _get_font(self, height):
@@ -160,16 +173,18 @@ class CameraView:
         return self._font[1]
 
 
-def draw_text_bar(frame, text, font):
-    """A dark bar with ``text`` at the top of the frame. Pillow draws Cyrillic; OpenCV only ASCII."""
+def draw_text_bar(frame, text, font, bottom=False, color=(255, 255, 255)):
+    """A dark bar with ``text`` at the top (or bottom) of the frame. ``color`` is RGB. Pillow draws
+    Cyrillic; OpenCV only ASCII."""
     h, w = frame.shape[:2]
     bar = max(28, h // 16)
-    frame[:bar] = (frame[:bar] * 0.35).astype(np.uint8)
+    top = h - bar if bottom else 0
+    frame[top:top + bar] = (frame[top:top + bar] * 0.35).astype(np.uint8)
     if font is not None:
         from PIL import Image, ImageDraw
         image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-        ImageDraw.Draw(image).text((10, (bar - font.size) // 2), text, font=font, fill=(255, 255, 255))
+        ImageDraw.Draw(image).text((10, top + (bar - font.size) // 2), text, font=font, fill=tuple(color))
         return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
     ascii_text = text.encode("ascii", "replace").decode()
-    cv2.putText(frame, ascii_text, (10, bar - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(frame, ascii_text, (10, top + bar - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.6, tuple(color[::-1]), 1, cv2.LINE_AA)
     return frame
