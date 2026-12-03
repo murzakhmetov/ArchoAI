@@ -62,7 +62,6 @@ from glb_scale import scale_glb_to_height
 from oak_camera import OakCamera, oak_available
 import scan_views
 import scan_button
-from spike_monitor import SpikeMonitor
 from turntable import Turntable
 
 SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
@@ -480,10 +479,6 @@ def main():
         cap = open_camera()
         guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
         view = CameraView(cap, show=preview_wanted(), annotate=guide)
-        # Storage conditions from the Spike sensors, refreshed every 30 s under the status line.
-        # Both servers: the ESP32 may be sending to the cloud when it is not on the Pi's network.
-        spike = SpikeMonitor([("cloud" if "cloud" in name else "Pi", url, key) for name, url, key in servers()],
-                             lambda text, color: view.set_info("1-spike", text, color)).start()
         if view.window_open:
             print("Camera window open: ENTER, R and Q work there too.")
         worker = None
@@ -524,7 +519,6 @@ def main():
                 except KeyboardInterrupt:
                     pass
             button.close()
-            spike.stop()
             view.close()
             cap.release()
             try:

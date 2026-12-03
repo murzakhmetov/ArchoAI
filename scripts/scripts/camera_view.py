@@ -50,7 +50,7 @@ class CameraView:
         self._frame = None
         self._frame_time = 0.0
         self._status = ""
-        self._info = {}  # key -> (text, RGB colour): extra lines under the status (Spike sensors, Gemini result)
+        self._info = {}  # key -> (text, RGB colour): extra lines under the status (the Gemini result)
         self._keys = []
         self._window_open = False
         self._font = None
