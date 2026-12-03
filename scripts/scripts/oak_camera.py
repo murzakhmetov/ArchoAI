@@ -286,7 +286,7 @@ class OakCamera:
         if depth is None:
             return None
         from depth_scan import find_object
-        det = find_object(depth)
+        det = find_object(depth, up=self.up())
         if det is None:
             return None
         h, w = depth.shape

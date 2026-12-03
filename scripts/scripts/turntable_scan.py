@@ -332,7 +332,8 @@ def scan(table, view, camera=None):
             if glb is not None and SAVE_RAW and os.path.isdir(os.path.join(SCANS_DIR, scan_id)):
                 with open(os.path.join(SCANS_DIR, scan_id, "model.glb"), "wb") as f:
                     f.write(glb)
-            print(f"  [{time.monotonic() - started:.0f} s] 3D model downloaded")
+            if glb is not None:
+                print(f"  [{time.monotonic() - started:.0f} s] 3D model downloaded")
         finally:
             model_ready.set()
 

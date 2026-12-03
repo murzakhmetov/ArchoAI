@@ -1,0 +1,50 @@
+Server: Raspberry Pi (http://10.21.2.124:54321) (auto)
+Starting the Gemini client and the local ML model...
+initialize network with xavier
+All neural networks loaded and ready.
+Turntable: /dev/serial/by-id/usb-FIREPHX_USB_SER_FX2348N-if00 (ARCHOAI-TURNTABLE 1 steps=200)
+Camera: OAK-D Lite (13 MP + depth), USB HIGH - a blue USB 3 port makes the photos faster.
+
+Put the artifact on the table and press SPACE (or R) to scan (Q to quit)...
+
+[1/5] Capture: 6 photos, turning 60° each
+  Focus, exposure and white balance locked (lens 0.3093).
+  Photo 1/6 (0°) taken. Turning 60°...
+  Photo 2/6 (60°) taken. Turning 60°...
+  Photo 3/6 (120°) taken. Turning 60°...
+  Photo 4/6 (180°) taken. Turning 60°...
+  Photo 5/6 (240°) taken. Turning 60°...
+  Photo 6/6 (300°) taken. Turning 60°...
+  Full turn done, the table is back at its start position.
+
+[1.5/5] Background removal and measuring with depth...
+  [23 s] capture done
+  Raw photos and depth: scans/20261203_071600_b1bfae/raw
+  Background removed in 6 of 6 views; crop 1755 x 1755 pixels.
+  Size: length 82 mm, width 81 mm, height 116 mm.
+  [44 s] photos ready, starting Tripo
+
+[3.5/5] 3D model with Tripo (4 views)...
+[2/5] Marking cracks with the local ML model (DeepCrack)...
+
+Cracks marked by the local ML model.
+
+[4/5] Sending the photo to the Gemini API...
+Gemini answered.
+
+[5/5] Saving: Glazed ceramic bottle (photos upload while Tripo builds the model)
+  Tripo task: 27508498-da43-4073-bb7d-9b9c1060155f. Generating (1-3 minutes)...
+
+  3D model ready (17.6 MB).
+  Model scaled to real size: height 116 mm (x0.116).
+  [178 s] 3D model downloaded
+  [Supabase] Bucket 'models-01' selected.
+  [Supabase] Bucket 'models-02' selected.
+  Raspberry Pi: saved (6 photos and size, 3D model: yes).
+  Supabase cloud: saved (6 photos, 3D model: yes, without columns height_mm, length_mm, width_mm (migration needed)).
+
+SUCCESS! Scan saved on all servers in 191 s (3.2 min).
+
+Put the artifact on the table and press SPACE (or R) to scan (Q to quit)...
+
+Done.

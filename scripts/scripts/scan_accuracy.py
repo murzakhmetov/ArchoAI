@@ -125,33 +125,39 @@ def rotation_between(a, b):
     return np.eye(3) + k + k @ k * ((1 - c) / np.linalg.norm(v) ** 2)
 
 
-def align(observed, model_points, tree, up, iterations=40, keep=0.9):
+def align(observed, model_points, tree, up, iterations=40, keep=0.9, max_points=4000):
     """Pose (R, t) that puts the model into camera space over the observed points, found by trimmed
-    point-to-point ICP from several starting turns about the vertical axis. Returns (R, t, distances)."""
+    point-to-point ICP from several starting turns about the vertical axis (on at most ``max_points``
+    of the observed points). Returns (R, t, distances of ALL observed points to the model)."""
     view = np.array([0.0, 0.0, 1.0]) - up * up[2]
     view /= np.linalg.norm(view)
     radius = 0.5 * np.ptp(model_points[:, 0])
+    rng = np.random.default_rng(0)
+    fit = observed if len(observed) <= max_points else observed[rng.choice(len(observed), max_points, replace=False)]
     best = None
     for yaw in np.radians([0, 45, 90, 135, 180, 225, 270, 315]):
         cy, sy = np.cos(yaw), np.sin(yaw)
         r = rotation_between(np.array([0, 1.0, 0]), up) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
-        centre_model = model_points.mean(0)
-        t = observed.mean(0) + view * radius * 0.6 - r @ centre_model
+        t = fit.mean(0) + view * radius * 0.6 - r @ model_points.mean(0)
+        previous = None
         for _ in range(iterations):
-            local = (observed - t) @ r  # camera -> model space: R^T (p - t)
-            dist, idx = tree.query(local)
-            cut = np.quantile(dist, keep)
-            sel = dist <= cut
+            local = (fit - t) @ r  # camera -> model space: R^T (p - t)
+            dist, idx = tree.query(local, workers=-1)
+            sel = dist <= np.quantile(dist, keep)
             dr, dt = kabsch(local[sel], model_points[idx[sel]])  # model ~ dr local + dt
-            # local' = dr local + dt  <=>  p = t + r local = t + r dr^T (local' - dt)
-            r_new = r @ dr.T
+            r_new = r @ dr.T  # local' = dr local + dt  <=>  p = t + r dr^T (local' - dt)
             t = t - r_new @ dt
             r = r_new
-        dist, _ = tree.query((observed - t) @ r)
-        score = np.median(dist)
+            score = float(np.median(dist))
+            if previous is not None and abs(previous - score) < 1e-3:
+                break
+            previous = score
+        score = float(np.median(tree.query((fit - t) @ r, workers=-1)[0]))
         if best is None or score < best[0]:
-            best = (score, r, t, dist)
-    return best[1], best[2], best[3]
+            best = (score, r, t)
+    _, r, t = best
+    dist, _ = tree.query((observed - t) @ r, workers=-1)
+    return r, t, dist
 
 
 def silhouette(verts, faces, r, t, k, shape, points=None):
@@ -211,7 +217,7 @@ def capture(out_dir, settle=0.8):
 
 def depth_noise(cam, shot):
     """Median per-pixel standard deviation of the depth on the artifact over 8 frames (mm)."""
-    det = ds.find_object(shot.depth, shot.intrinsics)
+    det = ds.find_object(shot.depth, shot.intrinsics, shot.up)
     if det is None:
         return None
     frames = []
@@ -249,12 +255,12 @@ def evaluate(glb, shots, out_dir, ruler=None, work_width=1000):
     views, measurements = [], []
     for i, shot in enumerate(shots):
         image = cv2.imdecode(np.frombuffer(shot.jpeg, np.uint8), cv2.IMREAD_COLOR)
-        det = ds.find_object(shot.depth, shot.intrinsics)
+        det = ds.find_object(shot.depth, shot.intrinsics, shot.up)
         if det is None:
             views.append({"view": i, "error": "artifact not found in the depth map"})
             measurements.append(None)
             continue
-        mask = ds.refine_mask(image, det.mask)
+        mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
         fine = ds.with_mask(det, mask)
         measurements.append(ds.measure(fine, shot.depth, shot.intrinsics, shot.up))
         k = shot.intrinsics

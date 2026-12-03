@@ -1,0 +1,12 @@
+test_late_3d_model_is_added_to_the_saved_artifact (test_scan_pipeline.ScanPipelineTests.test_late_3d_model_is_added_to_the_saved_artifact) ... ok
+test_turntable_scan_is_kept_when_gemini_stays_down (test_scan_pipeline.ScanPipelineTests.test_turntable_scan_is_kept_when_gemini_stays_down) ... ok
+test_turntable_scan_is_stored_on_the_pi (test_scan_pipeline.ScanPipelineTests.test_turntable_scan_is_stored_on_the_pi) ... ok
+test_turntable_scan_survives_a_busy_gemini (test_scan_pipeline.ScanPipelineTests.test_turntable_scan_survives_a_busy_gemini) ... ok
+test_turntable_scan_with_the_oak_d (test_scan_pipeline.ScanPipelineTests.test_turntable_scan_with_the_oak_d) ... ok
+test_withbutton_manual_scan_is_stored_on_the_pi (test_scan_pipeline.ScanPipelineTests.test_withbutton_manual_scan_is_stored_on_the_pi) ... ok
+test_withbutton_scan_is_stored_on_the_pi (test_scan_pipeline.ScanPipelineTests.test_withbutton_scan_is_stored_on_the_pi) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 193.741s
+
+OK

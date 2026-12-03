@@ -58,10 +58,10 @@ def prepare(shots, log=print):
     images = [cv2.imdecode(np.frombuffer(s.jpeg, np.uint8), cv2.IMREAD_COLOR) for s in shots]
     detections, masks, measurements, notes = [], [], [], []
     for i, (shot, image) in enumerate(zip(shots, images)):
-        det = ds.find_object(shot.depth, shot.intrinsics)
+        det = ds.find_object(shot.depth, shot.intrinsics, shot.up)
         detections.append(det)
         if det is not None:
-            mask = ds.refine_mask(image, det.mask)
+            mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
             measurements.append(ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up))
         else:
             mask = ds.colour_mask(image)
@@ -124,5 +124,6 @@ class OakGuide:
             if depth is None:
                 self._hints = [("waiting for depth...", False)]
             else:
-                self._hints = ds.guide(ds.find_object(depth), self.camera.up())
+                up = self.camera.up()
+                self._hints = ds.guide(ds.find_object(depth, up=up), up)
         return self._hints

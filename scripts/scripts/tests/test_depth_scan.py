@@ -84,6 +84,27 @@ class FindAndMeasureTests(unittest.TestCase):
         self.assertEqual(ds.combine(views), (90, 60, 100))
         self.assertIsNone(ds.combine([None, None]))
 
+    def test_table_seen_from_above_is_not_the_artifact(self):
+        # camera 35 degrees down: the table top is as close as the artifact's front (real case: a pot)
+        t = np.radians(35)
+        up = np.array([0.0, -np.cos(t), -np.sin(t)])
+        h, w = 480, 640
+        ys, xs = np.mgrid[0:h, 0:w]
+        rays = np.stack([(xs - 320) / FX, (ys - 240) / FX, np.ones((h, w))], axis=-1)
+        table_point = np.array([0.0, 0.0, 300.0])  # the table plane passes 300 mm in front of the camera
+        scale = (table_point @ up) / (rays @ up)  # ray-plane intersection, plane normal = up
+        depth = np.where((scale > 0) & (scale < 1500), scale, 0).astype(np.uint16)
+        # an artifact 80 mm wide, standing on the table in the middle, closer than the table behind it
+        art = (abs(xs - 320) < 60) & (ys > 150) & (ys < 260)
+        depth[art] = 260
+        det = ds.find_object(depth, K, up)
+        self.assertIsNotNone(det)
+        x0, y0, x1, y1 = det.box
+        self.assertTrue(255 <= x0 and x1 <= 385 and y1 <= 270, det.box)
+        self.assertAlmostEqual(det.distance_mm, 260, delta=1)
+        plain = ds.find_object(depth, K)  # without "up" the table would be picked as well
+        self.assertGreater(plain.mask.sum(), det.mask.sum())
+
     def test_up_and_tilt(self):
         imu_to_camera = np.diag([1.0, -1.0, -1.0, 1.0])  # as read from this OAK-D Lite
         up = ds.up_from_accelerometer([0.0, 9.81, 0.0], imu_to_camera)
