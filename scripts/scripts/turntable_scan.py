@@ -29,8 +29,9 @@ Camera: an OAK-D Lite when one is connected (SCAN_CAMERA=auto, the default; oak:
 the USB webcam CAMERA_INDEX). With the OAK-D every view is a 13 MP photo with fixed focus, exposure
 and white balance plus a depth map: the artifact is cut out (Tripo gets it without the background),
 measured in mm (stored as length_mm / width_mm / height_mm, the 3D model is scaled to real size,
-cracks are measured in mm) and cropped so that it fills the stored photos. The window shows the
-distance and how to place the camera.
+cracks are measured in mm) and cropped so that it fills the stored photos. The window shows only
+the live picture and the status line on top; whatever the camera sees, a start press always runs the
+whole scan.
 """
 import json
 import struct
@@ -464,8 +465,7 @@ def main():
     with Turntable() as table:
         print(f"Turntable: {table.port} ({table.hello})")
         cap = open_camera()
-        guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
-        view = CameraView(cap, show=preview_wanted(), annotate=guide)
+        view = CameraView(cap, show=preview_wanted())  # live picture and the status on top, no hints below
         if view.window_open:
             print("Camera window open: ENTER, R and Q work there too.")
         worker = None

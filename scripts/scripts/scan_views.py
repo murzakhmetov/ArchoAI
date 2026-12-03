@@ -105,25 +105,3 @@ def prepare(shots, log=print):
     return ScanViews(photos=photos, tripo=tripo, crack_input=ds.jpeg(crack_image), crack_real_size=crack_real_size,
                      gemini_input=photos[0], dimensions=dimensions, notes=notes)
 
-
-class OakGuide:
-    """Hints in the live window: distance, centring and tilt (text only, nothing is drawn on the picture)."""
-
-    def __init__(self, camera, every=0.35):
-        self.camera = camera
-        self.every = every
-        self._last = 0.0
-        self._hints = []
-
-    def __call__(self, frame):
-        import time
-        now = time.monotonic()
-        if now - self._last >= self.every:
-            self._last = now
-            depth = self.camera.latest_depth()
-            if depth is None:
-                self._hints = [("waiting for depth...", False)]
-            else:
-                up = self.camera.up()
-                self._hints = ds.guide(ds.find_object(depth, up=up), up)
-        return self._hints
