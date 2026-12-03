@@ -42,8 +42,7 @@ def preview_wanted(env=None):
 class CameraView:
     def __init__(self, cap, show=True, title=WINDOW, annotate=None):
         self.cap = cap
-        # annotate(frame) -> list of (text, ok): hints drawn at the bottom (the OAK-D distance guide);
-        # it may also draw on the frame.
+        # annotate(frame) -> list of (text, ok): hints shown at the bottom (the OAK-D distance guide)
         self.annotate = annotate
         self.title = title
         self.show = show
@@ -73,10 +72,10 @@ class CameraView:
                     break
             time.sleep(0.01)
         else:
-            raise RuntimeError("Камера не вернула кадр")
+            raise RuntimeError("The camera returned no frame")
         ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
         if not ok:
-            raise RuntimeError("Не удалось сжать кадр в JPEG")
+            raise RuntimeError("Could not encode the frame as JPEG")
         return buffer.tobytes()
 
     # --- called from the main thread only ---------------------------------------------------------
@@ -140,18 +139,15 @@ class CameraView:
             self._window_open = False
 
     def _decorate(self, frame):
-        """The frame with a centre cross (to place the artifact) and the status line."""
+        """The frame with the status line on top and the hints at the bottom (no lines drawn on the picture)."""
         out = frame.copy()
         h, w = out.shape[:2]
-        cx, cy, arm = w // 2, h // 2, max(12, min(w, h) // 20)
-        cv2.line(out, (cx - arm, cy), (cx + arm, cy), (0, 245, 160), 1, cv2.LINE_AA)
-        cv2.line(out, (cx, cy - arm), (cx, cy + arm), (0, 245, 160), 1, cv2.LINE_AA)
         hints = []
         if self.annotate is not None:
             try:
                 hints = self.annotate(out) or []
             except Exception as exc:  # a broken hint must not stop the live picture
-                hints = [(f"подсказки: {exc}", False)]
+                hints = [(f"hints: {exc}", False)]
         with self._lock:
             status = self._status
         if status:

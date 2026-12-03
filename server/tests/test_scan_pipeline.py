@@ -9,6 +9,8 @@ all served by the Pi. Everything the scan created is removed afterwards.
 """
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -40,9 +42,12 @@ class ScanPipelineTests(ServerTestCase):
         done = subprocess.run([python, str(HARNESS), str(SCRIPTS / script_name)], env=env, input=keys,
                               capture_output=True, text=True, encoding="utf-8", timeout=900)
         output = done.stdout + done.stderr
+        for scan_dir in re.findall(r"Raw photos and depth: scans/(\S+)/raw", output):
+            self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / scan_dir, True)
         rows = self.admin_select(f"artifacts?name=eq.{requests.utils.quote(name)}&select=*")
-        if not rows and "без анализа" in done.stdout:  # saved without Gemini: found by its scan folder
-            rows = self.admin_select("artifacts?name=like.*" + requests.utils.quote("(без анализа)") + "&select=*")
+        if not rows and ("без анализа" in done.stdout or "not analyzed" in done.stdout):  # saved without Gemini
+            label = "(not analyzed)" if "not analyzed" in done.stdout else "(без анализа)"
+            rows = self.admin_select("artifacts?name=like.*" + requests.utils.quote(label) + "&select=*")
         for row in rows:  # clean-ups run in reverse order: artifact, model_files, then the files
             for url in [row.get("image_path"), row.get("model_url"), *(row.get("photo_urls") or [])]:
                 if url and url.startswith(PUBLIC):
@@ -55,7 +60,8 @@ class ScanPipelineTests(ServerTestCase):
         self.delete_rows("artifacts", "name", requests.utils.quote(name))
         self.assertEqual(done.returncode, 0, output[-3000:])
         self.assertIn("HARNESS_RESULT", output, output[-3000:])
-        self.assertIn("УСПЕХ", output, "the script did not report a successful save:\n" + output[-3000:])
+        self.assertTrue("УСПЕХ" in output or "SUCCESS" in output,
+                        "the script did not report a successful save:\n" + output[-3000:])
         return name, rows, output
 
     def check_scan(self, name, rows, output, webcam=True):
@@ -116,11 +122,11 @@ class ScanPipelineTests(ServerTestCase):
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1")
         self.check_scan(name, rows, output, webcam=False)
         row = rows[0]
-        self.assertIn("Фон вырезан на 6 из 6", output, output[-3000:])
+        self.assertIn("Background removed in 6 of 6", output, output[-3000:])
         self.assertAlmostEqual(row["height_mm"], 100, delta=8, msg=output[-1500:])
         self.assertAlmostEqual(row["length_mm"], 70, delta=8)
         self.assertAlmostEqual(row["width_mm"], 70, delta=8)
-        self.assertIn("реальному размеру", output)
+        self.assertIn("scaled to real size", output)
         result = output.split("HARNESS_RESULT ", 1)[1].splitlines()[0]
         self.assertEqual(result.count('["UPLOAD", "png"]'), 4, "Tripo gets the four cut-outs as PNG")
         model = requests.get(row["model_url"], timeout=TIMEOUT).content
@@ -129,27 +135,32 @@ class ScanPipelineTests(ServerTestCase):
         for url in row["photo_urls"][:2]:
             photo = requests.get(url, timeout=TIMEOUT).content
             self.assertTrue(photo.startswith(b"\xff\xd8\xff"))
-        self.assertIn("мм", output)
+        self.assertIn(" mm", output)
+        self.assertNotRegex(output, "[А-Яа-яЁё]", "the turntable scanner prints English only")
+        scan_dir = SCRIPTS / "scans" / re.search(r"scans/(\S+)/raw", output).group(1)
+        self.assertEqual(sorted(p.name for p in (scan_dir / "raw").iterdir()),
+                         sorted([f"view_{i}.{ext}" for i in range(6) for ext in ("jpg", "npz")]))
+        self.assertTrue((scan_dir / "model.glb").read_bytes().startswith(b"glTF"))
 
     def test_late_3d_model_is_added_to_the_saved_artifact(self):
         # Tripo slower than the time limit: the scan returns, the row is written with the model later.
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1",
                                            SCAN_TIME_LIMIT="1", HARNESS_TRIPO_POLLS="20")
-        self.assertIn("артефакт будет добавлен вместе с моделью", output, output[-2500:])
-        self.assertIn("Дожидаюсь 3D-модели", output, output[-2500:])
+        self.assertIn("will be added together with the model", output, output[-2500:])
+        self.assertIn("Waiting for the Tripo 3D model", output, output[-2500:])
         self.check_scan(name, rows, output, webcam=False)
 
     def test_turntable_scan_survives_a_busy_gemini(self):
         # Two 503 answers ("high demand"), then Gemini answers: retries keep the analysis.
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_GEMINI_BUSY="2")
         self.check_scan(name, rows, output)
-        self.assertIn("занят", output)
+        self.assertIn("busy", output)
 
     def test_turntable_scan_is_kept_when_gemini_stays_down(self):
         # Every Gemini call answers 503: the photos and the model are still saved, as "pending".
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_GEMINI_BUSY="99",
                                            GEMINI_FALLBACK_MODELS="gemini-2.5-flash-lite")
-        self.assertIn("без анализа", output, output[-2000:])
+        self.assertIn("not analyzed", output, output[-2000:])
         self.assertEqual(len(rows), 1, output[-2000:])
         row = rows[0]
         self.assertEqual(row["status"], "complete" if row.get("model_url") else "pending")

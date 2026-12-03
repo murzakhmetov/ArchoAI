@@ -123,7 +123,7 @@ class TurntableProtocolTests(unittest.TestCase):
 
     def test_no_answer_raises_instead_of_hanging(self):
         _, silent_table = self.connect(silent=True)
-        with self.assertRaisesRegex(RuntimeError, "не ответил"):
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
             silent_table.command("ROT 60", wait=0.5)
 
     def test_other_firmware_is_refused(self):
@@ -136,7 +136,7 @@ class TurntableProtocolTests(unittest.TestCase):
     def test_a_second_scanner_gets_a_clear_busy_error_at_once(self):
         firmware, first = self.connect()
         started = time.monotonic()
-        with self.assertRaisesRegex(RuntimeError, "занят"):
+        with self.assertRaisesRegex(RuntimeError, "busy"):
             turntable.Turntable(port=firmware.port)
         self.assertLess(time.monotonic() - started, 2, "must not wait for answers the first scanner reads")
         self.assertEqual(first.rotate(60), "OK ROT 60")  # the first connection still works

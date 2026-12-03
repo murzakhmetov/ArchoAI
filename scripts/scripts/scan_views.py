@@ -66,7 +66,7 @@ def prepare(shots, log=print):
         else:
             mask = ds.colour_mask(image)
             measurements.append(None)
-            notes.append(f"ракурс {i + 1}: нет глубины (камера ближе 20 см или предмет вне кадра)")
+            notes.append(f"view {i + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
         masks.append(mask)
     found = [m for m in masks if m is not None]
     box = ds.square_box(found, images[0].shape)
@@ -97,9 +97,9 @@ def prepare(shots, log=print):
 
     dimensions = ds.combine(measurements)
     cut = sum(1 for m in masks if m is not None)
-    log(f"  Фон вырезан на {cut} из {len(masks)} ракурсов; кадр {box[2] - box[0]} x {box[3] - box[1]} пикселей.")
+    log(f"  Background removed in {cut} of {len(masks)} views; crop {box[2] - box[0]} x {box[3] - box[1]} pixels.")
     if dimensions:
-        log(f"  Размеры: длина {dimensions[0]:.0f} мм, ширина {dimensions[1]:.0f} мм, высота {dimensions[2]:.0f} мм.")
+        log(f"  Size: length {dimensions[0]:.0f} mm, width {dimensions[1]:.0f} mm, height {dimensions[2]:.0f} mm.")
     for note in notes:
         log("  " + note)
     return ScanViews(photos=photos, tripo=tripo, crack_input=ds.jpeg(crack_image), crack_real_size=crack_real_size,
@@ -107,15 +107,13 @@ def prepare(shots, log=print):
 
 
 class OakGuide:
-    """Hints in the live window: distance, centring, tilt, and the artifact's outline (green)."""
+    """Hints in the live window: distance, centring and tilt (text only, nothing is drawn on the picture)."""
 
     def __init__(self, camera, every=0.35):
         self.camera = camera
         self.every = every
         self._last = 0.0
         self._hints = []
-        self._contours = []
-        self._size = None
 
     def __call__(self, frame):
         import time
@@ -124,17 +122,7 @@ class OakGuide:
             self._last = now
             depth = self.camera.latest_depth()
             if depth is None:
-                self._hints, self._contours = [("ждём глубину...", False)], []
+                self._hints = [("waiting for depth...", False)]
             else:
-                det = ds.find_object(depth)
-                self._hints = ds.guide(det, self.camera.up())
-                self._size = depth.shape
-                self._contours = []
-                if det is not None:
-                    found = cv2.findContours(det.mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                    self._contours = found[0] if len(found) == 2 else found[1]
-        if self._contours and self._size:
-            sy, sx = frame.shape[0] / self._size[0], frame.shape[1] / self._size[1]
-            scaled = [(c.astype(np.float32) * [sx, sy]).astype(np.int32) for c in self._contours]
-            cv2.drawContours(frame, scaled, -1, (60, 230, 60), 2, cv2.LINE_AA)
+                self._hints = ds.guide(ds.find_object(depth), self.camera.up())
         return self._hints

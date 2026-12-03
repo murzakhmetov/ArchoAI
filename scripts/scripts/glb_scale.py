@@ -17,7 +17,7 @@ BIN_CHUNK = 0x004E4942
 
 def _split(glb):
     if glb[:4] != GLB_MAGIC:
-        raise ValueError("не GLB")
+        raise ValueError("not a GLB")
     _, _, total = struct.unpack_from("<4sII", glb, 0)
     offset, chunks = 12, []
     while offset + 8 <= min(total, len(glb)):
@@ -25,7 +25,7 @@ def _split(glb):
         chunks.append((kind, glb[offset + 8: offset + 8 + length]))
         offset += 8 + length
     if not chunks or chunks[0][0] != JSON_CHUNK:
-        raise ValueError("в GLB нет JSON")
+        raise ValueError("the GLB has no JSON chunk")
     return json.loads(chunks[0][1].rstrip(b" \x00").decode("utf-8")), chunks[1:]
 
 
@@ -75,7 +75,7 @@ def bounds(doc):
                 lo, hi = np.minimum(lo, pts.min(0)), np.maximum(hi, pts.max(0))
         stack += [(c, world) for c in node.get("children", [])]
     if not np.isfinite(lo).all():
-        raise ValueError("в модели нет координат")
+        raise ValueError("the model has no positions")
     return lo, hi
 
 
@@ -85,7 +85,7 @@ def scale_glb_to_height(glb, height_m):
     lo, hi = bounds(doc)
     current = hi[1] - lo[1]
     if current <= 0 or height_m <= 0:
-        raise ValueError("нулевая высота")
+        raise ValueError("zero height")
     factor = float(height_m / current)
     scene = doc["scenes"][doc.get("scene", 0)]
     doc["nodes"].append({"name": "ArchoAI real scale", "scale": [factor] * 3, "children": list(scene.get("nodes", []))})

@@ -248,14 +248,14 @@ def cutout_png(image, mask, box, max_side=2048):
         rgba = cv2.resize(rgba, (max_side, max_side), interpolation=cv2.INTER_AREA)
     ok, buffer = cv2.imencode(".png", rgba, [cv2.IMWRITE_PNG_COMPRESSION, 6])
     if not ok:
-        raise RuntimeError("не удалось сохранить PNG")
+        raise RuntimeError("could not encode the PNG")
     return buffer.tobytes()
 
 
 def jpeg(image, quality=93):
     ok, buffer = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
-        raise RuntimeError("не удалось сжать JPEG")
+        raise RuntimeError("could not encode the JPEG")
     return buffer.tobytes()
 
 
@@ -263,30 +263,30 @@ def guide(det, up, fraction_ok=(0.3, 0.75)):
     """Short hints for placing the camera: list of (text, ok)."""
     hints = []
     if det is None:
-        return [("Артефакт не найден: поставьте его в центр стола", False)]
+        return [("No artifact found: put it in the middle of the table", False)]
     cm = det.distance_mm / 10
     tall, _ = det.fraction()
     if det.front_mm < 200:
-        hints.append((f"{cm:.0f} см: слишком близко, отодвиньте камеру", False))
+        hints.append((f"{cm:.0f} cm: too close, move the camera back", False))
     elif tall > fraction_ok[1]:
-        hints.append((f"{cm:.0f} см: не помещается, отодвиньте камеру", False))
+        hints.append((f"{cm:.0f} cm: does not fit, move the camera back", False))
     elif tall < fraction_ok[0] and det.front_mm > 260:
-        hints.append((f"{cm:.0f} см: далеко, придвиньте камеру", False))
+        hints.append((f"{cm:.0f} cm: far, move the camera closer", False))
     else:
-        hints.append((f"{cm:.0f} см: расстояние хорошее", True))
+        hints.append((f"{cm:.0f} cm: distance OK", True))
     h, w = det.mask.shape
     x0, y0, x1, y1 = det.box
     off = ((x0 + x1) / 2 - w / 2) / w
     if abs(off) > 0.12:
-        hints.append(("сдвиньте камеру " + ("вправо" if off > 0 else "влево"), False))
+        hints.append(("move the camera " + ("right" if off > 0 else "left"), False))
     if y0 < 0.04 * h:
-        hints.append(("верх не виден: поднимите камеру", False))
+        hints.append(("top not visible: raise the camera", False))
     if up is not None:
         tilt = tilt_degrees(up)
         if tilt < 10:
-            hints.append((f"наклон {tilt:.0f}°: наклоните вниз на 15-25°", False))
+            hints.append((f"tilt {tilt:.0f}°: tilt down 15-25°", False))
         elif tilt > 40:
-            hints.append((f"наклон {tilt:.0f}°: слишком сверху", False))
+            hints.append((f"tilt {tilt:.0f}°: too steep", False))
         else:
-            hints.append((f"наклон {tilt:.0f}°", True))
+            hints.append((f"tilt {tilt:.0f}°", True))
     return hints

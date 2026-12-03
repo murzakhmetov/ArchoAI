@@ -105,9 +105,9 @@ class FindAndMeasureTests(unittest.TestCase):
         ok = ds.guide(ds.find_object(cylinder_depth(70, 100, 300), K), [0, -np.cos(0.35), -np.sin(0.35)])
         self.assertTrue(all(good for _, good in ok), ok)
         far = ds.guide(ds.find_object(cylinder_depth(70, 100, 900), K), None)
-        self.assertIn("придвиньте", far[0][0])
+        self.assertIn("closer", far[0][0])
         flat = ds.guide(ds.find_object(cylinder_depth(), K), [0, -1, 0])
-        self.assertTrue(any("наклоните" in text for text, _ in flat))
+        self.assertTrue(any("tilt down" in text for text, _ in flat))
         self.assertFalse(ds.guide(None, None)[0][1])
 
 
@@ -179,7 +179,7 @@ class ScanViewsTests(unittest.TestCase):
         self.assertEqual(views.row_fields(), {})
         self.assertIsNone(views.gemini_note())
 
-    def test_guide_draws_the_outline(self):
+    def test_guide_draws_nothing_on_the_picture(self):
         class Cam:
             def latest_depth(self):
                 return cylinder_depth()
@@ -190,7 +190,7 @@ class ScanViewsTests(unittest.TestCase):
         frame = np.zeros((768, 1024, 3), np.uint8)
         hints = scan_views.OakGuide(Cam())(frame)
         self.assertTrue(hints and all(ok for _, ok in hints), hints)
-        self.assertTrue(frame.any(), "the outline is drawn")
+        self.assertFalse(frame.any(), "no outline is drawn")
 
 
 class MedianDepthTests(unittest.TestCase):

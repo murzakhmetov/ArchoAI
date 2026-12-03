@@ -103,11 +103,11 @@ def sharpness(image, box=None):
 class OakCamera:
     def __init__(self):
         if dai is None:
-            raise RuntimeError("depthai не установлен (pip install depthai)")
+            raise RuntimeError("depthai is not installed (pip install depthai)")
         try:
             self.device = dai.Device()
         except Exception as exc:
-            raise RuntimeError(f"OAK-D не открывается: {exc}") from None
+            raise RuntimeError(f"The OAK-D does not open: {exc}") from None
         self.usb_speed = str(self.device.getUsbSpeed()).split(".")[-1]
         self.pipeline = dai.Pipeline(self.device)
         p = self.pipeline
@@ -356,7 +356,7 @@ class OakCamera:
             got += 1
             if got == 2:  # the first one may have started exposing before the call
                 return bytes(packet.getData())
-        raise RuntimeError("OAK-D не вернула кадр 13 МП")
+        raise RuntimeError("The OAK-D returned no 13 MP frame")
 
     def shot(self):
         """A 13 MP photo with the depth (median of the next frames) and "up" at that moment."""

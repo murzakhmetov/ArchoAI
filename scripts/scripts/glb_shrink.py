@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import tempfile
 
+from lang import tr
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "glb_tools", "shrink.mjs")
 # A Supabase Free-plan project refuses files over 50 MiB; aim a little lower.
@@ -35,10 +37,11 @@ def shrink_glb(glb, max_bytes=CLOUD_TARGET_BYTES, log=print, timeout=600):
         return glb
     node = node_binary()
     if node is None:
-        log("  Уменьшение модели невозможно: не найден Node.js.")
+        log(tr("  Уменьшение модели невозможно: не найден Node.js.", "  Cannot shrink the model: Node.js not found."))
         return None
     if not os.path.isdir(os.path.join(HERE, "glb_tools", "node_modules")):
-        log("  Уменьшение модели невозможно: выполните один раз  cd scripts/scripts/glb_tools && npm ci")
+        log(tr("  Уменьшение модели невозможно: выполните один раз  cd scripts/scripts/glb_tools && npm ci",
+               "  Cannot shrink the model: run once  cd scripts/scripts/glb_tools && npm ci"))
         return None
     with tempfile.TemporaryDirectory(prefix="archoai-glb-") as tmp:
         source, target = os.path.join(tmp, "in.glb"), os.path.join(tmp, "out.glb")
@@ -48,17 +51,19 @@ def shrink_glb(glb, max_bytes=CLOUD_TARGET_BYTES, log=print, timeout=600):
             done = subprocess.run([node, TOOL, source, target, str(int(max_bytes))],
                                   capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            log(f"  Уменьшение модели не удалось: {exc}")
+            log(tr(f"  Уменьшение модели не удалось: {exc}", f"  Shrinking the model failed: {exc}"))
             return None
         if done.returncode != 0 or not os.path.exists(target):
-            log(f"  Уменьшение модели не удалось: {(done.stderr or done.stdout).strip()[-300:]}")
+            log(tr("  Уменьшение модели не удалось: ", "  Shrinking the model failed: ") + (done.stderr or done.stdout).strip()[-300:])
             return None
         with open(target, "rb") as handle:
             smaller = handle.read()
     try:
         info = json.loads(done.stdout.strip().splitlines()[-1])
-        log(f"  Копия для облака: {info['outputBytes'] / 1e6:.1f} МБ, {info['outputFaces']:,} граней "
-            f"(оригинал {info['inputBytes'] / 1e6:.1f} МБ, {info['inputFaces']:,} граней).")
+        log(tr(f"  Копия для облака: {info['outputBytes'] / 1e6:.1f} МБ, {info['outputFaces']:,} граней "
+               f"(оригинал {info['inputBytes'] / 1e6:.1f} МБ, {info['inputFaces']:,} граней).",
+               f"  Cloud copy: {info['outputBytes'] / 1e6:.1f} MB, {info['outputFaces']:,} faces "
+               f"(original {info['inputBytes'] / 1e6:.1f} MB, {info['inputFaces']:,} faces)."))
     except (ValueError, KeyError, IndexError):
         pass
     return smaller if len(smaller) <= max_bytes else None
@@ -71,6 +76,7 @@ def model_for_server(name, glb, cache, shrink=None):
     if glb is None or name == "Raspberry Pi" or len(glb) <= CLOUD_FILE_LIMIT:
         return glb
     if "copy" not in cache:
-        print(f"  Модель {len(glb) / 1e6:.1f} МБ больше 50 МБ: уменьшаю копию для облака...")
+        print(tr(f"  Модель {len(glb) / 1e6:.1f} МБ больше 50 МБ: уменьшаю копию для облака...",
+                 f"  Model {len(glb) / 1e6:.1f} MB is over 50 MB: making a smaller copy for the cloud..."))
         cache["copy"] = (shrink or shrink_glb)(glb)
     return cache["copy"]
