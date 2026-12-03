@@ -481,7 +481,8 @@ def main():
         guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
         view = CameraView(cap, show=preview_wanted(), annotate=guide)
         # Storage conditions from the Spike sensors, refreshed every 30 s under the status line.
-        spike = SpikeMonitor(pipeline.SUPABASE_URL, pipeline.SUPABASE_KEY,
+        # Both servers: the ESP32 may be sending to the cloud when it is not on the Pi's network.
+        spike = SpikeMonitor([("cloud" if "cloud" in name else "Pi", url, key) for name, url, key in servers()],
                              lambda text, color: view.set_info("1-spike", text, color)).start()
         if view.window_open:
             print("Camera window open: ENTER, R and Q work there too.")

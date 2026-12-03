@@ -1,7 +1,8 @@
 """Storage conditions from the Spike sensor unit (ESP32 -> public.sensor_data) for the scanner window.
 
-The latest reading is fetched from the Pi server every 30 s and shown as one line:
-"Spike: 24.5 °C, 45 %, air 300 PPM (2 min ago)". Thresholds are the app's (models/sensor_data.dart):
+The latest reading is fetched every 30 s from every configured server (the Pi AND the Supabase
+cloud: the ESP32 may be sending to either, e.g. when it is not on the Pi's network) and the newest
+one is shown as one line: "Spike: 24.5 °C, 45 %, air 300 PPM, NORMAL (2 min ago, cloud)". Thresholds are the app's (models/sensor_data.dart):
 green when all are normal, yellow on a warning, red on a critical value; grey when the last reading
 is older than 15 minutes (the device is not sending).
 """
@@ -37,16 +38,16 @@ def age_text(seconds):
     return f"{days:.0f} days ago"
 
 
-def line(row, now=None):
+def line(row, now=None, source=None):
     """(text, RGB colour) for the latest sensor_data row, or a 'no data' line."""
     if not row:
         return "Spike: no readings on the server", GREY
     t, h, a = float(row["temperature"]), float(row["humidity"]), float(row["air_quality"])
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    created = datetime.datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
-    seconds = max(0.0, (now - created).total_seconds())
+    seconds = max(0.0, (now - created(row)).total_seconds())
     state = status(t, h, a)
-    text = f"Spike: {t:.1f} °C, {h:.0f} %, air {a:.0f} PPM, {state} ({age_text(seconds)})"
+    where = f", {source}" if source else ""
+    text = f"Spike: {t:.1f} °C, {h:.0f} %, air {a:.0f} PPM, {state} ({age_text(seconds)}{where})"
     if seconds > STALE_SECONDS:
         return text + ": device not sending", GREY
     return text, {"NORMAL": GREEN, "WARNING": YELLOW, "CRITICAL": RED}[state]
@@ -62,11 +63,35 @@ def latest(base_url, key, timeout=5):
     return rows[0] if rows else None
 
 
-class SpikeMonitor:
-    """Background thread: puts the Spike line into ``show(text, colour)`` now and every 30 s."""
+def created(row):
+    return datetime.datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
 
-    def __init__(self, base_url, key, show, refresh=REFRESH_SECONDS):
-        self.base_url, self.key, self.show, self.refresh = base_url, key, show, refresh
+
+def newest(sources, fetch=None):
+    """(row, source label) of the newest reading over ``sources`` [(label, url, key)], or (None, None).
+    Raises the last error only when no source answered."""
+    fetch = fetch or latest
+    best, best_label, answered, error = None, None, False, None
+    for label, url, key in sources:
+        try:
+            row = fetch(url, key)
+        except Exception as exc:
+            error = exc
+            continue
+        answered = True
+        if row and (best is None or created(row) > created(best)):
+            best, best_label = row, label
+    if not answered and error is not None:
+        raise error
+    return best, best_label
+
+
+class SpikeMonitor:
+    """Background thread: puts the Spike line into ``show(text, colour)`` now and every 30 s.
+    ``sources``: [(label, url, key)], e.g. [("Pi", ...), ("cloud", ...)]; the newest reading wins."""
+
+    def __init__(self, sources, show, refresh=REFRESH_SECONDS):
+        self.sources, self.show, self.refresh = list(sources), show, refresh
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="spike-monitor", daemon=True)
 
@@ -77,7 +102,8 @@ class SpikeMonitor:
     def _run(self):
         while True:
             try:
-                text, color = line(latest(self.base_url, self.key))
+                row, source = newest(self.sources)
+                text, color = line(row, source=source if len(self.sources) > 1 else None)
             except Exception as exc:  # server down or offline: say so, try again later
                 text, color = f"Spike: server not reachable ({type(exc).__name__})", GREY
             self.show(text, color)
