@@ -4,7 +4,7 @@ CameraView owns the webcam: the main loop calls ``update()`` all the time, which
 frame and, when a desktop is available, shows it in a window with the current status (ready,
 photo 3/6, turning, processing...). Photos for a scan are taken from the same feed with
 ``photo(after=...)``, so the window keeps running while the scan works in another thread.
-Keys pressed in the window (SPACE, R, Q) are returned by ``poll_key()``.
+Keys pressed in the window (ENTER, R, Q) are returned by ``poll_key()``.
 
 Qt (the OpenCV window toolkit here) must be driven from the main thread: only ``update()`` touches
 the window. Without a desktop (SSH, tests) or with SCAN_PREVIEW=0 no window is opened.
@@ -102,10 +102,10 @@ class CameraView:
             self._window_open = False
 
     def poll_key(self):
-        """A key pressed in the window since the last call ('r' for SPACE/R, 'q' for Q/Esc), or None."""
+        """A key pressed in the window since the last call ('r' for ENTER/R, 'q' for Q/Esc), or None."""
         while self._keys:
             key = self._keys.pop(0)
-            if key in (" ", "r"):
+            if key in ("\r", "\n", "r"):  # ENTER or R
                 return "r"
             if key in ("q", "\x1b"):
                 return "q"

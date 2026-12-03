@@ -51,12 +51,14 @@ class CameraViewTests(unittest.TestCase):
 
     def test_keys_from_the_window(self):
         view = self.view()
-        view._keys.extend(["x", " "])
+        view._keys.extend(["x", " "])  # SPACE no longer starts a scan
+        self.assertIsNone(view.poll_key())
+        view._keys.append("\r")  # ENTER
         self.assertEqual(view.poll_key(), "r")
         view._keys.extend(["r", "q", "\x1b"])
         self.assertEqual([view.poll_key(), view.poll_key(), view.poll_key()], ["r", "q", "q"])
         self.assertIsNone(view.poll_key())
-        view._keys.append(" ")
+        view._keys.append("\r")
         view.drop_keys()
         self.assertIsNone(view.poll_key())
 

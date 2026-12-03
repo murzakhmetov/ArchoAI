@@ -1,4 +1,4 @@
-"""Turntable scan: press SPACE (or R), the NEMA 17 turns the artifact in 60 degree steps and the webcam takes a
+"""Turntable scan: press ENTER (or R, or the start button on GPIO17), the NEMA 17 turns the artifact in 60 degree steps and the webcam takes a
 photo at every step (6 photos, one full turn). Then everything goes to the ArchoAI server on the
 Raspberry Pi AND to the Supabase cloud project (each gets its own copy, same artifact id), ready for
 the mobile app:
@@ -11,8 +11,11 @@ the mobile app:
     cd scripts/scripts && ./venv/bin/python turntable_scan.py
 
 A window shows the live camera picture and the scan progress (SCAN_PREVIEW=0: no window; without a
-desktop, e.g. over SSH, none is opened). Keys in the terminal or in that window: SPACE (or R) starts a scan (the whole chain: 6 photos on the turntable, crack detection,
-upload, Tripo 3D model, Gemini analysis, database), Q (or Ctrl+C) ends the script.
+desktop, e.g. over SSH, none is opened). A scan starts only on ENTER or R (in the terminal or in that
+window) or on the start button: a push button from GPIO17 (physical pin 11) to GND (physical pin 9),
+see scan_button.py (SCAN_BUTTON_GPIO: another pin, or off). A scan is the whole chain: 6 photos on
+the turntable, crack detection, upload, Tripo 3D model, Gemini analysis, database. Q (or Ctrl+C)
+ends the script.
 Settings (archoai_app/.env or the environment): SUPABASE_URL, SUPABASE_KEY (the Pi),
 SUPABASE_FALLBACK_URL, SUPABASE_FALLBACK_KEY (the cloud; empty: the Pi only), GEMINI_API_KEY,
 TRIPO_API_KEY, CAMERA_INDEX, TURNTABLE_PORT (default: the Arduino found on USB),
@@ -58,6 +61,7 @@ from camera_view import CameraView, preview_wanted
 from glb_scale import scale_glb_to_height
 from oak_camera import OakCamera, oak_available
 import scan_views
+import scan_button
 from turntable import Turntable
 
 SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
@@ -409,7 +413,7 @@ LATE_SAVES = []  # saves still waiting for a Tripo model; main() waits for them 
 
 class KeyReader:
     """Single key presses without ENTER. The terminal stays in that mode for the whole session (keys
-    typed early are not lost); keys pressed during a scan are dropped (an extra SPACE/R starts no second scan)."""
+    typed early are not lost); keys pressed during a scan are dropped (an extra ENTER/R starts no second scan)."""
 
     def __init__(self):
         self.fd = sys.stdin.fileno() if sys.stdin.isatty() else None
@@ -430,7 +434,7 @@ class KeyReader:
             termios.tcflush(self.fd, termios.TCIFLUSH)
 
     def poll(self):
-        """'r' (SPACE or R) or 'q' (Q, Esc, end of piped input) when such a key is waiting, else None."""
+        """'r' (ENTER or R) or 'q' (Q, Esc, end of piped input) when such a key is waiting, else None."""
         ready, _, _ = select.select([sys.stdin], [], [], 0)
         if not ready:
             return None
@@ -438,14 +442,15 @@ class KeyReader:
             line = sys.stdin.readline()
             return "q" if not line or line.strip().lower() == "q" else "r"
         for key in os.read(self.fd, 16).decode("utf-8", "ignore").lower():
-            if key in (" ", "r", "к"):  # SPACE or R (also R with the Russian keyboard layout)
+            if key in ("\n", "\r", "r", "к"):  # ENTER or R (also R with the Russian keyboard layout)
                 return "r"
             if key in ("q", "й", "\x1b"):
                 return "q"
         return None
 
 
-READY = "Ready: press SPACE to scan, Q to quit"
+READY = "Ready: ENTER, R or the button scans, Q quits"
+PROMPT = "\nPut the artifact on the table and press ENTER, R or the start button to scan (Q to quit)..."
 
 
 def run_scan(table, view, camera=None):
@@ -462,11 +467,12 @@ def main():
         guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
         view = CameraView(cap, show=preview_wanted(), annotate=guide)
         if view.window_open:
-            print("Camera window open: SPACE and Q work there too.")
+            print("Camera window open: ENTER, R and Q work there too.")
         worker = None
+        button = scan_button.open_button()
         try:
             with KeyReader() as keys:
-                print("\nPut the artifact on the table and press SPACE (or R) to scan (Q to quit)...", flush=True)
+                print(PROMPT, flush=True)
                 view.set_status(READY)
                 while True:
                     view.update()  # live picture; also paces this loop (one camera frame)
@@ -476,9 +482,10 @@ def main():
                         worker = None
                         keys.drop_pending()
                         view.drop_keys()
-                        print("\nPut the artifact on the table and press SPACE (or R) to scan (Q to quit)...", flush=True)
+                        button.drop_pending()  # presses during the scan start nothing
+                        print(PROMPT, flush=True)
                         view.set_status(READY)
-                    key = view.poll_key() or keys.poll()
+                    key = view.poll_key() or keys.poll() or button.poll()
                     if key == "q":
                         break
                     if key == "r":
@@ -498,6 +505,7 @@ def main():
                         view.update()
                 except KeyboardInterrupt:
                     pass
+            button.close()
             view.close()
             cap.release()
             try:
