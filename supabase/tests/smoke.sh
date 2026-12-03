@@ -113,9 +113,9 @@ ok_rows   "signed-in users can replace a model that lives in a FULL batch (no se
 must_fail "a NEW file is still refused in a full batch" \
   "begin; update public.model_buckets set capacity_bytes = 0 where bucket_id='models-01'; set local role authenticated; $OBJ ('models-01','smoke-new.glb','{\"size\":24}'); rollback;" "row-level security"
 must_fail "the total cap also stops the OLD image bucket" \
-  "begin; update public.app_limits set value_bigint = 1 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('artifact-images','smoke.jpg','{\"size\":24}'); rollback;" "row-level security"
+  "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('artifact-images','smoke.jpg','{\"size\":24}'); rollback;" "row-level security"
 must_fail "the total cap also stops the legacy 3d1 bucket" \
-  "begin; update public.app_limits set value_bigint = 1 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('3d1','smoke.glb','{\"size\":24}'); rollback;" "row-level security"
+  "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('3d1','smoke.glb','{\"size\":24}'); rollback;" "row-level security"
 # Same idea: a constant UPDATE of every object. The model-batch row must change, the legacy 3d1 row must not.
 ok_rows   "signed-in users can update model-batch objects but not objects of the legacy bucket 3d1" \
   "begin; $OBJ ('3d1','smoke-legacy.glb','{\"size\":1}'), ('models-01','smoke-batch.glb','{\"size\":1}'); set local role authenticated; update storage.objects set metadata = '{\"size\":2}'::jsonb; reset role; select (select metadata->>'size' from storage.objects where bucket_id='3d1' and name='smoke-legacy.glb') as legacy_size, (select metadata->>'size' from storage.objects where bucket_id='models-01' and name='smoke-batch.glb') as batch_size; rollback;" '"legacy_size": *"1".*"batch_size": *"2"|"batch_size": *"2".*"legacy_size": *"1"'
@@ -140,7 +140,7 @@ ok_rows   "a full first batch spills over to the second" \
 must_fail "a file over the per-file limit (200 MiB on the Pi) is refused" \
   "select public.pick_model_bucket(250000000);" "54000|larger than"
 must_fail "the project cap stops pick_model_bucket" \
-  "begin; update public.app_limits set value_bigint = 1 where key='storage_total_cap_bytes'; select public.pick_model_bucket(24); rollback;" "storage_full"
+  "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; select public.pick_model_bucket(24); rollback;" "storage_full"
 ok_rows   "a missing cap row falls back to the built-in default everywhere" \
   "begin; delete from public.app_limits where key='storage_total_cap_bytes'; select public.pick_model_bucket(24) as bucket, private.storage_under_cap() as under_cap; rollback;" '"bucket": *"models-01".*"under_cap": *true|"under_cap": *true.*"bucket": *"models-01"'
 must_fail "anon cannot read usage numbers" \
