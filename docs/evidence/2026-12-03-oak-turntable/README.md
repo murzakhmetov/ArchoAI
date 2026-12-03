@@ -9,6 +9,24 @@
 глубины сама даёт 87–91 мм и 110–114 мм (повторяемость между двумя оборотами 2–4 %). Что это
 значит и что осталось улучшить: см. «Size» ниже.
 
+## Accuracy in percent / Точность в процентах
+
+| Measure / Мера | Value / Значение | How it is computed / Как посчитано |
+| --- | --- | --- |
+| **Shape accuracy / точность формы** | **97.3 %** | 1 − median surface error / height: 1 − 2.65 mm / 99 mm |
+| Depth points within 5 mm of the model / точек ближе 5 мм к модели | **79 %** | median over 6 views, both checks (78.5 % and 78.8 %) |
+| Silhouette match (IoU) / совпадение силуэтов | **84–87 %** | fresh turn 84.0 %, the scan's own shots 86.5 % |
+| Size accuracy, diameter vs ruler / точность размера, диаметр | **92 %** | model 90.6 mm, ruler 84 mm: +7.9 % |
+| Size accuracy, height vs ruler / точность размера, высота | **82.5 %** | model 116.3 mm, ruler 99 mm: +17.5 % |
+
+In one sentence: the **shape** of the model is about **97 %** accurate (2.6 mm median error on a
+99 mm vessel), its **absolute size** **83–92 %** (too large, mostly in height, because the scale
+comes from the depth camera's height measurement; see "Size").
+
+Одной фразой: **форма** модели точна примерно на **97 %** (медианная ошибка 2,6 мм на сосуде
+99 мм), **абсолютный размер** на **83–92 %**: модель больше, в основном по высоте, потому что
+масштаб берётся из высоты, измеренной камерой глубины (см. «Size»).
+
 ## What was scanned
 
 A glazed ceramic vessel (bottle shape) on the green turntable, camera about 24 cm away, looking
@@ -50,7 +68,7 @@ Two independent checks:
 * **Same shots** — the photos and depth maps the model was made from:
   [report](accuracy_same_shots/report.md), [metrics.json](accuracy_same_shots/metrics.json).
 * **Fresh turn** — a new turn of the table after the scan (new depth, not used by Tripo):
-  [report](accuracy_fresh_turn/report.md), [metrics.json](accuracy_fresh_turn/metrics.json).
+  [report](accuracy_fresh_turn/report.md), [metrics.json](accuracy_fresh_turn/metrics.json). Its raw photos and depth maps: [accuracy_fresh_turn/raw](accuracy_fresh_turn/raw).
 
 | | Same shots | Fresh turn |
 | --- | --- | --- |
