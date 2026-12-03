@@ -62,6 +62,7 @@ from glb_scale import scale_glb_to_height
 from oak_camera import OakCamera, oak_available
 import scan_views
 import scan_button
+from spike_monitor import SpikeMonitor
 from turntable import Turntable
 
 SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
@@ -350,13 +351,17 @@ def scan(table, view, camera=None):
     else:
         analyzed = pipeline.analyze_cracks_with_ml(views.crack_input)
     view.set_status("Artifact analysis (Gemini), 3D model in progress...")
+    view.set_info("2-artifact", "Artifact condition (Gemini): analyzing...", (190, 190, 190))
     try:
         info = pipeline.analyze_artifact_with_gemini(views.gemini_input, views.gemini_note())  # prints [4/5]
+        view.set_info("2-artifact", condition_line(info), (140, 255, 140))
     except Exception as exc:
         # Gemini stayed busy on every model: the photos and the model must not be lost. The artifact
         # is saved as "pending" with placeholder data; edit the details later in the app.
         print(f"  Gemini unavailable ({str(exc)[:160]}).\n  The scan is saved without a description (status pending).")
         info = unanalyzed_info(scan_id)
+        view.set_info("2-artifact", "Artifact condition (Gemini): not available, saved as pending", (255, 210, 90))
+    print(f"  {condition_line(info)}")
     print(f"\n[5/5] Saving: {info.get('name', '?')} (photos upload while Tripo builds the model)")
 
     smaller = {}
@@ -406,6 +411,15 @@ def scan(table, view, camera=None):
         print(f"\nScan not saved everywhere (see above), {seconds:.0f} s.")
     else:
         print(f"\nScan not saved on any server ({seconds:.0f} s).")
+
+
+def condition_line(info):
+    """The artifact's condition from the Gemini answer, for the window and the terminal."""
+    try:
+        crack_text = f", cracks {float(info.get('crack_percentage')):.1f} %"
+    except (TypeError, ValueError):
+        crack_text = ""
+    return f"Artifact: {info.get('name', '?')}: condition {info.get('condition', '?')}{crack_text}"
 
 
 LATE_SAVES = []  # saves still waiting for a Tripo model; main() waits for them before quitting
@@ -466,6 +480,9 @@ def main():
         cap = open_camera()
         guide = scan_views.OakGuide(cap) if hasattr(cap, "shot") else None
         view = CameraView(cap, show=preview_wanted(), annotate=guide)
+        # Storage conditions from the Spike sensors, refreshed every 30 s under the status line.
+        spike = SpikeMonitor(pipeline.SUPABASE_URL, pipeline.SUPABASE_KEY,
+                             lambda text, color: view.set_info("1-spike", text, color)).start()
         if view.window_open:
             print("Camera window open: ENTER, R and Q work there too.")
         worker = None
@@ -506,6 +523,7 @@ def main():
                 except KeyboardInterrupt:
                     pass
             button.close()
+            spike.stop()
             view.close()
             cap.release()
             try:

@@ -50,6 +50,7 @@ class CameraView:
         self._frame = None
         self._frame_time = 0.0
         self._status = ""
+        self._info = {}  # key -> (text, RGB colour): extra lines under the status (Spike sensors, Gemini result)
         self._keys = []
         self._window_open = False
         self._font = None
@@ -61,6 +62,18 @@ class CameraView:
     def set_status(self, text):
         with self._lock:
             self._status = text
+
+    def set_info(self, key, text, color=(255, 255, 255)):
+        """An extra line under the status, kept until changed; empty text removes it. Lines are ordered by key."""
+        with self._lock:
+            if text:
+                self._info[key] = (text, color)
+            else:
+                self._info.pop(key, None)
+
+    def info(self):
+        with self._lock:
+            return [self._info[k] for k in sorted(self._info)]
 
     def photo(self, after, timeout=5.0):
         """JPEG bytes of the first frame read after ``after`` (time.monotonic()); waits for it."""
@@ -152,6 +165,8 @@ class CameraView:
             status = self._status
         if status:
             out = draw_text_bar(out, status, self._get_font(h))
+        for row, (text, color) in enumerate(self.info(), start=1):
+            out = draw_text_bar(out, text, self._get_font(h), color=color, row=row)
         if hints:
             out = draw_text_bar(out, "  |  ".join(("✓ " if ok else "! ") + text for text, ok in hints),
                                 self._get_font(h), bottom=True,
@@ -169,12 +184,12 @@ class CameraView:
         return self._font[1]
 
 
-def draw_text_bar(frame, text, font, bottom=False, color=(255, 255, 255)):
-    """A dark bar with ``text`` at the top (or bottom) of the frame. ``color`` is RGB. Pillow draws
-    Cyrillic; OpenCV only ASCII."""
+def draw_text_bar(frame, text, font, bottom=False, color=(255, 255, 255), row=0):
+    """A dark bar with ``text`` at the top (or bottom) of the frame; ``row`` stacks bars from the top.
+    ``color`` is RGB. Pillow draws Cyrillic; OpenCV only ASCII."""
     h, w = frame.shape[:2]
     bar = max(28, h // 16)
-    top = h - bar if bottom else 0
+    top = h - bar if bottom else min(row * bar, h - bar)
     frame[top:top + bar] = (frame[top:top + bar] * 0.35).astype(np.uint8)
     if font is not None:
         from PIL import Image, ImageDraw
