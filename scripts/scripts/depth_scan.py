@@ -456,3 +456,35 @@ def jpeg(image, quality=93):
         raise RuntimeError("could not encode the JPEG")
     return buffer.tobytes()
 
+
+def guide(det, up, fraction_ok=(0.3, 0.75)):
+    """Short hints for placing the camera: list of (text, ok)."""
+    hints = []
+    if det is None:
+        return [("No artifact found: put it in the middle of the table", False)]
+    cm = det.distance_mm / 10
+    tall, _ = det.fraction()
+    if det.front_mm < 200:
+        hints.append((f"{cm:.0f} cm: too close, move the camera back", False))
+    elif tall > fraction_ok[1]:
+        hints.append((f"{cm:.0f} cm: does not fit, move the camera back", False))
+    elif tall < fraction_ok[0] and det.front_mm > 260:
+        hints.append((f"{cm:.0f} cm: far, move the camera closer", False))
+    else:
+        hints.append((f"{cm:.0f} cm: distance OK", True))
+    h, w = det.mask.shape
+    x0, y0, x1, y1 = det.box
+    off = ((x0 + x1) / 2 - w / 2) / w
+    if abs(off) > 0.12:
+        hints.append(("move the camera " + ("right" if off > 0 else "left"), False))
+    if y0 < 0.04 * h:
+        hints.append(("top not visible: raise the camera", False))
+    if up is not None:
+        tilt = tilt_degrees(up)
+        if tilt < 10:
+            hints.append((f"tilt {tilt:.0f}°: tilt down 15-25°", False))
+        elif tilt > 40:
+            hints.append((f"tilt {tilt:.0f}°: too steep", False))
+        else:
+            hints.append((f"tilt {tilt:.0f}°", True))
+    return hints

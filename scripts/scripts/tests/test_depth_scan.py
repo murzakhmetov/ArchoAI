@@ -122,6 +122,16 @@ class FindAndMeasureTests(unittest.TestCase):
         tilted, _ = ds.measure(det, depth, K, [0, -np.cos(t), -np.sin(t)])
         self.assertAlmostEqual(tilted, level * np.cos(t), delta=2)
 
+    def test_guide_hints(self):
+        ok = ds.guide(ds.find_object(cylinder_depth(70, 100, 300), K), [0, -np.cos(0.35), -np.sin(0.35)])
+        self.assertTrue(all(good for _, good in ok), ok)
+        far = ds.guide(ds.find_object(cylinder_depth(70, 100, 900), K), None)
+        self.assertIn("closer", far[0][0])
+        flat = ds.guide(ds.find_object(cylinder_depth(), K), [0, -1, 0])
+        self.assertTrue(any("tilt down" in text for text, _ in flat))
+        self.assertFalse(ds.guide(None, None)[0][1])
+
+
 class CutoutTests(unittest.TestCase):
 
     def test_refined_mask_follows_the_artifact(self):
@@ -189,6 +199,20 @@ class ScanViewsTests(unittest.TestCase):
         self.assertIsNone(views.dimensions)
         self.assertEqual(views.row_fields(), {})
         self.assertIsNone(views.gemini_note())
+
+    def test_guide_draws_nothing_on_the_picture(self):
+        class Cam:
+            def latest_depth(self):
+                return cylinder_depth()
+
+            def up(self):
+                return np.array([0, -np.cos(0.35), -np.sin(0.35)])
+
+        frame = np.zeros((768, 1024, 3), np.uint8)
+        hints = scan_views.OakGuide(Cam())(frame)
+        self.assertTrue(hints and all(ok for _, ok in hints), hints)
+        self.assertFalse(frame.any(), "no outline is drawn")
+
 
 class MedianDepthTests(unittest.TestCase):
 
