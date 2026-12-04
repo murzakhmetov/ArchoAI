@@ -7,6 +7,7 @@ import '../models/box_data.dart';
 import '../models/sensor_data.dart';
 import '../models/artifact_location.dart';
 import '../models/artifact_model.dart';
+import 'auth_failover.dart';
 import 'backend_service.dart';
 import 'local_storage_service.dart';
 import 'model_storage.dart';
@@ -47,21 +48,63 @@ class SupabaseService {
 
   /// Signs in on the server in use. With a second server configured, the
   /// same account is signed in there in the background (BackendService).
+  /// When that server gives no answer (the Pi's local address on mobile
+  /// data) and Auto is on, signs in on the other server and switches to it.
   Future<AuthResponse> signIn(String email, String password) async {
-    final response = await _client.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
+    final AuthResponse response;
+    try {
+      response = await _client.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+    } catch (e) {
+      final moved = await _onOtherServer(e, email, password, register: false);
+      if (moved == null) rethrow;
+      return moved;
+    }
     unawaited(BackendService.instance.mirrorAccount(email, password));
     return response;
   }
 
   Future<AuthResponse> signUp(String email, String password) async {
-    final response = await _client.auth.signUp(
+    final AuthResponse response;
+    try {
+      response = await _client.auth.signUp(
+        email: email,
+        password: password,
+      );
+    } catch (e) {
+      final moved = await _onOtherServer(e, email, password, register: true);
+      if (moved == null) rethrow;
+      return moved;
+    }
+    unawaited(BackendService.instance.mirrorAccount(email, password));
+    return response;
+  }
+
+  /// Null when [error] is not a missing answer or no other server can be
+  /// used; the caller then shows the original error.
+  Future<AuthResponse?> _onOtherServer(
+    Object error,
+    String email,
+    String password, {
+    required bool register,
+  }) async {
+    if (!isConnectionError(error)) return null;
+    final backend = BackendService.instance;
+    final failed = backend.active;
+    final target = await backend.failoverTarget();
+    if (target == null) return null;
+    debugPrint('Auth: ${backend.active?.host} gives no answer, using ${target.host}');
+    // A wrong password here is thrown to the screen, before any switch.
+    final response = await AuthFailover.signIn(
+      target: target,
       email: email,
       password: password,
+      register: register,
     );
-    unawaited(BackendService.instance.mirrorAccount(email, password));
+    final switchError = await backend.useForThisRun(target, from: failed);
+    if (switchError != null) throw Exception(switchError);
     return response;
   }
 

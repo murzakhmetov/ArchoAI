@@ -89,6 +89,7 @@ abstract class AppStrings {
   String get serverSwitchFailed;
   String get serverAccountsNote;
   String get serverRetry;
+  String serverNoAnswer(String host);
 
   String translate(String value);
 }
@@ -183,6 +184,7 @@ class RuStrings extends AppStrings {
   @override String get serverAccountsNote =>
       'У каждого сервера свои аккаунты. Вход на Raspberry Pi выполняет вход и в облако с тем же e-mail и паролем; на самом Pi войдите один раз.';
   @override String get serverRetry => 'Подключиться';
+  @override String serverNoAnswer(String host) => 'Сервер $host не отвечает. Проверьте интернет или выберите другой сервер внизу экрана входа.';
 
   @override
   String translate(String value) {
@@ -299,6 +301,7 @@ class EnStrings extends AppStrings {
   @override String get serverAccountsNote =>
       'Each server has its own accounts. Signing in on the Raspberry Pi also signs you in on the cloud with the same e-mail and password; on the Pi itself, sign in once.';
   @override String get serverRetry => 'Connect';
+  @override String serverNoAnswer(String host) => 'Server $host does not answer. Check the internet connection or pick another server at the bottom of the sign-in screen.';
 
   @override
   String translate(String value) => value; // Already English

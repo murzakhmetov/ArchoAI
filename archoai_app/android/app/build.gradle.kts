@@ -51,6 +51,14 @@ android {
         }
     }
 
+    // Compress the native libraries (libflutter.so, libapp.so) inside the APK: one APK for every
+    // ABI (arm64, armv7, x86_64) then stays under 30 MB. The phone unpacks them on install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")

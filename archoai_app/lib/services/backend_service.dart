@@ -74,7 +74,40 @@ class BackendService extends ChangeNotifier {
     if (_busy) return 'The server is already being switched.';
     _busy = true;
     try {
-      final endpoint = await selectEndpoint(config, choice, isReachable);
+      return await _switchEndpoint(await selectEndpoint(config, choice, isReachable), choice, remember);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// The server to sign in on when the active one gives no answer: the other
+  /// server, only while Auto is on, only over HTTPS (a plain-HTTP local
+  /// address can belong to anybody on another network) and only when it
+  /// answers now. Null otherwise.
+  Future<BackendEndpoint?> failoverTarget() async {
+    final active = _active;
+    final other = active == null ? null : _config?.otherThan(active);
+    if (other == null || _choice != ServerChoice.auto || _busy) return null;
+    if (other.uri.scheme != 'https') return null;
+    return await isReachable(other) ? other : null;
+  }
+
+  /// Connects to [endpoint] for this run; the saved choice (Auto) stays.
+  /// Does nothing (returns null) when the user picked a server meanwhile or
+  /// the app no longer uses [from].
+  Future<String?> useForThisRun(BackendEndpoint endpoint, {required BackendEndpoint? from}) async {
+    if (_choice != ServerChoice.auto || _active != from) return null;
+    if (_busy) return 'The server is already being switched.';
+    _busy = true;
+    try {
+      return await _switchEndpoint(endpoint, _choice, false);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<String?> _switchEndpoint(BackendEndpoint endpoint, ServerChoice choice, bool remember) async {
+    try {
       // Same server as now: keep the connection (and its realtime streams).
       if (endpoint == _active && _initError == null) {
         await _keepChoice(choice, remember);
@@ -90,7 +123,6 @@ class BackendService extends ChangeNotifier {
       if (error == null) await _keepChoice(choice, remember);
       return error;
     } finally {
-      _busy = false;
       if (_switching) {
         _switching = false;
         notifyListeners();

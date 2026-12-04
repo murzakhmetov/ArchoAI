@@ -9,6 +9,7 @@ import 'package:archoai_app/services/box_readings_service.dart';
 import 'package:archoai_app/services/box_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
 import 'package:archoai_app/widgets/app_logo.dart';
+import 'package:archoai_app/widgets/fan_control_card.dart';
 import 'package:archoai_app/widgets/metric_card.dart';
 import 'package:archoai_app/widgets/status_badge.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-const _fanState = {'fan_on': true, 'fan_power': 60, 'mode': 'auto', 'updated_at': 1764000000000};
+// A fresh report: an old updated_at shows the ESP32 as offline.
+final _nowMs = DateTime.now().millisecondsSinceEpoch;
+final _fanState = {'fan_on': true, 'fan_power': 60, 'mode': 'auto', 'updated_at': _nowMs};
 
 class _FakeReadings implements BoxReadingsSource {
   _FakeReadings(this.rows, {this.error});
@@ -89,7 +92,7 @@ void main() {
       expect(s.fanOn, isTrue);
       expect(s.fanPower, 60);
       expect(s.mode, FanMode.auto);
-      expect(s.updatedAt, DateTime.fromMillisecondsSinceEpoch(1764000000000));
+      expect(s.updatedAt, DateTime.fromMillisecondsSinceEpoch(_nowMs));
     });
 
     test('tolerates strings, numbers as bools and out-of-range power', () {
@@ -218,7 +221,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('Нет данных с ESP32 (Box)'), findsOneWidget);
-      expect(find.text('Выключены'), findsOneWidget);
+      // Empty Firebase: the ESP32 never reported.
+      expect(find.text('ESP32 не на связи'), findsOneWidget);
       expect(find.byKey(const Key('fan-auto')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
@@ -535,6 +539,50 @@ void main() {
       expect(gets, greaterThan(firebaseCalls), reason: 'polling resumes when the dashboard is back');
 
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('FanControlCard: is the ESP32 online', () {
+    final now = DateTime(2026, 12, 4, 17, 6);
+    Widget card(FanState state, FanControl control) => MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FanControlCard(state: state, control: control, onChanged: (_) {}, clock: () => now),
+            ),
+          ),
+        );
+    String status(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('fan-esp-status'))).data!;
+
+    testWidgets('a report older than 20 s: offline, with the last state and time', (tester) async {
+      final old = FanState(fanOn: true, fanPower: 100, mode: FanMode.auto, updatedAt: now.subtract(const Duration(seconds: 75)));
+      await tester.pumpWidget(card(old, const FanControl(mode: FanMode.manual, enabled: false, power: 0)));
+
+      expect(find.text('ESP32 не на связи'), findsOneWidget);
+      expect(find.textContaining('Работают'), findsNothing);
+      expect(status(tester), contains('17:04:45'));
+      expect(status(tester), contains('авто, 100%'));
+    });
+
+    testWidgets('never reported: offline', (tester) async {
+      await tester.pumpWidget(card(const FanState(fanOn: false, fanPower: 0, mode: FanMode.auto), const FanControl()));
+      expect(find.text('ESP32 не на связи'), findsOneWidget);
+      expect(status(tester), contains('ни разу'));
+    });
+
+    testWidgets('fresh report, command not taken yet: waiting', (tester) async {
+      final fresh = FanState(fanOn: true, fanPower: 100, mode: FanMode.auto, updatedAt: now.subtract(const Duration(seconds: 4)));
+      await tester.pumpWidget(card(fresh, const FanControl(mode: FanMode.manual, enabled: false, power: 0)));
+
+      expect(find.text('Работают · 100%'), findsOneWidget);
+      expect(status(tester), contains('ждём, пока ESP32 примет команду'));
+    });
+
+    testWidgets('fresh report matching the command: plain mode line', (tester) async {
+      final fresh = FanState(fanOn: false, fanPower: 0, mode: FanMode.manual, updatedAt: now.subtract(const Duration(seconds: 4)));
+      await tester.pumpWidget(card(fresh, const FanControl(mode: FanMode.manual, enabled: false, power: 0)));
+
+      expect(find.text('Выключены'), findsWidgets);
+      expect(status(tester), 'Режим ESP32: ручной');
     });
   });
 }

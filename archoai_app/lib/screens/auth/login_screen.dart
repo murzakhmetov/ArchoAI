@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../services/supabase_service.dart';
+import '../../services/auth_error_text.dart';
 import '../../widgets/neon_button.dart';
 import '../../widgets/server_picker.dart';
 import 'register_screen.dart';
@@ -57,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login failed: ${e.toString()}'),
+            content: Text(authErrorText('Login failed', e)),
             backgroundColor: AppColors.red.withValues(alpha: 0.9),
           ),
         );
