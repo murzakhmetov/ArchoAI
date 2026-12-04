@@ -900,13 +900,21 @@
       }
     }
     for (let i = 0; i < 9; i++) { const x = hx - hw + 4 + ((i * 37) % (hw * 2 - 8)), y = hy - 1 - ((i * 13) % Math.max(2, Math.round(hh * 0.5))); if (tops[x] !== undefined && y > tops[x] + 1) { r.p(x, y, '#B88A62'); r.p(x + 1, y, '#4E2E1C'); } }
-    // shovel stuck in the top of the heap
-    const sx = hx + 2, sy = (tops[hx + 2] || hy - hh) + 1;
-    r.line(sx - 1, sy - 1, sx + 6, sy - 18, '#2A1A12');
-    r.line(sx, sy - 1, sx + 7, sy - 18, '#B07A48');
-    r.p(sx + 1, sy - 4, '#E0A86A'); r.p(sx + 4, sy - 11, '#E0A86A');
-    r.rect(sx + 4, sy - 21, 6, 3, '#2A1A12'); r.rect(sx + 5, sy - 20, 4, 1, '#D9A066');
-    r.box(sx - 3, sy - 2, 7, 5, '#C7CDD5'); r.hl(sx - 2, sx + 2, sy - 1, '#EEF1F4'); r.p(sx + 2, sy + 1, '#8E96A2');
+    // shovel stuck in the top of the heap: on the middle bump, or on the right one if the handle
+    // would poke out from behind the hero buttons (H_.avoid, in scene pixels); else it is left out
+    const A = H_.avoid, clear = x => {
+      const y = (tops[x] || hy - hh) + 1;
+      return !A || x + 10 < A.l - 3 || x - 3 > A.r + 3 || y + 3 < A.t - 3 || y - 21 > A.b + 3;
+    };
+    const sx = [hx + 2, hx + Math.round(hw * 0.5)].find(clear);
+    if (sx !== undefined) {
+      const sy = (tops[sx] || hy - hh) + 1;
+      r.line(sx - 1, sy - 1, sx + 6, sy - 18, '#2A1A12');
+      r.line(sx, sy - 1, sx + 7, sy - 18, '#B07A48');
+      r.p(sx + 1, sy - 4, '#E0A86A'); r.p(sx + 4, sy - 11, '#E0A86A');
+      r.rect(sx + 4, sy - 21, 6, 3, '#2A1A12'); r.rect(sx + 5, sy - 20, 4, 1, '#D9A066');
+      r.box(sx - 3, sy - 2, 7, 5, '#C7CDD5'); r.hl(sx - 2, sx + 2, sy - 1, '#EEF1F4'); r.p(sx + 2, sy + 1, '#8E96A2');
+    }
     // sieve leaning against the heap
     const vx = hx - hw - 4, vy = hy;
     for (let k = 0; k < 9; k++) { const x0 = vx + Math.round(k * 0.35); r.p(x0, vy - k, '#2A1A12'); r.p(x0 + 11, vy - k, '#2A1A12'); for (let x = x0 + 1; x < x0 + 11; x++) r.p(x, vy - k, (k === 0 || k === 8) ? '#A86E40' : (((x + k) & 1) ? '#C9B79A' : '#5E4A3A')); }
@@ -917,6 +925,13 @@
     r.hl(bx - 1, bx + 9, by - 8, '#2A1A12');
     r.line(bx, by - 9, bx + 2, by - 12, '#2A1A12'); r.hl(bx + 3, bx + 5, by - 13, '#2A1A12'); r.line(bx + 6, by - 12, bx + 8, by - 9, '#2A1A12');
   }
+
+  // an element's box in scene pixels (relative to the hero)
+  const sceneRect = (el, hb, PX) => {
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { l: (b.left - hb.left) / PX, r: (b.right - hb.left) / PX, t: (b.top - hb.top) / PX, b: (b.bottom - hb.top) / PX };
+  };
 
   function layoutHero() {
     const cssW = hero.clientWidth, cssH = hero.clientHeight;
@@ -950,7 +965,7 @@
       const yF = hY + Math.round(ground * 0.3);
       C_ = { sunX: bldX + 2, sunR: Math.round(12 + 5 * bs), bldX, bs, scanX, gy: yF - 1, mascW, mascLeftCss,
         trench: { xFL: scanX - 14, xFR: W - 3, yF, xNL: scanX - 30, xNR: W + 12, yN: cut - 4, dF: 18, dN: 26 },
-        heap: cssW >= 1280 ? { x: scanX - 60, y: cut - 2, w: 22, h: 15 } : null };
+        heap: cssW >= 1280 ? { x: scanX - 60, y: cut - 2, w: 22, h: 15, avoid: sceneRect(copyEl.querySelector('.hero-cta'), hb, PX) } : null };
     } else if (tablet) {
       const mascW = Math.round(Math.min(260, cssW * 0.3));
       const mascLeftCss = cssW - Math.max(24, Math.round(cssW * 0.05)) - mascW;
