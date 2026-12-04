@@ -12,7 +12,7 @@ The project is divided into four main components:
    - **3D Reconstruction**: Generating 3D models from images using the Tripo API.
    - **Database Integration**: Synchronizing analysis results with Supabase.
 3. ** IoT Monitoring (`monitoring.cpp`)**: ESP32-based firmware for real-time tracking of temperature, humidity, and air quality (VOC/Gas) in storage areas.
-4. ** Landing Page (`landing_page/`)**: A modern web interface providing project information and vision.
+4. ** Website (`docs/`)**: the project website (see the main README).
 
 ---
 
@@ -31,7 +31,7 @@ The project is divided into four main components:
 ```tree
 .
  archoai_app/          # Flutter mobile application
- landing_page/         # Project landing page
+ docs/                 # Project website and evidence
  scripts/              # AI inference and utility scripts
     main.py           # Main processing script
     withbutton.py     # Tripo 3D generation integration

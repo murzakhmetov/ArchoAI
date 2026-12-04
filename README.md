@@ -12,7 +12,7 @@ The project is divided into four main components:
    - **3D Reconstruction**: Generating 3D models from images using the Tripo API (v3).
    - **Database Integration**: Synchronizing analysis results with Supabase.
 3. ** IoT Monitoring (`monitoring.cpp`)**: ESP32-based firmware for real-time tracking of temperature, humidity, and air quality (VOC/Gas) in storage areas.
-4. ** Landing Page (`landing_page/`)**: A modern web interface providing project information and vision.
+4. ** Website (`docs/`)**: the project website in English (pixel-art "excavation" design, vanilla HTML/CSS/JS, no build step), live at https://archoai.vercel.app. See [Website](#website).
 5. ** Server on the Raspberry Pi (`server/`, `supabase/`)**: the database and the file storage run on the Pi itself (self-hosted Supabase stack in Docker), on a Supabase cloud project, or on both at once (see [Where it runs](#where-it-runs-cloud-raspberry-pi-or-both)). See [`server/README.md`](server/README.md).
 
 ---
@@ -23,7 +23,7 @@ The project is divided into four main components:
 - **Backend/AI**: Python, PyTorch, OpenCV, Tripo API
 - **Database**: self-hosted Supabase on the Raspberry Pi and/or a Supabase cloud project (PostgreSQL, Realtime, Storage)
 - **Embedded**: C++ (Arduino/ESP32), DHT11, MQ-series Gas Sensors, OLED SSD1306
-- **Web**: Vanilla JS, CSS (Modern Aurora Design)
+- **Web**: vanilla HTML, CSS and JS with pixel art drawn on canvas, no build step; hosted on Vercel
 
 ---
 
@@ -32,7 +32,7 @@ The project is divided into four main components:
 ```tree
 .
  archoai_app/          # Flutter mobile application
- landing_page/         # Project landing page
+ docs/                 # Project website (index.html, css/, js/, assets/) and evidence/ (measured results)
  scripts/              # AI inference and utility scripts
     main.py           # Main processing script
     withbutton.py     # Tripo 3D generation integration
@@ -42,6 +42,16 @@ The project is divided into four main components:
  supabase/             # Database schema (migrations), storage buckets, policy tests
  README.md             # This file
 ```
+
+---
+
+##  Website
+
+The project website lives in [`docs/`](docs/): `index.html`, `css/style.css`, `js/main.js` and `assets/` (self-hosted fonts and images). It is plain HTML, CSS and JavaScript with no build step and no requests to other servers, so it also works offline at the competition stand. `docs/evidence/` (measured results and test logs) sits next to it and is not part of the site.
+
+- **Live:** https://archoai.vercel.app (Vercel project `archoai`, Output Directory `docs`). Pushes to `main` deploy it to production once `main` contains `docs/index.html`; commits without it are skipped (Ignored Build Step `test ! -f docs/index.html`).
+- **Preview locally:** `python3 -m http.server 8000 -d docs`, then open http://localhost:8000.
+- **GitHub Pages (optional):** Settings, Pages, Deploy from a branch, `main`, `/docs`. All links are relative, so the site works there as well.
 
 ---
 

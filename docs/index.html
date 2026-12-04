@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArchoAI — AI scanner for archaeological finds</title>
+<meta name="description" content="ArchoAI is a portable AI scanner for archaeological finds: one key press gives you 6 photos, a crack map, a 3D model and an artifact passport, right at the dig site. Built in Kazakhstan for WRO Future Innovators.">
+<meta name="theme-color" content="#4A2A40">
+<link rel="canonical" href="https://murzakhmetov.github.io/ArchoAI/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ArchoAI">
+<meta property="og:title" content="ArchoAI — AI scanner for archaeological finds">
+<meta property="og:description" content="A portable AI scanner for archaeological finds: 6 photos, a crack map, a 3D model and an artifact passport from one key press, right at the dig site.">
+<meta property="og:url" content="https://murzakhmetov.github.io/ArchoAI/">
+<meta property="og:image" content="https://murzakhmetov.github.io/ArchoAI/assets/img/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ArchoAI: a pixel-art dig site at sunset with the scanner box, the two chibi archaeologists and the headline Scan the past before it's lost.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ArchoAI — AI scanner for archaeological finds">
+<meta name="twitter:description" content="A portable AI scanner for archaeological finds: 6 photos, a crack map, a 3D model and an artifact passport from one key press.">
+<meta name="twitter:image" content="https://murzakhmetov.github.io/ArchoAI/assets/img/og-image.png">
+<meta name="twitter:image:alt" content="ArchoAI: a pixel-art dig site at sunset with the scanner box and the two chibi archaeologists.">
+
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<link rel="preload" href="assets/fonts/press-start-2p-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/tiny5-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+<script>document.documentElement.classList.add('js');</script>
+<script src="js/main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-head">
+  <!-- ============ TOP BAR ============ -->
+  <nav class="topbar" id="topbar" aria-label="Main">
+    <a class="brand" href="#top"><span class="ico" data-ico="helmet" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 7" width="28" height="14" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M4 0h6v1h-6zM2 1h2v1h-2zM10 1h2v1h-2zM1 2h1v1h-1zM12 2h1v1h-1zM1 3h1v1h-1zM12 3h1v1h-1zM0 4h2v1h-2zM12 4h2v1h-2zM0 5h1v1h-1zM13 5h1v1h-1zM1 6h12v1h-12z"/><path fill="#C9A46A" d="M4 1h4v1h-4zM9 1h1v1h-1zM2 2h7v1h-7zM10 2h2v1h-2zM2 3h8v1h-8zM11 3h1v1h-1zM3 5h8v1h-8z"/><path fill="#E9CC92" d="M8 1h1v1h-1zM9 2h1v1h-1zM10 3h1v1h-1z"/><path fill="#F6ECD6" d="M2 4h10v1h-10z"/><path fill="#A88350" d="M1 5h2v1h-2zM11 5h2v1h-2z"/></svg></span><span>ArchoAI</span><span class="sr-only">, back to the top</span></a>
+    <ul class="menu" id="menu">
+      <li><a href="#problem">Problem</a></li>
+      <li><a href="#scanner">Scanner</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#app">App</a></li>
+      <li><a href="#team">Team</a></li>
+      <li class="menu-gh"><a href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a></li>
+    </ul>
+    <a class="btn btn-sm btn-cream nav-gh" href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+    <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="menu"><span class="sr-only">Menu</span><i aria-hidden="true"></i></button>
+  </nav>
+
+  <!-- ============ DEPTH RULER (fixed, wide screens) ============ -->
+  <nav class="depth" id="depth" aria-label="Dig profile">
+    <ol class="depth-col">
+      <li style="--d0:0;--d1:.2;--c:#8FA58A"><a href="#top"><span>0.0 m · Surface</span></a></li>
+      <li style="--d0:.2;--d1:1.2;--c:#3E2619;--t:var(--tex-topsoil)"><a href="#problem"><span>−0.2 m · Topsoil: the problem</span></a></li>
+      <li style="--d0:1.2;--d1:2.2;--c:#E2CB98;--t:var(--tex-sand)"><a href="#scanner"><span>−1.2 m · Sand: the scanner</span></a></li>
+      <li style="--d0:2.2;--d1:3.2;--c:#B4532F;--t:var(--tex-clay)"><a href="#how"><span>−2.2 m · Clay: how it works</span></a></li>
+      <li style="--d0:3.2;--d1:4;--c:#322A1B;--t:var(--tex-peat)"><a href="#climate"><span>−3.2 m · Peat: the climate</span></a></li>
+      <li style="--d0:4;--d1:5;--c:#CEC4AD;--t:var(--tex-lime)"><a href="#app"><span>−4.0 m · Limestone: the app</span></a></li>
+      <li style="--d0:5;--d1:6;--c:#3B302B;--t:var(--tex-fossil)"><a href="#impact"><span>−5.0 m · Fossils: impact and team</span></a></li>
+    </ol>
+    <div class="depth-fog" aria-hidden="true"></div>
+    <div class="depth-rod" aria-hidden="true"></div>
+    <ol class="depth-nums" aria-hidden="true">
+      <li style="--d:0">0</li><li style="--d:1">−1</li><li style="--d:2">−2</li><li style="--d:3">−3</li><li style="--d:4">−4</li><li style="--d:5">−5</li><li style="--d:6">−6 m</li>
+    </ol>
+    <div class="depth-ptr" aria-hidden="true"><i></i><span class="depth-val" id="depthVal">0.0 m</span></div>
+  </nav>
+
+  <!-- ============ DEPTH CHIP (narrow screens): current layer + jump list ============ -->
+  <div class="depth-chip at-surface" id="depthChip">
+    <ol class="chip-menu" id="chipMenu" hidden>
+      <li><a href="#top"><b>0.0</b><span>Surface</span></a></li>
+      <li><a href="#problem"><b>−0.2</b><span>Topsoil · problem</span></a></li>
+      <li><a href="#scanner"><b>−1.2</b><span>Sand · scanner</span></a></li>
+      <li><a href="#how"><b>−2.2</b><span>Clay · how it works</span></a></li>
+      <li><a href="#climate"><b>−3.2</b><span>Peat · climate</span></a></li>
+      <li><a href="#app"><b>−4.0</b><span>Limestone · app</span></a></li>
+      <li><a href="#impact"><b>−5.0</b><span>Fossils · impact</span></a></li>
+      <li><a href="#team"><b>−5.6</b><span>Fossils · team</span></a></li>
+    </ol>
+    <button class="chip-btn" id="chipBtn" type="button" aria-expanded="false" aria-controls="chipMenu">
+      <span class="ico" data-ico="shovel" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 11" width="14" height="22" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 0h3v1h-3zM2 1h1v1h-1zM4 1h1v1h-1zM2 2h1v1h-1zM4 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM1 4h2v1h-2zM4 4h2v1h-2zM0 5h1v1h-1zM6 5h1v1h-1zM0 6h1v1h-1zM6 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM1 8h1v1h-1zM5 8h1v1h-1zM2 9h1v1h-1zM4 9h1v1h-1zM3 10h1v1h-1z"/><path fill="#C98A55" d="M3 1h1v1h-1zM3 2h1v1h-1zM3 3h1v1h-1zM3 4h1v1h-1z"/><path fill="#D9DEE5" d="M1 5h4v1h-4zM1 6h4v1h-4zM1 7h4v1h-4zM2 8h2v1h-2z"/><path fill="#9AA3AE" d="M5 5h1v1h-1zM5 6h1v1h-1zM5 7h1v1h-1zM4 8h1v1h-1zM3 9h1v1h-1z"/></svg></span><b id="chipVal">0.0 m</b><span id="chipName">Surface</span><span class="sr-only">: jump to a layer</span>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ============ HERO: the surface at golden hour ============ -->
+<section class="hero" id="top" data-d0="0" data-d1="0.2" data-name="Surface" aria-labelledby="h-hero">
+  <canvas class="hero-canvas" id="heroCanvas" aria-hidden="true"></canvas>
+  <img class="hero-mascots" id="heroMascots" src="assets/img/chibi.webp" width="687" height="583" fetchpriority="high" alt="The ArchoAI team as two chibi archaeologists in pith helmets and khaki uniforms; one gives a thumbs-up.">
+  <div class="scan-status" id="scanStatus" aria-hidden="true"><i class="led"></i><span id="scanText">Shot 1/6 · 0°</span><span class="ico scan-ok" id="scanOk" data-ico="check" data-s="2" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 8" width="18" height="16" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#0B3B2A" d="M7 0h2v1h-2zM6 1h1v1h-1zM8 1h1v1h-1zM5 2h1v1h-1zM8 2h1v1h-1zM0 3h2v1h-2zM4 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM2 4h2v1h-2zM6 4h1v1h-1zM0 5h1v1h-1zM5 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM2 7h2v1h-2z"/><path fill="#22E3A0" d="M7 1h1v1h-1zM6 2h2v1h-2zM5 3h2v1h-2zM1 4h1v1h-1zM4 4h2v1h-2zM1 5h4v1h-4zM2 6h2v1h-2z"/></svg></span></div>
+
+  <div class="hero-inner">
+    <div class="hero-copy">
+      <ul class="hero-badges" aria-label="About the project">
+        <li class="badge badge-wro"><span class="ico" data-ico="star" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 7" width="14" height="14" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M3 0h1v1h-1zM2 1h1v1h-1zM4 1h1v1h-1zM0 2h3v1h-3zM4 2h3v1h-3zM0 3h1v1h-1zM6 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM1 6h2v1h-2zM4 6h2v1h-2z"/><path fill="#FFE27A" d="M3 1h1v1h-1zM3 2h1v1h-1zM1 3h4v1h-4zM2 4h2v1h-2zM2 5h1v1h-1z"/><path fill="#E0A030" d="M5 3h1v1h-1zM4 4h1v1h-1zM4 5h1v1h-1z"/></svg></span>WRO · Future Innovators</li>
+        <li class="badge">Kazakhstan</li>
+      </ul>
+      <h1 class="hero-title" id="h-hero">
+        <img class="hero-logo" src="assets/img/logo.png" width="538" height="160" fetchpriority="high" alt="ArchoAI">
+        <span class="sr-only">: </span>
+        <span class="hero-h1 outlined">Scan the past before it’s lost.</span>
+      </h1>
+      <p class="hero-lead tag">ArchoAI is a portable AI scanner for archaeological finds. Put a find on the turntable and press one key: <strong>6&nbsp;photos, a&nbsp;crack map, a&nbsp;3D model and the artifact’s passport.</strong></p>
+      <p class="hero-note"><span class="ico" data-ico="pi" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 12" width="32" height="24" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M1 0h14v1h-14zM1 1h1v1h-1zM14 1h1v1h-1zM1 2h1v1h-1zM14 2h1v1h-1zM0 3h2v1h-2zM14 3h1v1h-1zM0 4h1v1h-1zM14 4h1v1h-1zM0 5h2v1h-2zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM0 7h2v1h-2zM14 7h1v1h-1zM0 8h1v1h-1zM14 8h1v1h-1zM0 9h2v1h-2zM14 9h1v1h-1zM1 10h1v1h-1zM13 10h2v1h-2zM1 11h13v1h-13z"/><path fill="#2F8A57" d="M2 1h1v1h-1zM4 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h1v1h-1zM12 1h2v1h-2zM2 2h12v1h-12zM5 3h9v1h-9zM5 4h2v1h-2zM11 4h3v1h-3zM5 5h2v1h-2zM11 5h1v1h-1zM13 5h1v1h-1zM2 6h5v1h-5zM5 7h2v1h-2zM11 7h1v1h-1zM13 7h1v1h-1zM5 8h9v1h-9zM5 9h2v1h-2zM10 9h4v1h-4zM2 10h9v1h-9z"/><path fill="#E7C259" d="M3 1h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1z"/><path fill="#C7CCD4" d="M2 3h3v1h-3zM1 4h4v1h-4zM2 5h3v1h-3zM2 7h3v1h-3zM1 8h4v1h-4zM2 9h3v1h-3zM11 10h2v1h-2z"/><path fill="#1F2328" d="M7 4h4v1h-4zM7 5h4v1h-4zM7 6h4v1h-4zM7 7h4v1h-4z"/><path fill="#D23A55" d="M12 5h1v1h-1zM11 6h3v1h-3zM12 7h1v1h-1z"/><path fill="#246D44" d="M7 9h3v1h-3z"/></svg></span><span>Right at the dig site, on a Raspberry Pi. No internet needed.</span></p>
+      <div class="hero-cta">
+        <a class="btn btn-orange" href="#how">See how it works <span class="ico" data-ico="down" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 4" width="14" height="8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M0 0h7v1h-7zM1 1h5v1h-5zM2 2h3v1h-3zM3 3h1v1h-1z"/></svg></span></a>
+        <a class="btn btn-cream" href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">Code on GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+      </div>
+    </div>
+  </div>
+  <a class="dig-cue" href="#problem"><span class="ico" data-ico="shovel" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 11" width="21" height="33" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 0h3v1h-3zM2 1h1v1h-1zM4 1h1v1h-1zM2 2h1v1h-1zM4 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM1 4h2v1h-2zM4 4h2v1h-2zM0 5h1v1h-1zM6 5h1v1h-1zM0 6h1v1h-1zM6 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM1 8h1v1h-1zM5 8h1v1h-1zM2 9h1v1h-1zM4 9h1v1h-1zM3 10h1v1h-1z"/><path fill="#C98A55" d="M3 1h1v1h-1zM3 2h1v1h-1zM3 3h1v1h-1zM3 4h1v1h-1z"/><path fill="#D9DEE5" d="M1 5h4v1h-4zM1 6h4v1h-4zM1 7h4v1h-4zM2 8h2v1h-2z"/><path fill="#9AA3AE" d="M5 5h1v1h-1zM5 6h1v1h-1zM5 7h1v1h-1zM4 8h1v1h-1zM3 9h1v1h-1z"/></svg></span><span>Dig down</span></a>
+</section>
+
+<!-- ============ LAYER 1 · TOPSOIL — the problem ============ -->
+<section class="stratum st-topsoil" id="problem" data-d0="0.2" data-d1="1.2" data-name="Topsoil" aria-labelledby="h-problem">
+  <div class="wrap">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−0.2 m</span><span>Layer 1 · Topsoil</span></p>
+      <h2 class="st-title outlined" id="h-problem">Archaeology is running out of time.</h2>
+      <p class="st-intro">Every find is a piece of history, and it is easy to lose. Finds crack and crumble, and the records about them get lost.</p>
+    </header>
+
+    <div class="problem">
+      <article class="tag stat reveal">
+        <span class="stat-ico ico" data-ico="shard" data-s="6"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="96" height="96" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M5 0h6v1h-6zM5 1h1v1h-1zM10 1h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM4 3h2v1h-2zM10 3h2v1h-2zM3 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM9 5h2v1h-2zM2 6h1v1h-1zM10 6h1v1h-1zM2 7h1v1h-1zM10 7h1v1h-1zM2 8h1v1h-1zM9 8h1v1h-1zM3 9h1v1h-1zM10 9h2v1h-2zM3 10h1v1h-1zM12 10h1v1h-1zM4 11h2v1h-2zM10 11h2v1h-2zM6 12h4v1h-4zM12 12h2v1h-2zM11 13h1v1h-1zM14 13h1v1h-1zM10 14h1v1h-1zM14 14h1v1h-1zM11 15h3v1h-3z"/><path fill="#F3B07A" d="M6 1h1v1h-1zM6 3h1v1h-1zM4 4h2v1h-2zM3 5h2v1h-2zM3 6h1v1h-1zM3 7h1v1h-1zM3 8h1v1h-1zM4 9h1v1h-1zM4 10h1v1h-1zM12 13h1v1h-1zM11 14h1v1h-1z"/><path fill="#D8814B" d="M7 1h2v1h-2zM7 2h1v1h-1zM7 3h3v1h-3zM6 4h3v1h-3zM5 5h4v1h-4zM4 6h4v1h-4zM9 6h1v1h-1zM4 7h5v1h-5zM4 8h4v1h-4zM5 9h3v1h-3zM5 10h5v1h-5zM6 11h3v1h-3z"/><path fill="#A85A30" d="M9 1h1v1h-1zM8 2h1v1h-1zM9 9h1v1h-1zM10 10h2v1h-2zM9 11h1v1h-1zM13 13h1v1h-1zM12 14h2v1h-2z"/><path fill="#6E3418" d="M8 6h1v1h-1zM9 7h1v1h-1zM8 8h1v1h-1zM8 9h1v1h-1z"/></svg></span>
+        <p class="stat-num"><span class="outlined">&gt;50%</span></p>
+        <p class="stat-txt">of the information about finds is <b>lost</b> to damage or uncontrolled excavation.</p>
+      </article>
+      <article class="tag stat reveal">
+        <span class="stat-ico ico" data-ico="hourglass" data-s="6"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 16" width="72" height="96" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M0 0h12v1h-12zM0 1h1v1h-1zM11 1h1v1h-1zM1 2h1v1h-1zM10 2h1v1h-1zM1 3h1v1h-1zM10 3h1v1h-1zM1 4h1v1h-1zM10 4h1v1h-1zM2 5h1v1h-1zM9 5h1v1h-1zM3 6h1v1h-1zM8 6h1v1h-1zM4 7h1v1h-1zM7 7h1v1h-1zM3 8h1v1h-1zM8 8h1v1h-1zM2 9h1v1h-1zM9 9h1v1h-1zM1 10h1v1h-1zM10 10h1v1h-1zM1 11h1v1h-1zM10 11h1v1h-1zM1 12h1v1h-1zM10 12h1v1h-1zM1 13h1v1h-1zM10 13h1v1h-1zM0 14h1v1h-1zM11 14h1v1h-1zM0 15h12v1h-12z"/><path fill="#C98A55" d="M1 1h10v1h-10zM1 14h10v1h-10z"/><path fill="#8A5A35" d="M2 2h8v1h-8zM2 13h8v1h-8z"/><path fill="#F6ECD6" d="M2 3h8v1h-8zM2 4h1v1h-1zM9 4h1v1h-1zM3 5h1v1h-1zM8 5h1v1h-1zM4 6h1v1h-1zM7 6h1v1h-1zM4 8h1v1h-1zM7 8h1v1h-1zM3 9h2v1h-2zM7 9h2v1h-2zM2 10h3v1h-3zM7 10h3v1h-3zM2 11h2v1h-2zM8 11h2v1h-2zM2 12h1v1h-1zM9 12h1v1h-1z"/><path fill="#F2C25A" d="M3 4h6v1h-6zM4 5h4v1h-4zM5 6h2v1h-2zM5 7h2v1h-2zM5 8h2v1h-2zM5 9h2v1h-2zM5 10h2v1h-2zM4 11h4v1h-4zM3 12h6v1h-6z"/></svg></span>
+        <p class="stat-num"><small>up to</small><span class="outlined">6</span><small>hours</small></p>
+        <p class="stat-txt">that archaeologists spend on <b>slow manual classification</b> instead of research.</p>
+      </article>
+      <figure class="tag quote reveal">
+        <span class="quote-mark" aria-hidden="true">“</span>
+        <blockquote><p>I think archaeologists are stuck, and we are losing our past at a very rapid rate.</p></blockquote>
+        <figcaption><b>Sarah Parcak</b>, archaeologist and TED Prize winner</figcaption>
+      </figure>
+    </div>
+
+    <!-- signature interaction: brush the soil off a buried find -->
+    <div class="pit-wrap reveal" id="pitWrap">
+      <div class="pit-text clear">
+        <p class="chip">Test pit No. 1 · try it</p>
+        <h3 class="pit-title outlined">Brush it clean</h3>
+        <p class="pit-sub">Archaeologists clear soil with a brush, millimeter by millimeter. Your turn: press and drag over the pit.</p>
+      </div>
+      <div class="pit" id="pit">
+        <div class="pit-bed" aria-hidden="true">
+          <img class="pit-skull" src="assets/img/trex.png" width="384" height="485" loading="lazy" decoding="async" alt="">
+          <span class="pit-scale"><i></i><i></i><i></i><i></i><i></i><em>10 cm</em></span>
+          <span class="pit-north"><span class="ico" data-ico="north" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 5" width="15" height="15" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM2 3h1v1h-1zM2 4h1v1h-1z"/><path fill="#C4532E" d="M2 1h1v1h-1zM1 2h3v1h-3z"/></svg></span>N</span>
+          <span class="pit-label">No. 000</span>
+        </div>
+        <canvas class="pit-dirt" id="pitDirt" role="img" aria-label="A layer of soil over a buried find. Press and drag with a mouse or a finger to brush it away, or use the Brush it all button."></canvas>
+        <canvas class="pit-fx" id="pitFx" aria-hidden="true"></canvas>
+        <p class="pit-hint" id="pitHint" aria-hidden="true"><span class="ico" data-ico="brush" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11" width="33" height="33" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M9 0h2v1h-2zM8 1h1v1h-1zM10 1h1v1h-1zM7 2h1v1h-1zM9 2h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM3 5h2v1h-2zM6 5h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1zM1 7h1v1h-1zM5 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM0 10h3v1h-3z"/><path fill="#B06A3A" d="M9 1h1v1h-1zM8 2h1v1h-1zM7 3h1v1h-1zM6 4h1v1h-1z"/><path fill="#D9DEE5" d="M5 5h1v1h-1zM5 6h1v1h-1z"/><path fill="#F6ECD6" d="M3 6h2v1h-2zM2 7h3v1h-3zM1 8h3v1h-3z"/><path fill="#C9A46A" d="M1 9h2v1h-2z"/></svg></span><span>Press and drag to brush</span></p>
+      </div>
+      <div class="pit-bar clear">
+        <p class="pit-meter"><span id="pitLabel">Uncovered</span><span class="meter" role="progressbar" aria-labelledby="pitLabel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pitMeter"></i></span><b id="pitPct" aria-hidden="true">0%</b></p>
+        <div class="pit-btns">
+          <button class="btn btn-sm btn-cream" id="pitAll" type="button">Brush it all</button>
+          <button class="btn btn-sm btn-cream" id="pitReset" type="button">Reset</button>
+        </div>
+      </div>
+      <div class="pit-done tag" id="pitDone" hidden>
+        <p class="find-no">Find No. 000 · test pit 1</p>
+        <p class="pit-done-title">A T. rex skull!</p>
+        <p>Uncovered. Now the find needs a record and a safe home, and that is the scanner’s job.</p>
+        <a class="btn btn-sm btn-orange" href="#scanner">To the scanner <span class="ico" data-ico="down" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 4" width="14" height="8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M0 0h7v1h-7zM1 1h5v1h-5zM2 2h3v1h-3zM3 3h1v1h-1z"/></svg></span></a>
+      </div>
+      <p class="sr-only" role="status" id="pitStatus"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LAYER 2 · SAND — the scanner ============ -->
+<section class="stratum st-sand" id="scanner" data-d0="1.2" data-d1="2.2" data-name="Sand" aria-labelledby="h-scanner">
+  <div class="wrap">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−1.2 m</span><span>Layer 2 · Sand</span></p>
+      <h2 class="st-title outlined" id="h-scanner">One box. One key.</h2>
+      <p class="st-intro">A portable kit for the dig: the scanner, a server that lives on site, and a sensor node for the storage room.</p>
+    </header>
+
+    <div class="sand-top">
+      <figure class="photo-frame reveal">
+        <div class="photo">
+          <img src="assets/img/stand.webp" width="655" height="655" loading="lazy" decoding="async" alt="The ArchoAI scanner at the team’s stand: a white case with a transparent front, orange corner feet and a yellow-framed solar panel on the roof. Inside, a USB camera hangs from the ceiling above a turntable with a clay find on it.">
+          <a class="pin pin-down" href="#find-4" style="--x:45%;--y:12%" aria-label="Find No. 004 in the photo: the solar panel">4</a>
+          <a class="pin" href="#find-1" style="--x:72%;--y:58%" aria-label="Find No. 001 in the photo: the scanner case">1</a>
+          <a class="pin" href="#find-2" style="--x:45%;--y:53%" aria-label="Find No. 002 in the photo: the USB camera">2</a>
+          <a class="pin pin-down" href="#find-3" style="--x:44%;--y:81%" aria-label="Find No. 003 in the photo: the turntable">3</a>
+        </div>
+        <figcaption class="clear"><span class="find-no">Photo from the stand</span> The numbers are find tags, like on a real dig.</figcaption>
+      </figure>
+      <div class="sand-side">
+        <div class="tag sand-intro reveal">
+          <p class="sand-lead">Inside the box: a camera and a turntable.</p>
+          <p>The camera hangs from the ceiling and looks down at a motorised turntable. A live camera window with a center cross helps you place the find before you press the key.</p>
+        </div>
+        <figure class="live-cam reveal">
+          <div class="live-bar"><i aria-hidden="true"></i><span>Camera · live</span><b id="camCount" aria-hidden="true">1/6 · 0°</b></div>
+          <canvas class="live-canvas" id="camCanvas" width="72" height="40" role="img" aria-label="Illustration of the live camera window: a center cross over the turntable while the scanner takes 6 photos, then marks a crack, builds the 3D model and saves the passport."></canvas>
+          <figcaption><kbd>SPACE</kbd><span>starts a scan: 6 stops of 60°</span></figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <ol class="finds" aria-label="The kit, find by find">
+      <li class="find reveal" id="find-1">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="box" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="64" height="64" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M3 0h10v1h-10zM3 1h1v1h-1zM12 1h1v1h-1zM3 2h1v1h-1zM12 2h1v1h-1zM2 3h12v1h-12zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM3 5h10v1h-10zM14 5h1v1h-1zM1 6h1v1h-1zM3 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM3 7h1v1h-1zM7 7h2v1h-2zM12 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM3 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM3 9h1v1h-1zM12 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM12 11h1v1h-1zM14 11h1v1h-1zM1 12h1v1h-1zM3 12h10v1h-10zM14 12h1v1h-1zM1 13h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM1 14h1v1h-1zM4 14h8v1h-8zM14 14h1v1h-1zM1 15h4v1h-4zM11 15h4v1h-4z"/><path fill="#F2C230" d="M4 1h8v1h-8zM4 2h1v1h-1zM11 2h1v1h-1z"/><path fill="#2C3E66" d="M5 2h6v1h-6z"/><path fill="#FBF7EE" d="M2 4h12v1h-12zM2 5h1v1h-1zM2 6h1v1h-1zM2 7h1v1h-1zM2 8h1v1h-1zM2 9h1v1h-1zM2 10h1v1h-1zM2 11h1v1h-1zM2 12h1v1h-1z"/><path fill="#D9D2C4" d="M13 5h1v1h-1zM13 6h1v1h-1zM13 7h1v1h-1zM13 8h1v1h-1zM13 9h1v1h-1zM13 10h1v1h-1zM13 11h1v1h-1zM13 12h1v1h-1zM5 13h6v1h-6z"/><path fill="#CDB28A" d="M4 6h3v1h-3zM9 6h3v1h-3zM4 7h3v1h-3zM9 7h3v1h-3zM4 8h8v1h-8zM4 9h3v1h-3zM10 9h2v1h-2zM4 10h2v1h-2zM10 10h2v1h-2zM4 11h1v1h-1zM11 11h1v1h-1z"/><path fill="#1F1F26" d="M7 6h2v1h-2z"/><path fill="#C66B3D" d="M7 9h3v1h-3zM6 10h4v1h-4z"/><path fill="#3A3A44" d="M5 11h6v1h-6z"/><path fill="#F07A3A" d="M2 13h2v1h-2zM12 13h2v1h-2zM2 14h2v1h-2zM12 14h2v1h-2z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 001</p><h3 class="find-name">Scanner case</h3>
+          <p class="find-txt">A white case with a transparent front and orange corner feet. The find goes inside, onto the turntable.</p></div>
+        </div>
+      </li>
+      <li class="find reveal" id="find-2">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="camera" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 15" width="64" height="60" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 1h12v1h-12zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h1v1h-1zM5 3h6v1h-6zM14 3h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM11 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM5 8h6v1h-6zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM2 10h12v1h-12zM6 11h1v1h-1zM9 11h1v1h-1zM5 12h1v1h-1zM10 12h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM4 14h8v1h-8z"/><path fill="#3A3A46" d="M2 2h12v1h-12zM2 3h3v1h-3zM11 3h3v1h-3zM2 4h2v1h-2zM12 4h2v1h-2zM2 5h2v1h-2zM12 5h2v1h-2zM2 6h2v1h-2zM12 6h2v1h-2zM2 7h2v1h-2zM12 7h2v1h-2zM2 8h3v1h-3zM11 8h2v1h-2zM13 9h1v1h-1z"/><path fill="#4E6E96" d="M5 4h6v1h-6zM5 5h1v1h-1zM8 5h3v1h-3zM5 6h1v1h-1zM7 6h4v1h-4zM5 7h6v1h-6z"/><path fill="#CFE2F7" d="M6 5h2v1h-2zM6 6h1v1h-1z"/><path fill="#FF5A4F" d="M13 8h1v1h-1z"/><path fill="#26262E" d="M2 9h11v1h-11z"/><path fill="#ECE7DD" d="M7 11h2v1h-2zM6 12h4v1h-4zM5 13h6v1h-6z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 002</p><h3 class="find-name">USB camera</h3>
+          <p class="find-txt">Hangs from the ceiling of the case and photographs the find at every stop of the turntable.</p></div>
+        </div>
+      </li>
+      <li class="find reveal" id="find-3">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="turntable" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 15" width="64" height="60" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M6 0h4v1h-4zM5 1h1v1h-1zM10 1h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM5 3h1v1h-1zM10 3h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM4 6h1v1h-1zM11 6h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM2 8h12v1h-12zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM2 11h12v1h-12zM5 12h1v1h-1zM10 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM4 14h8v1h-8z"/><path fill="#C66B3D" d="M6 1h4v1h-4zM7 2h1v1h-1zM6 3h3v1h-3zM5 4h1v1h-1zM7 4h3v1h-3zM5 5h1v1h-1zM7 5h3v1h-3zM5 6h1v1h-1zM7 6h3v1h-3zM6 7h3v1h-3z"/><path fill="#8E4626" d="M8 2h1v1h-1zM9 3h1v1h-1zM10 4h1v1h-1zM10 5h1v1h-1zM10 6h1v1h-1zM9 7h1v1h-1z"/><path fill="#F0A06A" d="M6 4h1v1h-1zM6 5h1v1h-1zM6 6h1v1h-1z"/><path fill="#5A5A66" d="M2 9h12v1h-12z"/><path fill="#3C3C46" d="M2 10h12v1h-12z"/><path fill="#7D8592" d="M6 12h2v1h-2zM6 13h2v1h-2z"/><path fill="#5B626E" d="M8 12h2v1h-2zM8 13h2v1h-2z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 003</p><h3 class="find-name">Turntable</h3>
+          <p class="find-txt">Arduino Uno, CNC Shield V3 and a NEMA&nbsp;17 stepper. Six stops of 60° with a smooth, quiet S-curve. Press SPACE to start.</p></div>
+        </div>
+      </li>
+      <li class="find reveal" id="find-4">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="solar" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 14" width="64" height="56" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M0 0h16v1h-16zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h16v1h-16zM5 11h6v1h-6zM3 12h2v1h-2zM11 12h2v1h-2zM3 13h10v1h-10z"/><path fill="#F2C230" d="M1 1h14v1h-14zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1z"/><path fill="#9FB6E0" d="M2 2h1v1h-1zM3 3h1v1h-1zM7 5h1v1h-1zM8 6h1v1h-1zM11 8h1v1h-1z"/><path fill="#24345A" d="M3 2h2v1h-2zM6 2h3v1h-3zM10 2h4v1h-4zM2 3h1v1h-1zM4 3h1v1h-1zM6 3h3v1h-3zM10 3h4v1h-4zM2 5h3v1h-3zM6 5h1v1h-1zM8 5h1v1h-1zM10 5h4v1h-4zM2 6h3v1h-3zM6 6h2v1h-2zM10 6h4v1h-4zM2 8h3v1h-3zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h2v1h-2z"/><path fill="#3E5487" d="M5 2h1v1h-1zM9 2h1v1h-1zM5 3h1v1h-1zM9 3h1v1h-1zM2 4h12v1h-12zM5 5h1v1h-1zM9 5h1v1h-1zM5 6h1v1h-1zM9 6h1v1h-1zM2 7h12v1h-12zM5 8h1v1h-1zM9 8h1v1h-1z"/><path fill="#C99A1E" d="M2 9h12v1h-12zM5 12h6v1h-6z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 004</p><h3 class="find-name">Solar panel</h3>
+          <p class="find-txt">A yellow-framed solar panel sits on the roof of the case, part of the kit you take into the field.</p></div>
+        </div>
+      </li>
+      <li class="find reveal" id="find-5">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="pi" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 12" width="64" height="48" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M1 0h14v1h-14zM1 1h1v1h-1zM14 1h1v1h-1zM1 2h1v1h-1zM14 2h1v1h-1zM0 3h2v1h-2zM14 3h1v1h-1zM0 4h1v1h-1zM14 4h1v1h-1zM0 5h2v1h-2zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM0 7h2v1h-2zM14 7h1v1h-1zM0 8h1v1h-1zM14 8h1v1h-1zM0 9h2v1h-2zM14 9h1v1h-1zM1 10h1v1h-1zM13 10h2v1h-2zM1 11h13v1h-13z"/><path fill="#2F8A57" d="M2 1h1v1h-1zM4 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h1v1h-1zM12 1h2v1h-2zM2 2h12v1h-12zM5 3h9v1h-9zM5 4h2v1h-2zM11 4h3v1h-3zM5 5h2v1h-2zM11 5h1v1h-1zM13 5h1v1h-1zM2 6h5v1h-5zM5 7h2v1h-2zM11 7h1v1h-1zM13 7h1v1h-1zM5 8h9v1h-9zM5 9h2v1h-2zM10 9h4v1h-4zM2 10h9v1h-9z"/><path fill="#E7C259" d="M3 1h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1z"/><path fill="#C7CCD4" d="M2 3h3v1h-3zM1 4h4v1h-4zM2 5h3v1h-3zM2 7h3v1h-3zM1 8h4v1h-4zM2 9h3v1h-3zM11 10h2v1h-2z"/><path fill="#1F2328" d="M7 4h4v1h-4zM7 5h4v1h-4zM7 6h4v1h-4zM7 7h4v1h-4z"/><path fill="#D23A55" d="M12 5h1v1h-1zM11 6h3v1h-3zM12 7h1v1h-1z"/><path fill="#246D44" d="M7 9h3v1h-3z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 005</p><h3 class="find-name">Raspberry Pi 5</h3>
+          <p class="find-txt">The server at the dig site: database and file storage on self-hosted Supabase (PostgreSQL, Storage, Realtime). Works offline; with a cloud project set up, it syncs both ways every 2 minutes.</p></div>
+        </div>
+      </li>
+      <li class="find reveal" id="find-6">
+        <div class="ftag">
+          <span class="find-ico"><span class="ico" data-ico="esp" data-s="4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 13" width="64" height="52" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M1 0h9v1h-9zM1 1h1v1h-1zM9 1h1v1h-1zM1 2h1v1h-1zM9 2h1v1h-1zM11 2h4v1h-4zM1 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM1 6h9v1h-9zM11 6h1v1h-1zM14 6h1v1h-1zM2 7h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM8 7h1v1h-1zM11 7h4v1h-4zM0 8h16v1h-16zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM15 11h1v1h-1zM0 12h16v1h-16z"/><path fill="#111418" d="M2 1h7v1h-7zM2 2h1v1h-1zM5 2h1v1h-1zM7 2h2v1h-2zM2 3h1v1h-1zM4 3h2v1h-2zM8 3h1v1h-1zM2 4h1v1h-1zM5 4h1v1h-1zM7 4h2v1h-2zM2 5h7v1h-7z"/><path fill="#22E3A0" d="M3 2h2v1h-2zM6 2h1v1h-1zM3 3h1v1h-1zM6 3h2v1h-2zM3 4h2v1h-2zM6 4h1v1h-1z"/><path fill="#3C7DD8" d="M12 3h2v1h-2zM13 4h1v1h-1zM12 5h1v1h-1zM13 6h1v1h-1z"/><path fill="#9CC2F0" d="M12 4h1v1h-1zM13 5h1v1h-1zM12 6h1v1h-1z"/><path fill="#E7C259" d="M3 7h1v1h-1zM5 7h1v1h-1zM7 7h1v1h-1zM12 10h2v1h-2z"/><path fill="#2E3440" d="M1 9h3v1h-3zM10 9h5v1h-5zM1 10h3v1h-3zM10 10h2v1h-2zM14 10h1v1h-1zM1 11h3v1h-3zM10 11h5v1h-5z"/><path fill="#AAB2BE" d="M4 9h6v1h-6zM4 10h6v1h-6zM4 11h6v1h-6z"/></svg></span></span>
+          <div class="ftag-body"><p class="find-no">Find No. 006</p><h3 class="find-name">Climate node</h3>
+          <p class="find-txt">ESP32 with a DHT11 (temperature, humidity), an MQ gas sensor (air quality) and a small SSD1306 OLED screen. Sends its readings to the Pi.</p></div>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ LAYER 3 · CLAY — how it works ============ -->
+<section class="stratum st-clay" id="how" data-d0="2.2" data-d1="3.2" data-name="Clay" aria-labelledby="h-how">
+  <div class="wrap">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−2.2 m</span><span>Layer 3 · Clay</span></p>
+      <h2 class="st-title outlined" id="h-how">From find to 3D passport in six steps.</h2>
+      <p class="st-intro">One key press, six steps. The pegs mark the find’s path from the turntable to your phone.</p>
+    </header>
+
+    <ol class="path">
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>1</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="turntable" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 15" width="48" height="45" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M6 0h4v1h-4zM5 1h1v1h-1zM10 1h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM5 3h1v1h-1zM10 3h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM4 6h1v1h-1zM11 6h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM2 8h12v1h-12zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM2 11h12v1h-12zM5 12h1v1h-1zM10 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM4 14h8v1h-8z"/><path fill="#C66B3D" d="M6 1h4v1h-4zM7 2h1v1h-1zM6 3h3v1h-3zM5 4h1v1h-1zM7 4h3v1h-3zM5 5h1v1h-1zM7 5h3v1h-3zM5 6h1v1h-1zM7 6h3v1h-3zM6 7h3v1h-3z"/><path fill="#8E4626" d="M8 2h1v1h-1zM9 3h1v1h-1zM10 4h1v1h-1zM10 5h1v1h-1zM10 6h1v1h-1zM9 7h1v1h-1z"/><path fill="#F0A06A" d="M6 4h1v1h-1zM6 5h1v1h-1zM6 6h1v1h-1z"/><path fill="#5A5A66" d="M2 9h12v1h-12z"/><path fill="#3C3C46" d="M2 10h12v1h-12z"/><path fill="#7D8592" d="M6 12h2v1h-2zM6 13h2v1h-2z"/><path fill="#5B626E" d="M8 12h2v1h-2zM8 13h2v1h-2z"/></svg></span></span>
+          <h3><span class="sr-only">Step 1: </span>On the table</h3>
+          <p>Place the find on the turntable and press SPACE.</p>
+          <p class="chips"><span>Arduino Uno</span><span>NEMA 17</span></p>
+        </article>
+      </li>
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>2</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="camera" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 15" width="48" height="45" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 1h12v1h-12zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h1v1h-1zM5 3h6v1h-6zM14 3h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM4 6h1v1h-1zM11 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM5 8h6v1h-6zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM2 10h12v1h-12zM6 11h1v1h-1zM9 11h1v1h-1zM5 12h1v1h-1zM10 12h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM4 14h8v1h-8z"/><path fill="#3A3A46" d="M2 2h12v1h-12zM2 3h3v1h-3zM11 3h3v1h-3zM2 4h2v1h-2zM12 4h2v1h-2zM2 5h2v1h-2zM12 5h2v1h-2zM2 6h2v1h-2zM12 6h2v1h-2zM2 7h2v1h-2zM12 7h2v1h-2zM2 8h3v1h-3zM11 8h2v1h-2zM13 9h1v1h-1z"/><path fill="#4E6E96" d="M5 4h6v1h-6zM5 5h1v1h-1zM8 5h3v1h-3zM5 6h1v1h-1zM7 6h4v1h-4zM5 7h6v1h-6z"/><path fill="#CFE2F7" d="M6 5h2v1h-2zM6 6h1v1h-1z"/><path fill="#FF5A4F" d="M13 8h1v1h-1z"/><path fill="#26262E" d="M2 9h11v1h-11z"/><path fill="#ECE7DD" d="M7 11h2v1h-2zM6 12h4v1h-4zM5 13h6v1h-6z"/></svg></span></span>
+          <h3><span class="sr-only">Step 2: </span>Six photos</h3>
+          <p>The table turns 6&nbsp;×&nbsp;60°, and the camera takes a photo at every stop.</p>
+          <p class="chips"><span>USB camera</span><span>6 × 60°</span></p>
+        </article>
+      </li>
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>3</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="crack" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 12" width="48" height="36" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M3 0h7v1h-7zM2 1h1v1h-1zM10 1h2v1h-2zM1 2h1v1h-1zM12 2h1v1h-1zM1 3h1v1h-1zM13 3h1v1h-1zM0 4h1v1h-1zM13 4h1v1h-1zM0 5h1v1h-1zM14 5h1v1h-1zM0 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM13 8h1v1h-1zM2 9h1v1h-1zM12 9h1v1h-1zM3 10h2v1h-2zM11 10h1v1h-1zM5 11h6v1h-6z"/><path fill="#D18A55" d="M3 1h7v1h-7zM2 2h4v1h-4zM7 2h5v1h-5zM2 3h5v1h-5zM8 3h5v1h-5zM1 4h6v1h-6zM9 4h4v1h-4zM1 5h7v1h-7zM9 5h5v1h-5zM1 6h6v1h-6zM9 6h4v1h-4zM2 7h5v1h-5zM8 7h4v1h-4zM2 8h6v1h-6zM9 8h2v1h-2zM3 9h5v1h-5zM9 9h1v1h-1zM5 10h3v1h-3z"/><path fill="#E8433A" d="M6 2h1v1h-1zM7 3h1v1h-1zM7 4h2v1h-2zM8 5h1v1h-1zM7 6h2v1h-2zM7 7h1v1h-1zM8 8h1v1h-1zM8 9h1v1h-1z"/><path fill="#A8653A" d="M13 6h1v1h-1zM12 7h2v1h-2zM11 8h2v1h-2zM10 9h2v1h-2zM8 10h3v1h-3z"/></svg></span></span>
+          <h3><span class="sr-only">Step 3: </span>Crack map</h3>
+          <p>DeepCrack, a PyTorch neural network, outlines the cracks and measures the damaged area in&nbsp;%.</p>
+          <p class="chips"><span>PyTorch · OpenCV</span><span>Custom Crack500 · 90 epochs</span></p>
+        </article>
+      </li>
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>4</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="cube" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 13" width="48" height="39" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM3 2h2v1h-2zM11 2h2v1h-2zM1 3h2v1h-2zM13 3h2v1h-2zM1 4h1v1h-1zM4 4h2v1h-2zM10 4h2v1h-2zM14 4h1v1h-1zM1 5h1v1h-1zM6 5h4v1h-4zM14 5h1v1h-1zM1 6h1v1h-1zM8 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM8 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM8 9h1v1h-1zM14 9h1v1h-1zM2 10h2v1h-2zM8 10h1v1h-1zM12 10h2v1h-2zM4 11h2v1h-2zM8 11h1v1h-1zM10 11h2v1h-2zM6 12h4v1h-4z"/><path fill="#F3C97A" d="M7 1h2v1h-2zM5 2h6v1h-6zM3 3h10v1h-10zM6 4h4v1h-4z"/><path fill="#E07A3E" d="M2 4h2v1h-2zM2 5h4v1h-4zM2 6h6v1h-6zM2 7h6v1h-6zM2 8h6v1h-6zM2 9h6v1h-6zM4 10h4v1h-4zM6 11h2v1h-2z"/><path fill="#A8482A" d="M12 4h2v1h-2zM10 5h4v1h-4zM9 6h5v1h-5zM9 7h5v1h-5zM9 8h5v1h-5zM9 9h5v1h-5zM9 10h3v1h-3zM9 11h1v1h-1z"/></svg></span></span>
+          <h3><span class="sr-only">Step 4: </span>3D model</h3>
+          <p>Tripo API v3 turns the six views into a textured 3D model (GLB). A real scan: 1.9&nbsp;M faces, 58.6&nbsp;MB.</p>
+          <p class="chips"><span>Tripo API v3</span><span>up to ~2 M polygons</span></p>
+        </article>
+      </li>
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>5</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="passport" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 13" width="42" height="39" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M1 0h10v1h-10zM1 1h1v1h-1zM10 1h2v1h-2zM1 2h1v1h-1zM11 2h2v1h-2zM1 3h1v1h-1zM12 3h1v1h-1zM1 4h1v1h-1zM12 4h1v1h-1zM1 5h1v1h-1zM12 5h1v1h-1zM1 6h1v1h-1zM12 6h1v1h-1zM1 7h1v1h-1zM12 7h1v1h-1zM1 8h1v1h-1zM12 8h1v1h-1zM1 9h1v1h-1zM12 9h1v1h-1zM1 10h1v1h-1zM12 10h1v1h-1zM1 11h1v1h-1zM12 11h1v1h-1zM1 12h12v1h-12z"/><path fill="#FBF4E4" d="M2 1h8v1h-8zM2 2h1v1h-1zM7 2h4v1h-4zM2 3h10v1h-10zM2 4h1v1h-1zM10 4h2v1h-2zM2 5h10v1h-10zM2 6h1v1h-1zM8 6h4v1h-4zM2 7h10v1h-10zM2 8h5v1h-5zM10 8h2v1h-2zM2 9h4v1h-4zM7 9h3v1h-3zM11 9h1v1h-1zM2 10h4v1h-4zM7 10h3v1h-3zM11 10h1v1h-1zM2 11h5v1h-5zM10 11h2v1h-2z"/><path fill="#8C7A64" d="M3 2h4v1h-4zM3 4h7v1h-7zM3 6h5v1h-5z"/><path fill="#C4532E" d="M7 8h3v1h-3zM6 9h1v1h-1zM10 9h1v1h-1zM6 10h1v1h-1zM10 10h1v1h-1zM7 11h3v1h-3z"/></svg></span></span>
+          <h3><span class="sr-only">Step 5: </span>Passport</h3>
+          <p>Gemini fills in the artifact’s passport: type, material, era, purpose and condition.</p>
+          <p class="chips"><span>Gemini</span></p>
+        </article>
+      </li>
+      <li class="step reveal">
+        <div class="peg" aria-hidden="true"><span>6</span></div>
+        <article class="tag step-card">
+          <span class="step-ico"><span class="ico" data-ico="db" data-s="3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 14" width="48" height="42" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M4 0h8v1h-8zM2 1h2v1h-2zM12 1h2v1h-2zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h2v1h-2zM13 3h2v1h-2zM1 4h1v1h-1zM3 4h10v1h-10zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h2v1h-2zM13 6h2v1h-2zM1 7h1v1h-1zM3 7h10v1h-10zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h2v1h-2zM13 9h2v1h-2zM1 10h1v1h-1zM3 10h10v1h-10zM14 10h1v1h-1zM1 11h1v1h-1zM14 11h1v1h-1zM2 12h2v1h-2zM12 12h2v1h-2zM4 13h8v1h-8z"/><path fill="#B9CDB4" d="M4 1h8v1h-8zM2 2h12v1h-12zM3 3h10v1h-10z"/><path fill="#8FA58A" d="M2 4h1v1h-1zM13 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM3 6h1v1h-1zM12 6h1v1h-1zM2 7h1v1h-1zM13 7h1v1h-1zM2 8h1v1h-1zM13 8h1v1h-1zM3 9h1v1h-1zM12 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1z"/><path fill="#5F7A5B" d="M3 5h8v1h-8zM12 5h1v1h-1zM4 6h8v1h-8zM3 8h8v1h-8zM12 8h1v1h-1zM4 9h8v1h-8zM3 11h8v1h-8zM12 11h1v1h-1zM5 12h6v1h-6z"/><path fill="#22E3A0" d="M11 5h1v1h-1zM11 8h1v1h-1zM11 11h1v1h-1z"/></svg></span></span>
+          <h3><span class="sr-only">Step 6: </span>Saved</h3>
+          <p>Photos, model and passport are saved on the Raspberry Pi (and in the cloud, if connected) and show up in the app. Models over 50&nbsp;MB get a lighter copy for the cloud.</p>
+          <p class="chips"><span>Raspberry Pi 5</span><span>Supabase</span></p>
+        </article>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ LAYER 4 · PEAT — the climate ============ -->
+<section class="stratum st-peat" id="climate" data-d0="3.2" data-d1="4" data-name="Peat" aria-labelledby="h-climate">
+  <div class="wrap">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−3.2 m</span><span>Layer 4 · Peat</span></p>
+      <h2 class="st-title outlined" id="h-climate">Finds need good air too.</h2>
+      <p class="st-intro">Ceramics, bone and wood crack when the humidity swings. The climate node watches the storage room around the clock, and the app shows when a reading leaves the preservation zone.</p>
+    </header>
+
+    <div class="climate">
+      <figure class="node reveal">
+        <div class="node-board">
+          <div class="oled">
+            <p class="oled-top"><span>Current reading</span><i class="oled-tx" aria-hidden="true"></i></p>
+            <dl class="oled-rows">
+              <div><dt><span class="ico" data-ico="temp" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 6 10" width="12" height="20" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#3A1410" d="M2 0h2v1h-2zM1 1h1v1h-1zM4 1h1v1h-1zM1 2h1v1h-1zM4 2h1v1h-1zM1 3h1v1h-1zM4 3h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM1 5h1v1h-1zM4 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM0 7h1v1h-1zM5 7h1v1h-1zM0 8h1v1h-1zM5 8h1v1h-1zM1 9h4v1h-4z"/><path fill="#F3EDE2" d="M2 1h2v1h-2zM2 2h2v1h-2zM3 3h1v1h-1zM3 4h1v1h-1zM3 5h1v1h-1z"/><path fill="#E0533F" d="M2 3h1v1h-1zM2 4h1v1h-1zM2 5h1v1h-1zM1 6h4v1h-4zM1 7h1v1h-1zM3 7h2v1h-2zM1 8h4v1h-4z"/><path fill="#FFD0C4" d="M2 7h1v1h-1z"/></svg></span>Temperature</dt><dd>20.2<small>°C</small></dd></div>
+              <div><dt><span class="ico" data-ico="drop" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#0E2F35" d="M3 0h2v1h-2zM2 1h1v1h-1zM5 1h1v1h-1zM1 2h1v1h-1zM6 2h1v1h-1zM0 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h4v1h-4z"/><path fill="#3FB8C9" d="M3 1h2v1h-2zM2 2h4v1h-4zM1 3h1v1h-1zM3 3h3v1h-3zM1 4h1v1h-1zM3 4h3v1h-3zM1 5h4v1h-4zM2 6h2v1h-2z"/><path fill="#D8F6FA" d="M2 3h1v1h-1zM2 4h1v1h-1z"/><path fill="#2A8C9A" d="M6 3h1v1h-1zM6 4h1v1h-1zM5 5h2v1h-2zM4 6h2v1h-2z"/></svg></span>Humidity</dt><dd>45.8<small>%</small></dd></div>
+              <div><dt><span class="ico" data-ico="air" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 10" width="24" height="20" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#101C2E" d="M3 0h6v1h-6zM2 1h1v1h-1zM9 1h1v1h-1zM1 2h1v1h-1zM10 2h1v1h-1zM1 3h1v1h-1zM10 3h1v1h-1zM1 4h1v1h-1zM10 4h1v1h-1zM2 5h1v1h-1zM9 5h1v1h-1zM0 6h12v1h-12zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h12v1h-12z"/><path fill="#C7CCD4" d="M3 1h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM2 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM8 2h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM9 3h1v1h-1zM2 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM4 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1z"/><path fill="#7D8592" d="M4 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM3 2h1v1h-1zM5 2h1v1h-1zM7 2h1v1h-1zM9 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM3 4h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1z"/><path fill="#3C7DD8" d="M1 7h1v1h-1zM3 7h6v1h-6zM10 7h1v1h-1z"/><path fill="#E7C259" d="M2 7h1v1h-1zM9 7h1v1h-1z"/><path fill="#2A5CA8" d="M1 8h10v1h-10z"/></svg></span>Air Quality</dt><dd>407<small>ppm</small></dd></div>
+            </dl>
+          </div>
+        </div>
+        <figcaption class="tag node-parts">
+          <p class="find-no">Find No. 006 · the climate node</p>
+          <ul>
+            <li><b>ESP32</b> reads the sensors and sends the data to the Pi</li>
+            <li><b>DHT11</b> temperature and humidity</li>
+            <li><b>MQ</b> gas sensor: air quality (VOC)</li>
+            <li><b>SSD1306</b> the small OLED screen on the node</li>
+          </ul>
+          <p class="node-note">The screen above shows sample readings from the app.</p>
+        </figcaption>
+      </figure>
+
+      <div class="zone tag reveal">
+        <p class="find-no">Humidity · preservation zone</p>
+        <p class="zone-title">Keep it between <b>40</b> and <b>50&nbsp;%</b></p>
+        <div class="gauge" role="img" aria-label="Humidity scale from 30 to 60 percent. Preservation zone: 40 to 50 percent. Current reading: 45.8 percent, inside the zone. Over 24 hours: lowest 45.0, average 48.9, peak 54.0 percent, which is above the zone.">
+          <div class="gauge-bar">
+            <i class="gauge-zone"></i>
+            <i class="gauge-over"></i>
+            <b class="gauge-mark" style="--v:45.8"><span>Now 45.8&nbsp;%</span></b>
+          </div>
+          <div class="gauge-range" aria-hidden="true">
+            <i class="gr-span" style="--a:45;--b:54"></i>
+            <i class="gr-avg" style="--v:48.9"></i>
+            <span class="gr-cap">24h</span>
+          </div>
+          <div class="gauge-scale" aria-hidden="true"><span style="--v:30">30</span><span style="--v:40">40</span><span style="--v:50">50</span><span style="--v:60">60&nbsp;%</span></div>
+        </div>
+        <dl class="trend">
+          <div><dt>Lowest</dt><dd>45.0</dd></div>
+          <div><dt>Average</dt><dd>48.9</dd></div>
+          <div class="trend-peak"><dt>Peak</dt><dd>54.0</dd></div>
+        </dl>
+        <p class="zone-note">The 24h trend from the app: the peak went above the zone, and that is exactly the moment the app is there to show.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LAYER 5 · LIMESTONE — the app ============ -->
+<section class="stratum st-lime" id="app" data-d0="4" data-d1="5" data-name="Limestone" aria-labelledby="h-app">
+  <div class="wrap">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−4.0 m</span><span>Layer 5 · Limestone</span></p>
+      <h2 class="st-title outlined" id="h-app">A pocket lab for the archaeologist.</h2>
+      <p class="st-intro">A Flutter app for iOS and Android, with English and Russian interfaces. Four tabs: <b>Dashboard</b>, <b>Artifacts</b>, <b>AI</b> and <b>Profile</b>.</p>
+    </header>
+
+    <ul class="imprints">
+      <li class="imprint reveal">
+        <div class="cavity"><div class="phone"><img src="assets/img/app/dashboard.webp" width="720" height="1600" loading="lazy" decoding="async" alt="App dashboard: Temperature 20.2 °C, Humidity 45.8 % and Air Quality 407 ppm, each with a 24-hour chart."></div></div>
+        <div class="tag imprint-tag"><p class="find-no">Imprint No. 1</p><h3>Dashboard</h3><p>Temperature, humidity and air quality in the storage room, each with a 24-hour trend.</p></div>
+      </li>
+      <li class="imprint reveal">
+        <div class="cavity"><div class="phone"><img src="assets/img/app/artifact.webp" width="720" height="1600" loading="lazy" decoding="async" alt="Artifact card for a ceramic fragment: a photo with the crack marked, and the passport: type Pottery, material Clay, era Unknown, condition Damaged, purpose Decorative or utility."></div></div>
+        <div class="tag imprint-tag"><p class="find-no">Imprint No. 2</p><h3>Artifact card</h3><p>The crack map and the passport: type, material, era, purpose and condition.</p></div>
+      </li>
+      <li class="imprint reveal">
+        <div class="cavity"><div class="phone"><img src="assets/img/app/ai-chat.webp" width="720" height="1600" loading="lazy" decoding="async" alt="AI expert chat: a question about caring for an artifact and the AI advisor’s answer."></div></div>
+        <div class="tag imprint-tag"><p class="find-no">Imprint No. 3</p><h3>AI expert chat</h3><p>Ask about a find or how to look after it. Runs on Gemini 3.1 Flash-Lite.</p></div>
+      </li>
+      <li class="imprint reveal">
+        <div class="cavity"><div class="phone"><img src="assets/img/app/3d-viewer.webp" width="720" height="1600" loading="lazy" decoding="async" alt="3D model viewer showing a scanned clay mug, with Rotate, Zoom and Pan controls and a Saved to device button."></div></div>
+        <div class="tag imprint-tag"><p class="find-no">Imprint No. 4</p><h3>3D viewer</h3><p>Rotate, zoom and pan the model, then save it to your device.</p></div>
+      </li>
+    </ul>
+    <p class="app-note clear reveal">Screens recreated from the ArchoAI app (English UI) with sample data.</p>
+  </div>
+</section>
+
+<!-- ============ LAYER 6 · FOSSILS — impact and team ============ -->
+<div class="stratum st-fossil" id="fossils" data-d0="5" data-d1="6" data-name="Fossils">
+  <section class="wrap" id="impact" aria-labelledby="h-impact">
+    <header class="st-head clear reveal">
+      <p class="st-label"><span class="st-depth">−5.0 m</span><span>Layer 6 · Fossils</span></p>
+      <h2 class="st-title outlined" id="h-impact">Why it matters.</h2>
+      <p class="st-intro">The deepest layer holds what is worth keeping. ArchoAI works toward three UN Sustainable Development Goals.</p>
+    </header>
+
+    <div class="tray reveal">
+      <p class="tray-plate" aria-hidden="true">UN SDG · specimen tray</p>
+      <ul class="tray-cells">
+        <li class="cell" style="--c:#A21942">
+          <span class="sdg-token" aria-hidden="true">8</span>
+          <div class="cell-label"><h3><span class="sr-only">SDG 8: </span>Decent work and economic growth</h3><p>Less slow manual classification, more time for research.</p></div>
+        </li>
+        <li class="cell" style="--c:#FD9D24;--fg:#2A1A12">
+          <span class="sdg-token" aria-hidden="true">11</span>
+          <div class="cell-label"><h3><span class="sr-only">SDG 11: </span>Sustainable cities and communities</h3><p>Target 11.4: “Strengthen efforts to protect and safeguard the world’s cultural and natural heritage.”</p></div>
+        </li>
+        <li class="cell" style="--c:#BF8B2E;--fg:#2A1A12">
+          <span class="sdg-token" aria-hidden="true">12</span>
+          <div class="cell-label"><h3><span class="sr-only">SDG 12: </span>Responsible consumption and production</h3><p>A digital copy of a find means less handling of the original.</p></div>
+        </li>
+      </ul>
+    </div>
+
+    <div class="collection-wrap">
+      <p class="collection-cap clear reveal"><span class="find-no">Finds No. 007–010</span> From the team’s sticker sheet.</p>
+      <ul class="collection">
+        <li class="fossil reveal" style="--r:-6deg"><figure><div class="fossil-pit"><img src="assets/img/trike.png" width="526" height="426" loading="lazy" decoding="async" alt="Team sticker: a pixel-art triceratops skull"></div><figcaption class="tag"><span class="find-no">No. 007</span> Triceratops</figcaption></figure></li>
+        <li class="fossil reveal" style="--r:4deg"><figure><div class="fossil-pit"><img src="assets/img/claw.png" width="251" height="480" loading="lazy" decoding="async" alt="Team sticker: a pixel-art fossil claw in two pieces"></div><figcaption class="tag"><span class="find-no">No. 008</span> Claw</figcaption></figure></li>
+        <li class="fossil reveal" style="--r:-3deg"><figure><div class="fossil-pit"><img src="assets/img/tiki.png" width="243" height="480" loading="lazy" decoding="async" alt="Team sticker: a pixel-art stone idol with a carved face"></div><figcaption class="tag"><span class="find-no">No. 009</span> Stone idol</figcaption></figure></li>
+        <li class="fossil reveal" style="--r:5deg"><figure><div class="fossil-pit"><img src="assets/img/toad.png" width="429" height="359" loading="lazy" decoding="async" alt="Team sticker: a pixel-art stone toad"></div><figcaption class="tag"><span class="find-no">No. 010</span> Stone toad</figcaption></figure></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="wrap" id="team" aria-labelledby="h-team">
+    <header class="st-head clear reveal">
+      <h2 class="st-title outlined" id="h-team">Made by students from Almaty.</h2>
+    </header>
+    <div class="team">
+      <article class="tag team-card reveal">
+        <div class="team-pic"><img src="assets/img/chibi.webp" width="687" height="583" loading="lazy" decoding="async" alt="The two team members drawn as chibi archaeologists in pith helmets"></div>
+        <div class="team-body">
+          <p class="find-no">Field team · 2 archaeologists</p>
+          <h3 class="team-name">The ArchoAI team</h3>
+          <!-- TODO: team member names -->
+          <p>Two students from the Nazarbayev Intellectual School of Physics and Mathematics in Almaty, Kazakhstan. The two archaeologists on our stickers are us.</p>
+        </div>
+      </article>
+      <article class="tag wro-card reveal">
+        <p class="find-no">Competition</p>
+        <h3 class="wro-title"><span>WRO</span> <span>Future Innovators</span></h3>
+        <p>ArchoAI is our project for the World Robot Olympiad, Future Innovators category.</p>
+        <a class="btn btn-orange" href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">Code on GitHub<span class="sr-only"> (opens in a new tab)</span></a>
+      </article>
+    </div>
+  </section>
+</div>
+</main>
+
+<!-- ============ BEDROCK — footer ============ -->
+<footer class="stratum st-bedrock" id="bedrock" data-d0="6" data-d1="6" data-name="Bedrock">
+  <div class="wrap bedrock">
+    <div class="bedrock-main clear">
+      <p class="st-label"><span class="st-depth">−6.0 m</span><span>Bedrock</span></p>
+      <p class="bedrock-title outlined">Dig complete.</p>
+      <p class="bedrock-txt">Below this is bedrock: no more cultural layers. Want to dig deeper? The whole project is on GitHub.</p>
+      <div class="bedrock-cta">
+        <a class="btn btn-orange" href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">github.com/murzakhmetov/ArchoAI<span class="sr-only"> (opens in a new tab)</span></a>
+        <a class="btn btn-cream" href="#top"><span class="ico" data-ico="up" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 4" width="14" height="8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M3 0h1v1h-1zM2 1h3v1h-3zM1 2h5v1h-5zM0 3h7v1h-7z"/></svg></span>Back to the surface</a>
+      </div>
+    </div>
+    <nav class="profile" aria-label="Wall profile">
+      <p class="profile-head"><span>Wall profile · 1:50</span><span class="ico" data-ico="north" data-s="2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 5" width="10" height="10" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="#2A1A12" d="M2 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM2 3h1v1h-1zM2 4h1v1h-1z"/><path fill="#C4532E" d="M2 1h1v1h-1zM1 2h3v1h-3z"/></svg></span></p>
+      <ol>
+        <li style="--h:.6;--c:#8FA58A"><a href="#top"><b>0.0</b><span>Surface · ArchoAI</span></a></li>
+        <li style="--h:1;--c:#3E2619;--t:var(--tex-topsoil)"><a href="#problem"><b>−0.2</b><span>Topsoil · the problem</span></a></li>
+        <li style="--h:1;--c:#E2CB98;--t:var(--tex-sand)"><a href="#scanner"><b>−1.2</b><span>Sand · the scanner</span></a></li>
+        <li style="--h:1;--c:#B4532F;--t:var(--tex-clay)"><a href="#how"><b>−2.2</b><span>Clay · six steps</span></a></li>
+        <li style="--h:.8;--c:#322A1B;--t:var(--tex-peat)"><a href="#climate"><b>−3.2</b><span>Peat · the climate</span></a></li>
+        <li style="--h:1;--c:#CEC4AD;--t:var(--tex-lime)"><a href="#app"><b>−4.0</b><span>Limestone · the app</span></a></li>
+        <li style="--h:1;--c:#3B302B;--t:var(--tex-fossil)"><a href="#impact"><b>−5.0</b><span>Fossils · impact, team</span></a></li>
+        <li style="--h:.6;--c:#261D19;--t:var(--tex-bedrock)" aria-current="location"><span class="here"><b>−6.0</b><span>Bedrock · you are here</span></span></li>
+      </ol>
+    </nav>
+    <p class="fine clear">© 2026 ArchoAI team · Almaty, Kazakhstan · All rights reserved · <a href="https://github.com/murzakhmetov/ArchoAI" target="_blank" rel="noopener">Code on GitHub<span class="sr-only"> (opens in a new tab)</span></a></p>
+  </div>
+</footer>
+</body>
+</html>
