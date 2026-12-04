@@ -6,6 +6,7 @@ import time
 import torch
 import os
 from dotenv import load_dotenv
+from lang import tr
 from google import genai
 from google.genai import types
 
@@ -53,13 +54,13 @@ _CAMERA_SETTING = (os.getenv("CAMERA_INDEX") or "").strip()
 CAMERA_INDEX = int(_CAMERA_SETTING) if _CAMERA_SETTING.isdigit() else (_CAMERA_SETTING or 1)
 
 
-print("Инициализация API клиента Gemini и локальной ML модели...")
+print(tr("Инициализация API клиента Gemini и локальной ML модели...", "Starting the Gemini client and the local ML model..."))
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 params = Parameters()
 params.gpu_ids = [] 
 crack_model = create_model(params)
-print("Все нейросети успешно загружены и готовы к работе!")
+print(tr("Все нейросети успешно загружены и готовы к работе!", "All neural networks loaded and ready."))
 
 
 def capture_images_from_webcam(count=4):
@@ -97,19 +98,24 @@ def capture_images_from_webcam(count=4):
     return photos
 
 
-def analyze_cracks_with_ml(original_bytes):
-    print("\n[2/5] Обработка изображения локальной ML-моделью для разметки...")
+def analyze_cracks_with_ml(original_bytes, real_size=None, size=(256, 256)):
+    """Crack-marked photo. real_size: (width, height) of the photo in mm (the turntable scanner with
+    the OAK-D measures it): the crack sizes are then written in mm, else in pixels. size: the
+    resolution DeepCrack works at."""
+    print(tr("\n[2/5] Обработка изображения локальной ML-моделью для разметки...", "\n[2/5] Marking cracks with the local ML model (DeepCrack)..."))
     try:
-        result_img, visuals = inference(crack_model, original_bytes, (256, 256), "px")
-        _, encoded_buffer = cv2.imencode('.jpg', result_img)
-        print("Изображение успешно размечено локальной ML-моделью.")
+        dim, unit = (tuple(real_size), "mm") if real_size else ((256, 256), "px")
+        result_img, visuals = inference(crack_model, original_bytes, dim, unit, size)
+        # DeepCrack works in RGB, OpenCV writes BGR: without the conversion clay looked blue
+        _, encoded_buffer = cv2.imencode('.jpg', cv2.cvtColor(result_img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        print(tr("Изображение успешно размечено локальной ML-моделью.", "Cracks marked by the local ML model."))
         return encoded_buffer.tobytes()
         
     except (ZeroDivisionError, IndexError, TypeError, NameError) as e:
-        print(f"Локальная ML-модель не смогла разметить трещины ({e}). Используем чистое фото для бакета.")
+        print(tr(f"Локальная ML-модель не смогла разметить трещины ({e}). Используем чистое фото для бакета.", f"The local ML model could not mark cracks ({e}). Using the plain photo."))
         return original_bytes
     except Exception as e:
-        print(f"Предупреждение: Непредвиденная ошибка локальной ML-модели ({e}). Используем чистое фото.")
+        print(tr(f"Предупреждение: Непредвиденная ошибка локальной ML-модели ({e}). Используем чистое фото.", f"Warning: unexpected error of the local ML model ({e}). Using the plain photo."))
         return original_bytes
 
 
@@ -259,8 +265,9 @@ def generate_3d_model_with_tripo(images_bytes_list):
         return model_tripo_url
 
 
-def analyze_artifact_with_gemini(original_bytes):
-    print("\n[4/5] Отправка ОРИГИНАЛЬНОГО изображения в Gemini API...")
+def analyze_artifact_with_gemini(original_bytes, note=None):
+    """note: extra facts for Gemini, e.g. the measured size of the artifact."""
+    print(tr("\n[4/5] Отправка ОРИГИНАЛЬНОГО изображения в Gemini API...", "\n[4/5] Sending the photo to the Gemini API..."))
     
     prompt = (
         "You are a world-class archaeologist. Analyze this image of a historical artifact with maximum precision.\n"
@@ -277,6 +284,8 @@ def analyze_artifact_with_gemini(original_bytes):
         "- crack_percentage: Precise visual estimate of damage/cracks from 0.0 to 100.0 (float).\n\n"
         "Return ONLY the JSON object. No preambles, no markdowns, no backticks."
     )
+    if note:
+        prompt += "\n\nMeasured facts (use them, do not output them): " + note
 
     # Retries and other models when Gemini is busy (503 "high demand"): see gemini_call.py
     response = gemini_call.generate(
@@ -285,7 +294,7 @@ def analyze_artifact_with_gemini(original_bytes):
         [types.Part.from_bytes(data=original_bytes, mime_type='image/jpeg'), prompt],
         config=types.GenerateContentConfig(response_mime_type="application/json"),
     )
-    print("Ответ от Gemini получен.")
+    print(tr("Ответ от Gemini получен.", "Gemini answered."))
     return gemini_call.parse_json_object(response.text)
 
 

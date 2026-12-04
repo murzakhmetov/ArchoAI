@@ -9,8 +9,13 @@ all served by the Pi. Everything the scan created is removed afterwards.
 """
 import os
 import pathlib
+import pty
+import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
 import unittest
 import uuid
 
@@ -30,19 +35,40 @@ class ScanPipelineTests(ServerTestCase):
         if not (SCRIPTS / "pretrained_net_G.pth").exists():
             self.skipTest("DeepCrack weights pretrained_net_G.pth are missing")
         name = f"Selftest scan {uuid.uuid4().hex[:8]}"
+        done = subprocess.run([self.python(), str(HARNESS), str(SCRIPTS / script_name)], env=self.scan_env(name, **extra_env),
+                              input=keys, capture_output=True, text=True, encoding="utf-8", timeout=900)
+        output = done.stdout + done.stderr
+        rows = self.collect_scan_rows(name, output, done.stdout)
+        self.assertEqual(done.returncode, 0, output[-3000:])
+        self.assertIn("HARNESS_RESULT", output, output[-3000:])
+        self.assertTrue("УСПЕХ" in output or "SUCCESS" in output,
+                        "the script did not report a successful save:\n" + output[-3000:])
+        return name, rows, output
+
+    @staticmethod
+    def python():
+        return str(VENV_PYTHON) if VENV_PYTHON.exists() else sys.executable
+
+    @staticmethod
+    def scan_env(name, **extra_env):
         env = dict(os.environ, SUPABASE_URL=BASE, SUPABASE_KEY=PUBLISHABLE, HARNESS_ARTIFACT_NAME=name,
                    PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
                    # Only the Pi: a second server from archoai_app/.env (the cloud) must not get test data.
                    SUPABASE_FALLBACK_URL="", SUPABASE_FALLBACK_KEY="", SUPABASE_SERVER="primary",
-                   SCAN_PREVIEW="0", **extra_env)  # no camera window on the desktop during tests
+                   SCAN_PREVIEW="0",  # no camera window on the desktop during tests
+                   SCAN_BUTTON_GPIO="off")  # a press of the real start button must not start a test scan
+        env.update(extra_env)
         env.pop("SUPABASE_PROJECT_REF", None)
-        python = str(VENV_PYTHON) if VENV_PYTHON.exists() else sys.executable
-        done = subprocess.run([python, str(HARNESS), str(SCRIPTS / script_name)], env=env, input=keys,
-                              capture_output=True, text=True, encoding="utf-8", timeout=900)
-        output = done.stdout + done.stderr
+        return env
+
+    def collect_scan_rows(self, name, output, done_stdout):
+        """The artifact rows of a test scan; their rows, files and raw folders are removed after the test."""
+        for scan_dir in re.findall(r"Raw photos and depth: scans/(\S+)/raw", output):
+            self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / scan_dir, True)
         rows = self.admin_select(f"artifacts?name=eq.{requests.utils.quote(name)}&select=*")
-        if not rows and "без анализа" in done.stdout:  # saved without Gemini: found by its scan folder
-            rows = self.admin_select("artifacts?name=like.*" + requests.utils.quote("(без анализа)") + "&select=*")
+        if not rows and ("без анализа" in done_stdout or "not analyzed" in done_stdout):  # saved without Gemini
+            label = "(not analyzed)" if "not analyzed" in done_stdout else "(без анализа)"
+            rows = self.admin_select("artifacts?name=like.*" + requests.utils.quote(label) + "&select=*")
         for row in rows:  # clean-ups run in reverse order: artifact, model_files, then the files
             for url in [row.get("image_path"), row.get("model_url"), *(row.get("photo_urls") or [])]:
                 if url and url.startswith(PUBLIC):
@@ -53,12 +79,9 @@ class ScanPipelineTests(ServerTestCase):
         for row in rows:
             self.delete_rows("artifacts", "id", row["id"])
         self.delete_rows("artifacts", "name", requests.utils.quote(name))
-        self.assertEqual(done.returncode, 0, output[-3000:])
-        self.assertIn("HARNESS_RESULT", output, output[-3000:])
-        self.assertIn("УСПЕХ", output, "the script did not report a successful save:\n" + output[-3000:])
-        return name, rows, output
+        return rows
 
-    def check_scan(self, name, rows, output):
+    def check_scan(self, name, rows, output, webcam=True):
         self.assertEqual(len(rows), 1, f"expected one artifact named {name!r}:\n{output[-2000:]}")
         row = rows[0]
         self.assertEqual(row["status"], "complete")
@@ -85,7 +108,8 @@ class ScanPipelineTests(ServerTestCase):
                      ':generateContent"'):
             self.assertIn(call, result, f"the scan did not call {call}")
         self.assertEqual(result.count('"POST", "/v3/files"'), 4, "four photos go to Tripo")
-        self.assertIn('"camera_indexes": [0]', result, "CAMERA_INDEX from the environment was not used")
+        if webcam:
+            self.assertIn('"camera_indexes": [0]', result, "CAMERA_INDEX from the environment was not used")
 
     def test_withbutton_scan_is_stored_on_the_pi(self):
         self.check_scan(*self.run_scan("withbutton.py"))
@@ -94,7 +118,7 @@ class ScanPipelineTests(ServerTestCase):
         self.check_scan(*self.run_scan("withbutton_manual.py"))
 
     def test_turntable_scan_is_stored_on_the_pi(self):
-        # One line on stdin starts one scan (as SPACE does in a terminal), the end of input quits.
+        # One line on stdin starts one scan (as ENTER does in a terminal), the end of input quits.
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n")
         self.check_scan(name, rows, output)
         result = output.split("HARNESS_RESULT ", 1)[1].splitlines()[0]
@@ -110,17 +134,113 @@ class ScanPipelineTests(ServerTestCase):
             self.assertTrue(photo.content.startswith(b"\xff\xd8\xff"), f"{url} is not a JPEG")
 
 
+    def test_turntable_scan_starts_only_on_enter_r_or_the_start_button(self):
+        # The real terminal path: a pty, single key presses. SPACE and other keys start nothing, ENTER
+        # starts a scan. On a Pi the second scan comes from the real start button on GPIO17: pinctrl
+        # switches its pull-up to pull-down for 0.15 s, the same level change as a press. Elsewhere
+        # (or with GPIO17 busy) R starts the second scan.
+        if not (SCRIPTS / "pretrained_net_G.pth").exists():
+            self.skipTest("DeepCrack weights pretrained_net_G.pth are missing")
+        name = f"Selftest scan {uuid.uuid4().hex[:8]}"
+        pinctrl = shutil.which("pinctrl")
+        master, slave = pty.openpty()
+        proc = subprocess.Popen([self.python(), str(HARNESS), str(SCRIPTS / "turntable_scan.py")],
+                                env=self.scan_env(name, SCAN_BUTTON_GPIO="17" if pinctrl else "off"),
+                                stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        os.close(slave)
+        chunks = []
+        reader = threading.Thread(target=lambda: chunks.extend(iter(lambda: proc.stdout.read1(4096).decode("utf-8", "replace"), "")),
+                                  daemon=True)
+        reader.start()
+
+        def output():
+            return "".join(chunks)
+
+        def wait_for(text, count, timeout):
+            deadline = time.monotonic() + timeout
+            while output().count(text) < count:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    self.fail(f"waited for {count} x {text!r}:\n" + output()[-3000:])
+                time.sleep(0.1)
+
+        prompt, scanned = "press ENTER, R or the start button", "capture done"
+        try:
+            wait_for(prompt, 1, 180)
+            os.write(master, b" x")
+            time.sleep(3)
+            self.assertNotIn(scanned, output(), "SPACE or another key must not start a scan")
+            os.write(master, b"\r")
+            wait_for(prompt, 2, 600)
+            self.assertEqual(output().count(scanned), 1, output()[-3000:])
+            if "Start button: GPIO17" in output():
+                try:
+                    subprocess.run([pinctrl, "set", "17", "pd"], check=True)
+                    time.sleep(0.15)
+                finally:
+                    subprocess.run([pinctrl, "set", "17", "pu"], check=True)
+            else:
+                os.write(master, b"r")
+            wait_for(prompt, 3, 600)
+            self.assertEqual(output().count(scanned), 2, output()[-3000:])
+            os.write(master, b"q")
+            proc.wait(timeout=300)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            os.close(master)
+            reader.join(timeout=5)
+            proc.stdout.close()
+        text = output()
+        rows = self.collect_scan_rows(name, text, text)
+        self.assertEqual(proc.returncode, 0, text[-3000:])
+        self.assertEqual(text.count("SUCCESS"), 2, text[-3000:])
+        self.assertEqual(len(rows), 2, "two scans, two artifacts")
+
+    def test_turntable_scan_with_the_oak_d(self):
+        # A fake OAK-D (synthetic cylinder 70 x 70 x 100 mm with its depth): cut-outs, sizes, real scale.
+        name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1")
+        self.check_scan(name, rows, output, webcam=False)
+        row = rows[0]
+        self.assertIn("Background removed in 6 of 6", output, output[-3000:])
+        self.assertAlmostEqual(row["height_mm"], 100, delta=8, msg=output[-1500:])
+        self.assertAlmostEqual(row["length_mm"], 70, delta=8)
+        self.assertAlmostEqual(row["width_mm"], 70, delta=8)
+        self.assertIn("scaled to real size", output)
+        result = output.split("HARNESS_RESULT ", 1)[1].splitlines()[0]
+        self.assertEqual(result.count('["UPLOAD", "png"]'), 4, "Tripo gets the four cut-outs as PNG")
+        model = requests.get(row["model_url"], timeout=TIMEOUT).content
+        self.assertIn(b'"archoai_height_m"', model, "the stored model is scaled to the measured height")
+        self.assertEqual(len(row["photo_urls"]), 6)
+        for url in row["photo_urls"][:2]:
+            photo = requests.get(url, timeout=TIMEOUT).content
+            self.assertTrue(photo.startswith(b"\xff\xd8\xff"))
+        self.assertIn(" mm", output)
+        self.assertNotRegex(output, "[А-Яа-яЁё]", "the turntable scanner prints English only")
+        scan_dir = SCRIPTS / "scans" / re.search(r"scans/(\S+)/raw", output).group(1)
+        self.assertEqual(sorted(p.name for p in (scan_dir / "raw").iterdir()),
+                         sorted([f"view_{i}.{ext}" for i in range(6) for ext in ("jpg", "npz")]))
+        self.assertTrue((scan_dir / "model.glb").read_bytes().startswith(b"glTF"))
+
+    def test_late_3d_model_is_added_to_the_saved_artifact(self):
+        # Tripo slower than the time limit: the scan returns, the row is written with the model later.
+        name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1",
+                                           SCAN_TIME_LIMIT="1", HARNESS_TRIPO_POLLS="20")
+        self.assertIn("will be added together with the model", output, output[-2500:])
+        self.assertIn("Waiting for the Tripo 3D model", output, output[-2500:])
+        self.check_scan(name, rows, output, webcam=False)
+
     def test_turntable_scan_survives_a_busy_gemini(self):
         # Two 503 answers ("high demand"), then Gemini answers: retries keep the analysis.
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_GEMINI_BUSY="2")
         self.check_scan(name, rows, output)
-        self.assertIn("занят", output)
+        self.assertIn("busy", output)
 
     def test_turntable_scan_is_kept_when_gemini_stays_down(self):
         # Every Gemini call answers 503: the photos and the model are still saved, as "pending".
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_GEMINI_BUSY="99",
                                            GEMINI_FALLBACK_MODELS="gemini-2.5-flash-lite")
-        self.assertIn("без анализа", output, output[-2000:])
+        self.assertIn("not analyzed", output, output[-2000:])
         self.assertEqual(len(rows), 1, output[-2000:])
         row = rows[0]
         self.assertEqual(row["status"], "complete" if row.get("model_url") else "pending")

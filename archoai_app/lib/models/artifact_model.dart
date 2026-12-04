@@ -24,6 +24,15 @@ class ArtifactModel {
   final String condition;
   final double crackPercentage;
 
+  /// Real size in millimetres, measured by the OAK-D depth camera on the
+  /// turntable (largest / smallest horizontal size and height). Null when
+  /// not measured (webcam scans, older artifacts, a server without the columns).
+  final double? lengthMm;
+  final double? widthMm;
+  final double? heightMm;
+
+  bool get hasDimensions => lengthMm != null && widthMm != null && heightMm != null;
+
   ArtifactModel({
     required this.id,
     required this.name,
@@ -40,6 +49,9 @@ class ArtifactModel {
     this.purpose = 'Unknown',
     this.condition = 'Stable',
     this.crackPercentage = 0.0,
+    this.lengthMm,
+    this.widthMm,
+    this.heightMm,
   });
 
   factory ArtifactModel.fromJson(Map<String, dynamic> json) {
@@ -59,6 +71,9 @@ class ArtifactModel {
       purpose: json['purpose'] as String? ?? 'Unknown',
       condition: json['condition'] as String? ?? 'Stable',
       crackPercentage: (json['crack_percentage'] as num? ?? 0.0).toDouble(),
+      lengthMm: _mm(json['length_mm']),
+      widthMm: _mm(json['width_mm']),
+      heightMm: _mm(json['height_mm']),
     );
   }
 
@@ -79,6 +94,9 @@ class ArtifactModel {
       'purpose': purpose,
       'condition': condition,
       'crack_percentage': crackPercentage,
+      'length_mm': lengthMm,
+      'width_mm': widthMm,
+      'height_mm': heightMm,
     };
   }
 
@@ -98,6 +116,9 @@ class ArtifactModel {
     String? purpose,
     String? condition,
     double? crackPercentage,
+    double? lengthMm,
+    double? widthMm,
+    double? heightMm,
     bool clearLocalModelPath = false,
     bool clearTripoTaskId = false,
   }) {
@@ -119,7 +140,16 @@ class ArtifactModel {
       purpose: purpose ?? this.purpose,
       condition: condition ?? this.condition,
       crackPercentage: crackPercentage ?? this.crackPercentage,
+      lengthMm: lengthMm ?? this.lengthMm,
+      widthMm: widthMm ?? this.widthMm,
+      heightMm: heightMm ?? this.heightMm,
     );
+  }
+
+  /// A positive number of millimetres, or null.
+  static double? _mm(Object? value) {
+    if (value is! num || value <= 0) return null;
+    return value.toDouble();
   }
 
   /// Only non-empty strings; anything else (null, a server without the

@@ -1,0 +1,387 @@
+Resolving dependencies...
+Downloading packages...
+  app_links 7.0.0 (7.2.2 available)
+  app_links_linux 1.0.3 (1.0.5 available)
+  app_links_platform_interface 2.0.2 (2.0.4 available)
+  app_links_web 1.0.4 (1.0.5 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.2.0 available)
+  cross_file 0.3.5+5 (0.4.0 available)
+  cupertino_icons 1.0.9 (2.0.0 available)
+  equatable 2.1.0 (3.0.0 available)
+  file_selector_macos 0.9.5+1 (0.9.5+2 available)
+  fl_chart 0.70.2 (1.3.2 available)
+  flutter_dotenv 5.2.1 (6.0.2 available)
+  google_fonts 6.3.3 (9.0.0 available)
+  hooks 2.0.2 (2.2.0 available)
+  image_picker_android 0.8.13+17 (0.8.13+25 available)
+  image_picker_ios 0.8.13+10 (0.8.13+16 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.17.0 (1.19.0 available)
+  objective_c 9.5.0 (9.6.4 available)
+  permission_handler 11.4.0 (13.0.2 available)
+  permission_handler_android 12.1.0 (14.1.1 available)
+  permission_handler_platform_interface 4.4.1 (4.5.0 available)
+  platform 3.1.6 (3.2.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  share_plus 10.1.4 (13.3.1 available)
+  share_plus_platform_interface 5.0.2 (7.2.0 available)
+  shared_preferences_android 2.4.23 (2.5.5 available)
+  shared_preferences_foundation 2.5.7 (2.6.2 available)
+  shimmer 3.0.0 (4.0.0 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  test_api 0.7.10 (0.7.15 available)
+  url_launcher_android 6.3.30 (6.3.35 available)
+  vector_math 2.2.0 (2.4.4 available)
+  web 1.1.1 (1.1.2 available)
+  webview_flutter_android 4.12.0 (4.14.1 available)
+  webview_flutter_wkwebview 3.25.1 (3.27.2 available)
+  win32 5.15.0 (6.4.0 available)
+Got dependencies!
+38 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Analyzing archoai_app...                                        
+No issues found! (ran in 3.0s)
+Resolving dependencies...
+Downloading packages...
+  app_links 7.0.0 (7.2.2 available)
+  app_links_linux 1.0.3 (1.0.5 available)
+  app_links_platform_interface 2.0.2 (2.0.4 available)
+  app_links_web 1.0.4 (1.0.5 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.2.0 available)
+  cross_file 0.3.5+5 (0.4.0 available)
+  cupertino_icons 1.0.9 (2.0.0 available)
+  equatable 2.1.0 (3.0.0 available)
+  file_selector_macos 0.9.5+1 (0.9.5+2 available)
+  fl_chart 0.70.2 (1.3.2 available)
+  flutter_dotenv 5.2.1 (6.0.2 available)
+  google_fonts 6.3.3 (9.0.0 available)
+  hooks 2.0.2 (2.2.0 available)
+  image_picker_android 0.8.13+17 (0.8.13+25 available)
+  image_picker_ios 0.8.13+10 (0.8.13+16 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.17.0 (1.19.0 available)
+  objective_c 9.5.0 (9.6.4 available)
+  permission_handler 11.4.0 (13.0.2 available)
+  permission_handler_android 12.1.0 (14.1.1 available)
+  permission_handler_platform_interface 4.4.1 (4.5.0 available)
+  platform 3.1.6 (3.2.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  share_plus 10.1.4 (13.3.1 available)
+  share_plus_platform_interface 5.0.2 (7.2.0 available)
+  shared_preferences_android 2.4.23 (2.5.5 available)
+  shared_preferences_foundation 2.5.7 (2.6.2 available)
+  shimmer 3.0.0 (4.0.0 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  test_api 0.7.10 (0.7.15 available)
+  url_launcher_android 6.3.30 (6.3.35 available)
+  vector_math 2.2.0 (2.4.4 available)
+  web 1.1.1 (1.1.2 available)
+  webview_flutter_android 4.12.0 (4.14.1 available)
+  webview_flutter_wkwebview 3.25.1 (3.27.2 available)
+  win32 5.15.0 (6.4.0 available)
+Got dependencies!
+38 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+00:00 +0: loading /home/parallax/ArchoAI/archoai_app/test/artifact_dimensions_test.dart
+00:00 +0: /home/parallax/ArchoAI/archoai_app/test/artifact_dimensions_test.dart: sizes from the OAK-D scan are read
+00:00 +1: /home/parallax/ArchoAI/archoai_app/test/artifact_dimensions_test.dart: older rows and servers without the columns have no sizes
+00:00 +2: /home/parallax/ArchoAI/archoai_app/test/artifact_dimensions_test.dart: sizes survive the local cache
+00:00 +3: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: an old session moves to the server key once
+00:00 +4: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: a leftover old key is removed when the server key exists
+00:00 +5: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: a shared old key belongs to the first server only
+00:00 +6: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: servers with different old keys each move their own
+00:00 +7: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: forget removes the session and the old key, so nothing comes back
+00:00 +8: /home/parallax/ArchoAI/archoai_app/test/session_store_test.dart: emailOf reads the user of a kept session
+00:04 +9: /home/parallax/ArchoAI/archoai_app/test/artifact_model_test.dart: ArtifactModel Tripo task id survives the local JSON round trip
+00:04 +10: /home/parallax/ArchoAI/archoai_app/test/artifact_model_test.dart: ArtifactModel Tripo task id a database row has no task id and parses as null
+00:04 +11: /home/parallax/ArchoAI/archoai_app/test/artifact_model_test.dart: ArtifactModel Tripo task id copyWith sets and clears the task id
+00:04 +12: /home/parallax/ArchoAI/archoai_app/test/artifact_model_test.dart: ArtifactModel Tripo task id copyWith can clear a local model path that is no longer valid
+00:11 +13: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTelemetry / FanControl parsing empty database means no readings, fans off, auto mode
+00:11 +14: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTelemetry / FanControl parsing reads telemetry written by the ESP32
+00:11 +15: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTelemetry / FanControl parsing tolerates strings, numbers as bools and out-of-range power
+00:11 +16: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTelemetry / FanControl parsing unknown mode falls back to auto
+00:11 +17: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTelemetry / FanControl parsing control serialises to the names the ESP32 reads
+00:11 +18: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: appendBoxReading skips empty telemetry and repeated timestamps
+00:11 +19: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: appendBoxReading keeps at most 200 points
+00:11 +20: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxService reads /box.json and patches /box/control.json
+00:11 +21: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxService uses the default database and adds the auth token when set
+00:11 +22: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxService explains a rules rejection
+00:11 +23: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTab shows air temperature, humidity and the real fan state
+00:12 +24: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTab turning auto off writes manual mode, then the fan switch writes enabled=false
+00:12 +25: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTab empty database shows a hint and the fan controls
+00:13 +26: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTab a poll that started during a write does not bring the old mode back
+00:17 +27: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: BoxTab only one write at a time: slider and switches are locked during a write
+00:17 +28: /home/parallax/ArchoAI/archoai_app/test/box_test.dart: DashboardScreen with the Box tab polls Firebase only while BOX is selected
+00:20 +29: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: signs in on an HTTPS server and keeps the session under its key
+00:20 +30: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: registers when the account is unknown there, without PKCE
+00:20 +31: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: never sends a password to a plain-HTTP server
+00:20 +32: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: a sign-out or another sign-in in the meantime wins
+00:20 +33: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: somebody else's kept session is removed first, even without a request
+00:20 +34: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: the same user's kept session stays when the server cannot be used
+00:20 +35: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: a failing server is logged, never thrown
+Account mirror on abcdefghijklmnop.supabase.co failed: AuthRetryableFetchException(message: ClientException: connection refused, statusCode: null)
+00:20 +36: /home/parallax/ArchoAI/archoai_app/test/account_mirror_test.dart: a refused sign-in (not an unknown account) does not register
+Account mirror on abcdefghijklmnop.supabase.co failed: AuthApiException(message: Email not confirmed, statusCode: 400, code: email_not_confirmed)
+00:23 +37: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv a single server keeps working exactly as before
+00:23 +38: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv SUPABASE_PROJECT_REF builds the cloud address
+00:23 +39: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv key names keep their old precedence
+00:23 +40: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv a missing first server is a readable error
+00:23 +41: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv two servers: first is primary, second is fallback
+00:23 +42: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv a fallback without its key is ignored with a warning
+00:23 +43: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv a fallback key without an address is ignored with a warning
+00:23 +44: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv the same server twice is one server
+00:23 +45: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv values are trimmed and trailing slashes dropped
+00:23 +46: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv addresses are normalized like the scripts do
+00:23 +47: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv an unusable second address is ignored, like the scripts do
+00:23 +48: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv two key names with different keys are reported
+00:23 +49: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendConfig.fromEnv SUPABASE_SERVER is parsed, unknown values mean auto
+00:23 +50: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint auto uses the first server when it answers
+00:23 +51: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint auto falls back to the second server when the first is down
+00:23 +52: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint auto keeps the first server when both are down
+00:23 +53: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint auto asks both servers at once
+00:23 +54: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint a probe that throws counts as down
+00:23 +55: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint a forced choice is used without any probe
+00:23 +56: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: selectEndpoint a single server is used without any probe
+00:23 +57: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendEndpoint kind comes from the address
+00:23 +58: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: BackendEndpoint every server keeps its session under its own key
+00:23 +59: /home/parallax/ArchoAI/archoai_app/test/backend_config_test.dart: AccountMirror.isUnknownAccount only "invalid credentials" leads to a registration
+00:24 +60: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: SensorData.fromJson parses a full row and accepts ints for the numeric fields
+00:24 +61: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: SensorData.fromJson falls back to zeros and a null id for missing or null fields
+00:24 +62: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: SensorData.fromJson uses the current time when created_at is missing or unparsable
+00:24 +63: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: SensorData.toJson uses the database column names and leaves the id out
+00:24 +64: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: SensorData.toJson survives a round trip through fromJson
+00:24 +65: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 14.9 is CRITICAL
+00:24 +66: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 15.0 is WARNING
+00:24 +67: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 17.9 is WARNING
+00:24 +68: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 18.0 is NORMAL
+00:24 +69: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 26.0 is NORMAL
+00:24 +70: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 26.1 is WARNING
+00:24 +71: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 30.0 is WARNING
+00:24 +72: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters temperature 30.1 is CRITICAL
+00:24 +73: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 29.9 is CRITICAL
+00:24 +74: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 30.0 is WARNING
+00:24 +75: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 39.9 is WARNING
+00:24 +76: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 40.0 is NORMAL
+00:24 +77: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 60.0 is NORMAL
+00:24 +78: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 60.1 is WARNING
+00:24 +79: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 70.0 is WARNING
+00:24 +80: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters humidity 70.1 is CRITICAL
+00:24 +81: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters air quality 0.0 is NORMAL
+00:24 +82: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters air quality 500.0 is NORMAL
+00:24 +83: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters air quality 500.1 is WARNING
+00:24 +84: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters air quality 1000.0 is WARNING
+00:24 +85: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: status getters air quality 1000.1 is CRITICAL
+00:24 +86: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline no reading at all means offline
+00:24 +87: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline a fresh reading is online
+00:24 +88: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline one second under two minutes is still online
+00:24 +89: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline exactly two minutes is already offline
+00:24 +90: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline older readings are offline
+00:24 +91: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline a timestamp slightly ahead of the clock (clock skew) counts as online
+00:24 +92: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline a timestamp far in the future is a data error, not a live device
+00:24 +93: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline compares instants, so UTC and local timestamps mix safely
+00:24 +94: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: isDeviceOnline uses the system clock when no now is given
+00:24 +95: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange air quality in the generated 125-175 range is no longer cut off
+00:24 +96: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange air quality above the old fixed 600 ceiling still fits
+00:24 +97: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange raw ADC values up to 4095 get a coarse grid, not 80 labels
+00:24 +98: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange temperature range hugs the data and the safe zone
+00:24 +99: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange humidity range hugs the data and the safe zone
+00:24 +100: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange a spike far outside the safe zone widens the range
+00:24 +101: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange no data falls back to the safe zone with padding
+00:24 +102: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange a constant value inside the safe zone gives the same range as no data
+00:24 +103: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange a collapsed range (no spread at all) still gets room to draw
+00:24 +104: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange the floor keeps the axis from going below zero
+00:24 +105: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange without a floor, negative temperatures extend the axis down
+00:24 +106: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange NaN and infinite values are ignored
+00:24 +107: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange absurdly large readings neither crash the maths nor stretch the axis
+00:24 +108: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange swapped safe bounds are treated as a range
+00:24 +109: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange invariants hold for a wide spread of random inputs
+00:24 +110: /home/parallax/ArchoAI/archoai_app/test/logic_test.dart: computeChartRange invariants hold with a floor, which never goes below it
+00:28 +111: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: uploadImage posts multipart to /files with bearer key and image content type
+00:30 +112: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: uploadImage rejects unsupported formats and empty files without a request
+00:30 +113: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: uploadImage retries a dropped connection because uploads are safe to repeat
+00:30 +114: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: quality options best-quality settings from .env are sent with the task
+00:30 +115: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: quality options unset and unsupported values are left out
+Tripo: TRIPO_GEOMETRY_QUALITY=ultra is not supported, not sent.
+00:30 +116: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken uses the v3 endpoint with input + required model
+00:30 +117: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken adds face_limit only when configured
+00:30 +118: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken fails fast without an API key and sends nothing
+00:30 +119: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken maps the v3 error envelope (2010 insufficient credits)
+00:30 +120: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken treats HTTP 200 with a non-zero code as an error
+00:30 +121: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken non-JSON error pages do not leak HTML into the message
+00:30 +122: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken retries on 429 and honours Retry-After
+00:30 +123: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken gives up on 429 when Retry-After exceeds the wait budget
+00:30 +124: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken stops after three attempts even when Retry-After is 0
+00:30 +125: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken never re-sends the paid create call after a 500
+00:30 +126: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken a malformed answer to the create call may hide a created task
+00:30 +127: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken an explicit rejection of the create call says nothing was created
+00:30 +128: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken never re-sends the paid create call after a dropped connection
+00:30 +129: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken never re-sends the paid create call after a timeout
+00:30 +130: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken a failed TLS handshake sends nothing and says so plainly
+00:30 +131: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken a TLS error after connecting may have lost the paid request
+00:30 +132: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: createImageToModelTaskFromToken a DNS failure does not switch to another host
+00:30 +133: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: region and configuration defaults to the global host and keeps a custom base URL tidy
+00:30 +134: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: region and configuration fromEnv reads key, model, face limit, region and base URL
+00:30 +135: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: region and configuration TRIPO_BASE_URL wins over TRIPO_REGION; unknown region means global
+Tripo: unknown TRIPO_REGION "mars", using the global region.
+00:30 +136: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult parses a running task
+00:30 +137: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult reads model_url and rendered_image_url from output
+00:30 +138: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult a status that is not a string becomes unknown instead of crashing
+00:30 +139: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult extractModelUrl prefers model_url and ignores non-URLs
+00:30 +140: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult does not search outside data.output
+00:30 +141: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult retries a GET after a 500 (idempotent)
+00:30 +142: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult does not sleep for hours because of a huge Retry-After on 5xx
+00:31 +143: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult keeps the same host and retries 3 times on DNS failure
+00:31 +144: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult retries a TLS handshake failure on a read call
+00:31 +145: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: getTaskStatus / TripoTaskResult url-encodes the task id
+00:31 +146: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask polls until success and reports progress
+00:31 +147: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask a failed task reports its error_code separately from request codes
+00:31 +148: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask treats cancelled, banned and expired as terminal failures
+00:31 +149: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask keeps polling an unknown status until the timeout
+Tripo: unrecognised status "unknown" for task t1, still waiting.
+00:31 +150: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask gives up when success never carries a model URL
+00:31 +151: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask stops without a request when cancelled
+00:31 +152: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask survives a network outage of a minute while polling
+00:31 +153: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask gives up once nothing has answered for longer than maxOutage
+00:31 +154: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask a successful poll resets the outage clock
+00:31 +155: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask a 200 page without the API envelope does not abort the wait
+00:31 +156: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: waitForTask does not retry non-transient poll errors (bad API key)
+00:31 +157: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel uses the known link when it still works, without asking Tripo
+00:31 +158: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel asks the task for a fresh link when the known one has expired
+00:31 +159: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel works from the task id alone
+00:31 +160: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel says so while the model is still being generated
+00:31 +161: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel reports a task that failed
+00:31 +162: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadTaskModel does not hammer a dead link that the task hands back again
+00:31 +163: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel writes the GLB atomically and sends no Authorization header
+00:31 +164: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel rejects a body that is not a GLB and leaves nothing behind
+00:31 +165: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel rejects a GLB shorter than its own header declares
+00:31 +166: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel keeps an existing good model when a new download fails
+00:31 +167: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel does not retry a 403 but retries a 500
+00:31 +168: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel detects a truncated download, retries, and does not sleep after the last try
+00:31 +169: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a content-encoded response is not judged by Content-Length
+00:31 +170: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a stalled stream hits the per-chunk timeout instead of hanging
+00:32 +171: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a stalled stream hits the per-chunk timeout instead of hanging
+00:32 +172: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a stalled stream hits the per-chunk timeout instead of hanging
+00:32 +173: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a stalled stream hits the per-chunk timeout instead of hanging
+00:32 +174: /home/parallax/ArchoAI/archoai_app/test/tripo_service_test.dart: downloadModel a stalled stream hits the per-chunk timeout instead of hanging
+00:34 +175: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: strip shows one thumbnail per angle and opens the gallery
+00:34 +176: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: strip shows one thumbnail per angle and opens the gallery
+00:34 +177: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: strip shows one thumbnail per angle and opens the gallery
+00:34 +178: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: strip shows one thumbnail per angle and opens the gallery
+00:34 +179: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: strip shows one thumbnail per angle and opens the gallery
+00:34 +180: /home/parallax/ArchoAI/archoai_app/test/angle_gallery_test.dart: no photos: the strip takes no space
+00:37 +181: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: StatusBadge CRITICAL gets its own icon and colour
+00:37 +182: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: StatusBadge WARNING gets its own icon and colour
+00:37 +183: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: StatusBadge NORMAL gets its own icon and colour
+00:38 +184: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: StatusBadge SOMETHING_ELSE gets its own icon and colour
+00:38 +185: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: StatusBadge status is matched case-insensitively
+00:38 +186: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: MetricCard shows title in upper case, value and unit
+00:38 +187: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: MetricCard never shows a status badge
+00:38 +188: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: MetricCard draws a sparkline with MIN and MAX captions from two points up
+00:38 +189: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: MetricCard has no sparkline without at least two points
+00:38 +190: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: MetricCard forwards taps to onTap
+00:38 +191: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend dashboard has Spike and Box tabs and no online/offline badge
+Sensor poll failed: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+00:38 +192: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend detail chart: air quality of 125-173 is inside the axis and the chart clips
+00:39 +193: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend detail chart: raw ADC values up to 4080 get a matching axis
+00:39 +194: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend detail chart: temperature axis follows the data and shows the safe zone
+00:39 +195: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+AI chat: failed to load context: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+00:39 +196: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +197: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +198: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +199: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +200: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +201: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:39 +202: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:40 +203: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+00:40 +204: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: a back button appears only when the screen was pushed
+AI chat: failed to load context: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+00:40 +205: /home/parallax/ArchoAI/archoai_app/test/widget_test.dart: screens without a backend chat: the input is cleared on send and the chat is not locked afterwards
+AI chat: failed to load context: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+AI chat: failed to load context: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+AI chat: failed to load context: 'package:supabase_flutter/src/supabase.dart': Failed assertion: line 46 pos 7: '_instance._isInitialized': You must initialize the supabase instance before calling Supabase.instance
+00:46 +206: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromPostgrest 53100 means the storage is full
+00:46 +207: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromPostgrest 54000 means the file is too large
+00:46 +208: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromPostgrest anything else keeps the server message
+00:46 +209: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromStorage a 403 or an RLS refusal means full or not allowed
+00:46 +210: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromStorage 413 and 415 get their own messages
+00:46 +211: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromStorage a missing bucket is a refusal, so another batch can take the file
+00:46 +212: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: ModelStorageException.fromStorage anything else keeps the server message
+00:46 +213: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: isMissingBatchFunction a database without the migrations falls back to the legacy bucket
+00:46 +214: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: isMissingBatchFunction real failures are not mistaken for a missing function
+00:46 +215: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: isDatabaseId accepts uuids in any letter case
+00:46 +216: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: isDatabaseId rejects device-only ids and garbage
+00:46 +217: /home/parallax/ArchoAI/archoai_app/test/model_storage_test.dart: limits match the Pi server and the database
+00:53 +218: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids nothing stored means an empty map
+00:53 +219: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids saves, reads and clears ids per artifact
+00:53 +220: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids clearing an unknown id writes nothing
+00:53 +221: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids a damaged file reads as empty and the next save repairs it
+LocalStorageService: Tripo task file is not valid JSON: FormatException: Unexpected character (at character 2)
+{not json
+ ^
+
+LocalStorageService: Tripo task file is not valid JSON: FormatException: Unexpected character (at character 2)
+{not json
+ ^
+
+00:53 +222: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids bytes that are not valid UTF-8 read as empty and saving still works
+LocalStorageService: Tripo task file is not valid JSON: FormatException: Invalid UTF-8 byte (at offset 0)
+LocalStorageService: Tripo task file is not valid JSON: FormatException: Invalid UTF-8 byte (at offset 0)
+00:53 +223: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids entries that are not strings are ignored
+00:53 +224: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: Tripo task ids parallel saves with artifact writes lose nothing
+00:53 +225: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: artifacts CRUD returns an empty list when nothing was saved
+00:53 +226: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: artifacts CRUD inserts new artifacts first and replaces an existing id in place
+00:53 +227: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: artifacts CRUD deleteArtifact removes only the given id
+00:53 +228: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: artifacts CRUD writes valid JSON and leaves no temporary file behind
+00:53 +229: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: artifacts CRUD model paths keep their behaviour
+00:53 +230: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json invalid JSON: returns empty, keeps a copy, next save starts clean
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 21)
+{"id": "a", "name": 
+                    ^
+
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_CEEYET/artifacts.json.corrupt-1796283843556
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 21)
+{"id": "a", "name": 
+                    ^
+
+00:53 +231: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json reading the same broken file again adds no copy, a different broken file does
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 6)
+[1, 2
+     ^
+
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_BMZFCZ/artifacts.json.corrupt-1796283843590
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 6)
+[1, 2
+     ^
+
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 6)
+[1, 2
+     ^
+
+LocalStorageService: artifacts file is not valid JSON: FormatException: Unexpected end of input (at character 9)
+[1, 2, 3
+        ^
+
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_BMZFCZ/artifacts.json.corrupt-1796283843652
+00:53 +232: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json invalid UTF-8 counts as corruption, not as an I/O error
+LocalStorageService: artifacts file is not valid JSON: FormatException: Invalid UTF-8 byte (at offset 1)
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_WJJUTJ/artifacts.json.corrupt-1796283843663
+00:53 +233: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json a root that is not a list counts as corruption
+LocalStorageService: artifacts file does not contain a list
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_HEKCSF/artifacts.json.corrupt-1796283843675
+00:53 +234: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json an empty file is not corruption and needs no backup
+00:53 +235: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json one bad record does not drop the others
+LocalStorageService: skipping unreadable artifact record: type 'Null' is not a subtype of type 'String' in type cast
+LocalStorageService: skipping unreadable artifact record: type 'String' is not a subtype of type 'Map<String, dynamic>' in type cast
+LocalStorageService: copied unreadable artifacts file to /tmp/archoai_storage_test_OLYEKU/artifacts.json.corrupt-1796283843692
+LocalStorageService: skipping unreadable artifact record: type 'Null' is not a subtype of type 'String' in type cast
+LocalStorageService: skipping unreadable artifact record: type 'String' is not a subtype of type 'Map<String, dynamic>' in type cast
+00:53 +236: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: corrupt artifacts.json a healthy file is never backed up
+00:53 +237: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: write safety writes are serialized: concurrent saves are all kept
+00:53 +238: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: write safety mixed concurrent saves and deletes run in call order
+00:53 +239: /home/parallax/ArchoAI/archoai_app/test/local_storage_service_test.dart: write safety a failed write leaves the old file intact and does not block later writes
+00:53 +240: All tests passed!

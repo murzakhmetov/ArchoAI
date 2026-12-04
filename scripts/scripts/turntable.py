@@ -28,7 +28,7 @@ def find_port():
         found = sorted(glob.glob(pattern))
         if found:
             return found[0]
-    raise RuntimeError("Поворотный стол не найден: подключите Arduino по USB или задайте TURNTABLE_PORT")
+    raise RuntimeError("Turntable not found: connect the Arduino by USB or set TURNTABLE_PORT")
 
 
 class Turntable:
@@ -42,9 +42,9 @@ class Turntable:
             self.serial = serial.Serial(self.port, BAUD, timeout=0.5, exclusive=True)
         except serial.SerialException as exc:
             if "lock" in str(exc).lower() or "busy" in str(exc).lower() or getattr(exc, "errno", None) == 11:
-                raise RuntimeError(f"Поворотный стол ({self.port}) занят: возможно, сканер уже запущен в другом "
-                                   "окне терминала. Закройте его (Q) и запустите снова.") from None
-            raise RuntimeError(f"Не удалось открыть поворотный стол {self.port}: {exc}") from None
+                raise RuntimeError(f"Turntable ({self.port}) is busy: the scanner may already run in another "
+                                   "terminal. Close it (Q) and start again.") from None
+            raise RuntimeError(f"Cannot open the turntable {self.port}: {exc}") from None
         self.hello = self._read_line(wait=5.0)  # the banner printed after the reset
         if not self.hello.startswith("ARCHOAI-TURNTABLE"):
             try:
@@ -52,8 +52,8 @@ class Turntable:
             except RuntimeError:
                 self.hello = ""
         if not self.hello.startswith("ARCHOAI-TURNTABLE"):
-            raise RuntimeError(f"На {self.port} не прошивка поворотного стола (ответ: {self.hello!r}). "
-                               "Прошейте её: bash turntable/flash.sh")
+            raise RuntimeError(f"{self.port} does not run the turntable firmware (answer: {self.hello!r}). "
+                               "Flash it: bash turntable/flash.sh")
 
     def _read_line(self, wait):
         end = time.monotonic() + wait
@@ -70,9 +70,9 @@ class Turntable:
         self.serial.write((text + "\n").encode("ascii"))
         answer = self._read_line(wait)
         if not answer:
-            raise RuntimeError(f"Поворотный стол не ответил на {text!r}")
+            raise RuntimeError(f"The turntable did not answer {text!r}")
         if answer.startswith("ERR"):
-            raise RuntimeError(f"Поворотный стол: {answer}")
+            raise RuntimeError(f"Turntable: {answer}")
         return answer
 
     @property

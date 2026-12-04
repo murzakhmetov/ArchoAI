@@ -1,0 +1,490 @@
+"""Artifact segmentation and measurement from the OAK-D Lite depth map (pure numpy / OpenCV).
+
+The turntable top is plain plastic: the passive stereo of the OAK-D Lite sees no texture there and
+returns no depth for it, so nothing here relies on the table. The artifact is found as the nearest
+depth region at the centre of the picture; the colour photo refines its outline (GrabCut, which
+also separates it from the table by colour). "Up" comes from the camera's accelerometer.
+
+  find_object(depth, K)            -> Detection (mask at depth size, distance) or None
+  measure(detection, depth, K, up) -> height and visible width in mm for one view
+  combine(measurements)            -> (length, width, height) mm over all views of one turn
+  refine_mask(image, coarse)       -> mask at the photo size (GrabCut seeded by depth)
+  square_box(masks, shape, margin) -> one square crop that holds the artifact in every view
+  cutout_png(image, mask, box)     -> RGBA PNG of the artifact without the background
+"""
+from dataclasses import dataclass, replace
+
+import cv2
+import numpy as np
+
+MIN_DEPTH_MM = 185       # the stereo of the OAK-D Lite (extended disparity) ends at ~18 cm: closer is noise
+MAX_DEPTH_MM = 1500
+BACKGROUND_GAP_MM = 150  # what is this much behind the artifact's front is background
+CENTRE = (0.3, 0.7)      # the artifact stands in the middle of the picture (x and y range)
+
+
+@dataclass
+class Detection:
+    mask: np.ndarray      # bool, depth size
+    front_mm: float       # nearest part of the artifact
+    distance_mm: float    # median distance of the artifact
+    box: tuple            # x0, y0, x1, y1 at depth size
+    background: np.ndarray = None  # bool, depth size: surely not the artifact (table top, far away)
+    table: np.ndarray = None       # bool, depth size: the turntable top (plane found in the depth)
+    depth_mask: np.ndarray = None  # bool: the pixels the depth itself found (set by with_mask)
+    plane: tuple = None            # (normal, offset) of the turntable top in camera space, if seen
+
+    def fraction(self):
+        """Share of the picture height and width the artifact takes."""
+        h, w = self.mask.shape
+        x0, y0, x1, y1 = self.box
+        return (y1 - y0) / h, (x1 - x0) / w
+
+
+DEFAULT_K = np.array([[466.0, 0, 320], [0, 466.0, 240], [0, 0, 1]])  # OAK-D Lite colour camera at 640 x 480
+TABLE_TOLERANCE_MM = 7    # depth points this close to the table plane belong to the table
+MAX_TABLE_TILT_DEG = 20   # the table plane is (nearly) horizontal: its normal is within this of "up"
+
+
+def table_plane(points, up, iterations=300, seed=0):
+    """(unit normal pointing up, offset) of the turntable top: the plane with the most depth points
+    whose normal is within MAX_TABLE_TILT_DEG of ``up`` (RANSAC), or None when the table shows no
+    depth (plain top seen from the side). Signed height of a point p above it: p @ normal - offset."""
+    up = np.asarray(up, float) / np.linalg.norm(up)
+    if len(points) < 300:
+        return None
+    rng = np.random.default_rng(seed)
+    sample = points[rng.choice(len(points), size=min(len(points), 6000), replace=False)]
+    best, best_count = None, 0
+    cos_limit = np.cos(np.radians(MAX_TABLE_TILT_DEG))
+    for _ in range(iterations):
+        a, b, c = sample[rng.choice(len(sample), 3, replace=False)]
+        normal = np.cross(b - a, c - a)
+        norm = np.linalg.norm(normal)
+        if norm < 1e-6:
+            continue
+        normal /= norm
+        if normal @ up < 0:
+            normal = -normal
+        if normal @ up < cos_limit:
+            continue
+        offset = normal @ a
+        count = int((np.abs(sample @ normal - offset) < TABLE_TOLERANCE_MM).sum())
+        if count > best_count:
+            best, best_count = (normal, offset), count
+    if best is None or best_count < 0.08 * len(sample):
+        return None
+    normal, offset = best
+    inliers = sample[np.abs(sample @ normal - offset) < TABLE_TOLERANCE_MM]  # refine by least squares
+    centre = inliers.mean(0)
+    _, _, vt = np.linalg.svd(inliers - centre, full_matrices=False)
+    normal = vt[2] if vt[2] @ up > 0 else -vt[2]
+    return normal, float(normal @ centre)
+
+
+def find_object(depth, K=None, up=None, centre=CENTRE):
+    """The artifact in a depth map (uint16 millimetres, 0 = unknown), or None.
+
+    With ``up`` (camera coordinates, from the accelerometer) the turntable top is found as a plane
+    and everything on or below it is ignored: looking down at the table, its near edge is as close
+    as the artifact. Without a plane (plain table seen from the side: no depth on it) the nearest
+    region in the middle of the picture is the artifact."""
+    depth = np.asarray(depth)
+    h, w = depth.shape
+    K = DEFAULT_K if K is None else np.asarray(K, float)
+    valid = (depth > MIN_DEPTH_MM) & (depth < MAX_DEPTH_MM)
+    measured = valid.copy()
+    table = np.zeros_like(valid)
+    plane = None
+    if up is not None and valid.sum() > 300:
+        ys, xs = np.nonzero(valid)
+        z = depth[ys, xs].astype(float)
+        points = np.stack([(xs - K[0][2]) * z / K[0][0], (ys - K[1][2]) * z / K[1][1], z], axis=1)
+        plane = table_plane(points[z < 1000], up)
+        if plane is not None:
+            normal, offset = plane
+            height = points @ normal - offset
+            keep = (height > TABLE_TOLERANCE_MM + 3) & (height < 500)
+            above = np.zeros_like(valid)
+            above[ys[keep], xs[keep]] = True
+            table[ys[height <= TABLE_TOLERANCE_MM], xs[height <= TABLE_TOLERANCE_MM]] = True
+            valid = above
+    cy0, cy1 = int(h * centre[0]), int(h * centre[1])
+    cx0, cx1 = int(w * centre[0]), int(w * centre[1])
+    middle = depth[cy0:cy1, cx0:cx1][valid[cy0:cy1, cx0:cx1]]
+    if middle.size < 0.02 * (cy1 - cy0) * (cx1 - cx0):
+        return None
+    front = float(np.percentile(middle, 5))
+    near = (valid & (depth < front + BACKGROUND_GAP_MM)).astype(np.uint8)
+    # Stereo streaks along the plain table edge are thin horizontal lines at the artifact's distance:
+    # a vertical opening removes them before the holes in the (sparse) artifact are closed.
+    near = cv2.morphologyEx(near, cv2.MORPH_OPEN, np.ones((5, 1), np.uint8))
+    near = cv2.morphologyEx(near, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    near = cv2.morphologyEx(near, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(near, connectivity=8)
+    best, best_overlap = 0, 0
+    for label in range(1, count):
+        overlap = int((labels[cy0:cy1, cx0:cx1] == label).sum())
+        if overlap > best_overlap:
+            best, best_overlap = label, overlap
+    if best == 0 or stats[best, cv2.CC_STAT_AREA] < 0.003 * h * w:
+        return None
+    mask = labels == best
+    x, y, bw, bh = stats[best, :4]
+    distance = float(np.median(depth[mask & (depth > 0)]))
+    background = (table | (measured & (depth > front + BACKGROUND_GAP_MM))) & ~mask
+    return Detection(mask=mask, front_mm=front, distance_mm=distance, box=(int(x), int(y), int(x + bw), int(y + bh)),
+                     background=background, table=table & ~mask, plane=plane)
+
+
+def with_mask(det, mask):
+    """The detection with a finer outline (e.g. refine_mask at the photo size), brought to the depth
+    size: the stereo misses edges and the bottom of the artifact, the colour outline does not."""
+    h, w = det.mask.shape
+    small = cv2.resize(mask.astype(np.uint8), (w, h), interpolation=cv2.INTER_AREA) > 0
+    if small.sum() < 0.5 * det.mask.sum():  # implausible: keep the depth outline
+        return det
+    return replace(det, mask=small, depth_mask=det.mask if det.depth_mask is None else det.depth_mask)
+
+
+def up_from_accelerometer(accel_imu, imu_to_camera):
+    """Unit "up" vector in camera coordinates (x right, y down, z forward) from the accelerometer
+    reading at rest (which points up) and the IMU-to-camera rotation."""
+    up = np.asarray(imu_to_camera, float)[:3, :3] @ np.asarray(accel_imu, float)
+    norm = np.linalg.norm(up)
+    return up / norm if norm > 1e-6 else np.array([0.0, -1.0, 0.0])
+
+
+def tilt_degrees(up):
+    """How far the camera looks down (positive) or up (negative), in degrees. Looking down by t,
+    "up" in camera coordinates is (0, -cos t, -sin t)."""
+    up = np.asarray(up, float)
+    return float(np.degrees(np.arcsin(np.clip(-up[2], -1, 1))))
+
+
+def axis_offset(points, up, across, forward, bins=12):
+    """Where the vertical axis of a round artifact is, along the horizontal viewing direction
+    (``forward``), from its visible front surface: circles with one common centre and a radius per
+    height band are fitted (linear least squares). None for flat or irregular surfaces."""
+    if len(points) < 200:
+        return None
+    a, b, h = points @ across, points @ forward, points @ up
+    edges = np.quantile(h, np.linspace(0, 1, bins + 1))
+    band = np.clip(np.searchsorted(edges, h, side="right") - 1, 0, bins - 1)
+    rows = np.zeros((len(points), 2 + bins))
+    rows[:, 0], rows[:, 1] = 2 * a, 2 * b
+    rows[np.arange(len(points)), 2 + band] = 1.0  # per band: r^2 - a0^2 - b0^2
+    try:
+        sol, *_ = np.linalg.lstsq(rows, a * a + b * b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    a0, b0 = sol[0], sol[1]
+    radii_sq = sol[2:] + a0 * a0 + b0 * b0
+    if np.any(radii_sq <= 0):
+        return None
+    radii = np.sqrt(radii_sq)
+    radius = float(np.median(radii))
+    half_width = 0.5 * float(np.percentile(a, 99) - np.percentile(a, 1))
+    front = float(np.median(b))
+    # a round surface: the centre is behind the front, the radius about the half width
+    if not (front < b0 < front + 1.5 * half_width + 5) or radius > 2.5 * half_width + 5:
+        return None
+    return float(b0), np.minimum(radii, 2 * half_width)
+
+
+def measure(det, depth, K, up=None):
+    """(height_mm, visible_width_mm) of the artifact in one view.
+
+    The outline of a round artifact is not where its front surface is: the sides that form it lie
+    in the plane of the turntable axis, behind the front. That axis is found by fitting circles to
+    the front surface (axis_offset); outline pixels and pixels without stereo depth are placed in
+    the axis plane. For a flat front (no circle fits) they are placed at the front's depth.
+    Height is the extent along "up", width along the horizontal direction across the view."""
+    up = np.array([0.0, -1.0, 0.0]) if up is None else np.asarray(up, float)
+    up = up / np.linalg.norm(up)
+    ys, xs = np.nonzero(det.mask)
+    if xs.size < 20:
+        return None
+    z = depth[ys, xs].astype(float)
+    good = (z >= MIN_DEPTH_MM) & (z <= det.front_mm + BACKGROUND_GAP_MM)
+    # for the height only depth the detection itself gave to the artifact: at its lower edge the
+    # table's depth reaches under the outline
+    own = good & det.depth_mask[ys, xs] if det.depth_mask is not None else good
+    fx, fy, cx, cy = K[0][0], K[1][1], K[0][2], K[1][2]
+    rays = np.stack([(xs - cx) / fx, (ys - cy) / fy, np.ones_like(xs, float)], axis=1)
+    across = np.cross(up, [0.0, 0.0, 1.0])  # horizontal, perpendicular to the viewing direction
+    if np.linalg.norm(across) < 1e-6:        # looking straight down: use the image x axis
+        across = np.array([1.0, 0.0, 0.0])
+    across /= np.linalg.norm(across)
+    forward = np.cross(across, up)
+    forward /= np.linalg.norm(forward)
+    if forward[2] < 0:
+        forward = -forward
+    front_points = rays[good] * z[good][:, None]
+    fit = axis_offset(front_points, up, across, forward)
+    if fit is None:  # flat or unknown: the outline is at the front's depth
+        plane = float(np.median(front_points @ forward)) if good.any() else det.distance_mm * forward[2]
+        r_low = r_high = 0.0
+    else:
+        plane, radii = fit
+        r_low, r_high = float(radii[0]), float(radii[-1])
+    # every ray meets the axis plane (points with p . forward = plane)
+    t = plane / np.maximum(rays @ forward, 1e-6)
+    on_plane = rays * t[:, None]
+    widths = on_plane @ across
+    width = float(np.percentile(widths, 99.5) - np.percentile(widths, 0.5))
+    # The lowest outline is the front of the base (one base radius before the axis), the highest the
+    # back of the top (one top radius behind it); seen from above, putting them on the axis plane
+    # would stretch the height.
+    offset = np.zeros(len(xs))
+    if fit is not None:
+        image_low = ys >= np.percentile(ys, 97)
+        image_high = ys <= np.percentile(ys, 3)
+        offset[image_low] = -r_low
+        offset[image_high] = r_high
+    t_contour = (plane + offset) / np.maximum(rays @ forward, 1e-6)
+    on_contour = rays * t_contour[:, None]
+    points = np.where(good[:, None], rays * z[:, None], on_contour)
+    if det.plane is not None and own.sum() > 100:
+        # the artifact stands on the turntable top: its height is how far its highest depth points
+        # are above that plane (no guess about the outline needed)
+        normal, level = det.plane
+        height = float(np.percentile(rays[own] * z[own][:, None] @ normal - level, 99.5))
+        return height, width
+    heights = points @ up
+    height = float(np.percentile(heights, 99.5) - np.percentile(heights, 0.5))
+    return height, width
+
+
+def combine(measurements):
+    """(length, width, height) in mm from the per-view (height, visible width) of one turn.
+
+    Views half a turn apart (i and i + n/2) see the same width: the smaller of the two is kept,
+    because a bad outline (shadow, background caught by the cut-out) only makes a view wider. Of
+    those directions the largest is the length, the smallest the width; height is the median."""
+    n = len(measurements)
+    heights = [m[0] for m in measurements if m is not None]
+    if not heights:
+        return None
+    widths = []
+    if n % 2 == 0:
+        for i in range(n // 2):
+            pair = [m[1] for m in (measurements[i], measurements[i + n // 2]) if m is not None]
+            if pair:
+                widths.append(min(pair))
+    else:
+        widths = [m[1] for m in measurements if m is not None]
+    return round(max(widths), 1), round(min(widths), 1), round(float(np.median(heights)), 1)
+
+
+TABLE_CHROMA_DISTANCE = 18  # a pixel this close to the table colour (Lab a/b, lightness ignored) is table
+
+
+def table_like(small, seed=None):
+    """Pixels of the turntable's colour (bool, size of ``small``), or none when the table is grey /
+    white or has the artifact's colour. The table colour is the most common saturated hue in the
+    lower part of the picture (the turntable top fills it); only the colour (Lab a, b) counts, not the
+    lightness, so the artifact's shadow on the table is still table."""
+    sh, sw = small.shape[:2]
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    lower = hsv[int(sh * 0.4):]
+    saturated = (lower[:, :, 1] > 70) & (lower[:, :, 2] > 40)
+    none = np.zeros((sh, sw), bool)
+    if saturated.sum() < 0.03 * lower.shape[0] * lower.shape[1]:
+        return none
+    hue = lower[:, :, 0].astype(int)
+    hist = np.bincount(hue[saturated], minlength=180).astype(float)
+    smooth = np.convolve(np.concatenate([hist[-15:], hist, hist[:15]]), np.ones(31), mode="same")[15:-15]
+    peak = int(np.argmax(smooth))  # hue is circular (0..179); the window is +-15
+    in_peak = saturated & (np.abs((hue - peak + 90) % 180 - 90) <= 15)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    colour = np.median(lab[int(sh * 0.4):][in_peak], axis=0)
+    if np.hypot(colour[1] - 128, colour[2] - 128) < 12:  # a grey / white table: colour says nothing
+        return none
+    if seed is not None and seed.any():
+        art = np.median(lab[seed > 0], axis=0)
+        if np.hypot(art[1] - colour[1], art[2] - colour[2]) < 2 * TABLE_CHROMA_DISTANCE:
+            return none  # the artifact has the table's colour: no help from colour
+    return np.hypot(lab[:, :, 1] - colour[1], lab[:, :, 2] - colour[2]) < TABLE_CHROMA_DISTANCE
+
+
+def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, grow=0.6, table=None):
+    """Artifact mask at the photo size: the coarse depth mask (any size, same field of view) seeds
+    GrabCut, which follows the colour edges of the photo. The stereo often sees only part of the
+    artifact (glossy or dark parts have no depth), so GrabCut may grow the mask by colour inside the
+    seed's box enlarged by ``grow``; only what depth knows to be background (``background``: table top,
+    far away) and the area outside that box are sure background. Falls back to the coarse mask."""
+    h, w = image.shape[:2]
+    scale = work_width / w
+    small = cv2.resize(image, (work_width, int(round(h * scale))), interpolation=cv2.INTER_AREA)
+    sh, sw = small.shape[:2]
+    seed = cv2.resize(coarse.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
+    k = max(3, sw // 80)
+    sure_fg = cv2.erode(seed, np.ones((k, k), np.uint8), iterations=2)
+    gc = np.full((sh, sw), cv2.GC_BGD, np.uint8)
+    ys, xs = np.nonzero(seed)
+    if xs.size:
+        x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+        gx, gy = int((x1 - x0) * grow), int((y1 - y0) * grow)
+        gc[max(0, y0 - gy):min(sh, y1 + gy + 1), max(0, x0 - gx):min(sw, x1 + gx + 1)] = cv2.GC_PR_BGD
+    if background is not None:
+        bg = cv2.resize(background.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
+        bg = cv2.erode(bg, np.ones((3, 3), np.uint8))  # depth edges are a little wider than the object
+        gc[(bg > 0) & (gc == cv2.GC_PR_BGD)] = cv2.GC_BGD
+    # The turntable top has one colour: inside its outline, what is not table-coloured and touches
+    # the depth seed is the artifact (its dark or glossy parts often have no depth).
+    on_table = table_like(small, seed)
+    if on_table.any():
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(on_table.astype(np.uint8))
+        if count > 1:
+            biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+            hull = cv2.convexHull(np.argwhere(labels == biggest)[:, ::-1].astype(np.int32))
+            inside = np.zeros((sh, sw), np.uint8)
+            cv2.fillConvexPoly(inside, hull, 1)
+            candidate = ((inside > 0) & ~on_table) | (seed > 0)
+            count, labels = cv2.connectedComponents(candidate.astype(np.uint8))
+            touching = np.unique(labels[(seed > 0)])
+            body = np.isin(labels, touching[touching > 0]) & (inside > 0) & ~on_table
+            gc[body & (gc != cv2.GC_BGD)] = cv2.GC_PR_FGD
+            gc[cv2.erode(body.astype(np.uint8), np.ones((k, k), np.uint8)) > 0] = cv2.GC_FGD
+        gc[on_table] = cv2.GC_BGD
+    gc[seed > 0] = np.where(gc[seed > 0] == cv2.GC_FGD, cv2.GC_FGD, cv2.GC_PR_FGD)
+    gc[sure_fg > 0] = cv2.GC_FGD
+    result = seed
+    if sure_fg.any() and (gc == cv2.GC_BGD).any():
+        try:
+            bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+            cv2.grabCut(small, gc, None, bgd, fgd, iterations, cv2.GC_INIT_WITH_MASK)
+            refined = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+            # keep the part connected to the depth seed (no stray background islands)
+            count, labels = cv2.connectedComponents(refined)
+            keep = np.unique(labels[(sure_fg > 0) & (refined > 0)])
+            refined = np.isin(labels, keep[keep > 0]).astype(np.uint8)
+            # fill holes (highlights, glaze stripes)
+            found = cv2.findContours(refined, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            filled = np.zeros_like(refined)
+            cv2.drawContours(filled, found[0] if len(found) == 2 else found[1], -1, 1, -1)
+            if 0.3 < filled.sum() / max(1, seed.sum()) < 4.0:  # a sane result, else keep the seed
+                result = filled
+        except cv2.error:
+            pass
+    result = cv2.morphologyEx(result, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    full = cv2.resize(result * 255, (w, h), interpolation=cv2.INTER_LINEAR)
+    return cv2.GaussianBlur(full, (0, 0), max(1.0, w / 2000)) > 127
+
+
+def colour_mask(image, work_width=1000, iterations=5):
+    """Artifact mask without depth (too close, plain surface): GrabCut from a rectangle in the middle
+    of the picture, where the artifact stands. None when the result is implausible."""
+    h, w = image.shape[:2]
+    scale = work_width / w
+    small = cv2.resize(image, (work_width, int(round(h * scale))), interpolation=cv2.INTER_AREA)
+    sh, sw = small.shape[:2]
+    rect = (int(sw * 0.2), int(sh * 0.05), int(sw * 0.6), int(sh * 0.9))
+    gc = np.zeros((sh, sw), np.uint8)
+    try:
+        bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        cv2.grabCut(small, gc, rect, bgd, fgd, iterations, cv2.GC_INIT_WITH_RECT)
+    except cv2.error:
+        return None
+    fg = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(fg)
+    if count < 2:
+        return None
+    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    fg = (labels == best).astype(np.uint8)
+    share = fg.mean()
+    if not 0.01 < share < 0.6:
+        return None
+    full = cv2.resize(fg * 255, (w, h), interpolation=cv2.INTER_LINEAR)
+    return cv2.GaussianBlur(full, (0, 0), max(1.0, w / 2000)) > 127
+
+
+def flatten_background(image, mask):
+    """The photo with everything outside the artifact painted in the artifact's median colour:
+    DeepCrack then finds no "cracks" in the room behind it."""
+    out = image.copy()
+    if mask is None or not mask.any():
+        return out
+    colour = np.median(image[mask], axis=0).astype(np.uint8)
+    out[~mask] = colour
+    return out
+
+
+def square_box(masks, shape, margin=0.12):
+    """(x0, y0, x1, y1): one square around the artifact in all views, with a margin, inside the photo."""
+    h, w = shape[:2]
+    union = np.zeros((h, w), bool)
+    for m in masks:
+        if m is not None and m.shape == (h, w):
+            union |= m
+    if not union.any():
+        side = min(h, w)
+        return (w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2
+    ys, xs = np.nonzero(union[:: 4, :: 4])
+    x0, x1, y0, y1 = xs.min() * 4, xs.max() * 4 + 4, ys.min() * 4, ys.max() * 4 + 4
+    side = int(max(x1 - x0, y1 - y0) * (1 + 2 * margin))
+    side = min(side, h, w)
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    bx0 = int(np.clip(cx - side // 2, 0, w - side))
+    by0 = int(np.clip(cy - side // 2, 0, h - side))
+    return bx0, by0, bx0 + side, by0 + side
+
+
+def crop(image, box):
+    x0, y0, x1, y1 = box
+    return image[y0:y1, x0:x1]
+
+
+def cutout_png(image, mask, box, max_side=2048):
+    """PNG (RGBA) of the artifact in the crop box, transparent around it, at most max_side pixels."""
+    rgb = crop(image, box)
+    alpha = crop(mask.astype(np.uint8) * 255, box)
+    alpha = cv2.GaussianBlur(alpha, (0, 0), max(0.8, rgb.shape[1] / 1500))  # soft edge, no halo steps
+    rgba = np.dstack([rgb, alpha])
+    if rgba.shape[0] > max_side:
+        rgba = cv2.resize(rgba, (max_side, max_side), interpolation=cv2.INTER_AREA)
+    ok, buffer = cv2.imencode(".png", rgba, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    if not ok:
+        raise RuntimeError("could not encode the PNG")
+    return buffer.tobytes()
+
+
+def jpeg(image, quality=93):
+    ok, buffer = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise RuntimeError("could not encode the JPEG")
+    return buffer.tobytes()
+
+
+def guide(det, up, fraction_ok=(0.3, 0.75)):
+    """Short hints for placing the camera: list of (text, ok)."""
+    hints = []
+    if det is None:
+        return [("No artifact found: put it in the middle of the table", False)]
+    cm = det.distance_mm / 10
+    tall, _ = det.fraction()
+    if det.front_mm < 200:
+        hints.append((f"{cm:.0f} cm: too close, move the camera back", False))
+    elif tall > fraction_ok[1]:
+        hints.append((f"{cm:.0f} cm: does not fit, move the camera back", False))
+    elif tall < fraction_ok[0] and det.front_mm > 260:
+        hints.append((f"{cm:.0f} cm: far, move the camera closer", False))
+    else:
+        hints.append((f"{cm:.0f} cm: distance OK", True))
+    h, w = det.mask.shape
+    x0, y0, x1, y1 = det.box
+    off = ((x0 + x1) / 2 - w / 2) / w
+    if abs(off) > 0.12:
+        hints.append(("move the camera " + ("right" if off > 0 else "left"), False))
+    if y0 < 0.04 * h:
+        hints.append(("top not visible: raise the camera", False))
+    if up is not None:
+        tilt = tilt_degrees(up)
+        if tilt < 10:
+            hints.append((f"tilt {tilt:.0f}°: tilt down 15-25°", False))
+        elif tilt > 40:
+            hints.append((f"tilt {tilt:.0f}°: too steep", False))
+        else:
+            hints.append((f"tilt {tilt:.0f}°", True))
+    return hints

@@ -46,17 +46,19 @@ class CameraViewTests(unittest.TestCase):
     def test_photo_without_a_new_frame_times_out(self):
         view = self.view()
         view.update()
-        with self.assertRaisesRegex(RuntimeError, "кадр"):
+        with self.assertRaisesRegex(RuntimeError, "no frame"):
             view.photo(after=time.monotonic(), timeout=0.2)
 
     def test_keys_from_the_window(self):
         view = self.view()
-        view._keys.extend(["x", " "])
+        view._keys.extend(["x", " "])  # SPACE no longer starts a scan
+        self.assertIsNone(view.poll_key())
+        view._keys.append("\r")  # ENTER
         self.assertEqual(view.poll_key(), "r")
         view._keys.extend(["r", "q", "\x1b"])
         self.assertEqual([view.poll_key(), view.poll_key(), view.poll_key()], ["r", "q", "q"])
         self.assertIsNone(view.poll_key())
-        view._keys.append(" ")
+        view._keys.append("\r")
         view.drop_keys()
         self.assertIsNone(view.poll_key())
 
@@ -79,10 +81,16 @@ class CameraViewTests(unittest.TestCase):
         out = camera_view.draw_text_bar(np.full((480, 640, 3), 200, np.uint8), "Ready 3/6", None)
         self.assertGreater(out[:30].max(), 230)
 
-    def test_decorated_frame_has_the_centre_cross(self):
+    def test_no_lines_are_drawn_on_the_picture(self):
         view = self.view()
         out = view._decorate(np.zeros((480, 640, 3), np.uint8))
-        self.assertTrue(out[240, 320].any(), "a cross marks the centre of the table")
+        self.assertFalse(out.any(), "without a status or hints the picture is unchanged (no cross, no outline)")
+
+    def test_hints_bar_at_the_bottom(self):
+        view = camera_view.CameraView(FakeCapture(), show=False, annotate=lambda frame: [("30 cm: distance OK", True)])
+        out = view._decorate(np.zeros((480, 640, 3), np.uint8))
+        self.assertTrue(out[-20:].any(), "the hint text is at the bottom")
+        self.assertFalse(out[100:400].any(), "nothing is drawn in the middle")
 
     def test_window_only_with_a_desktop_and_not_disabled(self):
         wanted = camera_view.preview_wanted

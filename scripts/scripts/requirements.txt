@@ -16,3 +16,7 @@ imutils==0.5.4
 python-dotenv==1.0.1
 google-genai>=1.0.0
 pyserial==3.5
+# OAK-D Lite depth camera for the turntable scanner (optional: without it the USB webcam is used)
+depthai==3.12.2
+# Start button of the turntable scanner on a Raspberry Pi GPIO pin (scan_button.py)
+lgpio==0.2.2.0; sys_platform == "linux" and platform_machine == "aarch64"

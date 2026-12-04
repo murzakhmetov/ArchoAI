@@ -27,7 +27,23 @@ from urllib.parse import urlsplit
 
 script = pathlib.Path(sys.argv[1]).resolve()
 scripts_dir = script.parent
-GLB = b"glTF" + struct.pack("<II", 2, 12 + 64) + b"\x00" * 64
+
+
+def tiny_glb():
+    """A valid GLB with one triangle, 1 unit tall (Y), so the real-scale step has something to scale."""
+    vertices = struct.pack("<9f", -0.5, -0.5, 0, 0.5, -0.5, 0, 0, 0.5, 0)
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+           "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                          "min": [-0.5, -0.5, 0], "max": [0.5, 0.5, 0]}],
+           "bufferViews": [{"buffer": 0, "byteLength": len(vertices)}], "buffers": [{"byteLength": len(vertices)}]}
+    body = json.dumps(doc).encode()
+    body += b" " * (-len(body) % 4)
+    chunks = struct.pack("<I4s", len(body), b"JSON") + body + struct.pack("<I4s", len(vertices), b"BIN\x00") + vertices
+    return b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+
+
+GLB = tiny_glb()
 TASK_ID = "task-e2e-" + os.environ["HARNESS_ARTIFACT_NAME"].split()[-1]
 ANALYSIS = {"name": os.environ["HARNESS_ARTIFACT_NAME"], "type": "Domestic", "material": "Terracotta",
             "era": "Iron Age", "purpose": "Storage", "condition": "Fragmentary", "crack_percentage": 12.5}
@@ -52,7 +68,7 @@ class FakeApis(BaseHTTPRequestHandler):
         calls.append(["GET", self.path.split("?")[0]])
         if self.path.startswith("/v3/tasks/"):
             polls["n"] += 1
-            if polls["n"] == 1:
+            if polls["n"] <= int(os.environ.get("HARNESS_TRIPO_POLLS") or 1):  # "running" this many times
                 return self._send(200, {"code": 0, "data": {"task_id": TASK_ID, "status": "running", "progress": 40}})
             return self._send(200, {"code": 0, "data": {
                 "task_id": TASK_ID, "status": "success", "progress": 100,
@@ -65,8 +81,9 @@ class FakeApis(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         calls.append(["POST", self.path.split("?")[0]])
         if self.path == "/v3/files":
-            if b"\xff\xd8\xff" not in body:
-                return self._send(400, {"code": 2004, "message": "upload is not a JPEG"})
+            if b"\xff\xd8\xff" not in body and b"\x89PNG\r\n\x1a\n" not in body:  # Tripo takes JPEG and PNG
+                return self._send(400, {"code": 2004, "message": "upload is not a JPEG or PNG"})
+            calls.append(["UPLOAD", "png" if b"\x89PNG" in body else "jpeg"])
             return self._send(200, {"code": 0, "data": {"file_token": f"token-{len(calls)}"}})
         if self.path.startswith("/v3/generation/"):
             return self._send(200, {"code": 0, "data": {"task_id": TASK_ID}})
@@ -168,6 +185,72 @@ sys.path.insert(0, str(scripts_dir))
 import turntable  # noqa: E402
 
 turntable.Turntable = FakeTurntable
+
+# turntable_scan.py: never the real OAK-D in a test. HARNESS_OAK=1 gives a fake one: a synthetic
+# terracotta cylinder (70 mm wide, 100 mm tall, 300 mm away) on a green table, with its depth map.
+import numpy as np  # noqa: E402
+import oak_camera  # noqa: E402
+
+FX = 466.0  # focal length at the depth size 640 x 480
+
+
+def synthetic_view(width, height):
+    image = np.full((height, width, 3), (205, 190, 180), np.uint8)
+    image[:, :, 0] = np.linspace(170, 230, width, dtype=np.uint8)[None, :]
+    s = width / 640
+    cv2.ellipse(image, (width // 2, int(410 * s)), (int(330 * s), int(110 * s)), 0, 0, 360, (60, 190, 40), -1)
+    half_w, top, bottom = int(54.5 * s), int(240 * s - 77.5 * s), int(240 * s + 77.5 * s)
+    cv2.rectangle(image, (width // 2 - half_w, top), (width // 2 + half_w, bottom), (70, 110, 180), -1)
+    cv2.line(image, (width // 2 - 20, top + 40), (width // 2 + 5, bottom - 30), (40, 60, 100), max(1, int(2 * s)))
+    return image
+
+
+def synthetic_depth():
+    depth = np.zeros((480, 640), np.uint16)
+    depth[240 - 77:240 + 78, 320 - 54:320 + 55] = 300
+    return depth
+
+
+class FakeOak:
+    usb_speed = "SUPER"
+
+    def __init__(self):
+        self.intrinsics = np.array([[FX, 0, 320], [0, FX, 240], [0, 0, 1]])
+        self.locked = []
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        return True, synthetic_view(1024, 768)
+
+    def latest_depth(self):
+        return synthetic_depth()
+
+    def up(self):
+        return np.array([0.0, -1.0, 0.0])
+
+    def lock_exposure(self):
+        self.locked.append("lock")
+        return 0.4
+
+    def unlock(self):
+        self.locked.append("unlock")
+
+    def shot(self):
+        ok, jpeg = cv2.imencode(".jpg", synthetic_view(1600, 1200))
+        return oak_camera.Shot(jpeg=jpeg.tobytes(), depth=synthetic_depth(), intrinsics=self.intrinsics.copy(),
+                               up=self.up())
+
+    def release(self):
+        pass
+
+
+if os.environ.get("HARNESS_OAK") == "1":
+    oak_camera.oak_available = lambda: True
+    oak_camera.OakCamera = FakeOak
+else:
+    oak_camera.oak_available = lambda: False
 
 # withbutton.py: one ENTER starts a scan. withbutton_manual.py: one ENTER plus one per photo.
 presses = {"left": 5 if "manual" in script.name else 1}

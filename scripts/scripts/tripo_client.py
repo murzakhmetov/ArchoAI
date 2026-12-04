@@ -45,6 +45,8 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from lang import tr
+
 __all__ = [
     "CHINA_BASE_URL",
     "DEFAULT_BASE_URL",
@@ -135,6 +137,39 @@ _HTTP_HINTS: Dict[int, str] = {
     404: "Ресурс Tripo не найден: проверьте TRIPO_BASE_URL и Task ID.",
     429: _HINT_LIMIT,
 }
+
+
+# English versions of the hints (turntable_scan.py prints English: hint_text()).
+HINTS_EN: Dict[str, str] = {
+    _HINT_AUTH: "Check TRIPO_API_KEY in .env: the key is missing or invalid.",
+    _HINT_LIMIT: "Tripo request or concurrent task limit reached. Wait a little and retry.",
+    _HINT_SERVER: "The Tripo server is temporarily unavailable or returned an error. Retry later.",
+    _HINT_NETWORK: "No connection to the Tripo API: check the internet, VPN/proxy, TRIPO_REGION and TRIPO_BASE_URL.",
+    _HINT_URL: "Check TRIPO_BASE_URL: it must start with https:// and end with /v3.",
+    _HINT_LOCAL: "The request could not be sent because of a local error: check REQUESTS_CA_BUNDLE/SSL_CERT_FILE, "
+                 "the proxy settings and TRIPO_API_KEY.",
+    _HINT_TASK_FAILED: "Tripo could not build the model (credits for such a task are refunded). "
+                       "Retake the photos: sharp, plain background, no overexposure.",
+    _HINT_TASK_PENDING: "The task may finish later: find it in the Tripo dashboard by its Task ID.",
+    ERROR_HINTS[1003]: "Tripo could not parse the request body (invalid JSON). This is a client error.",
+    ERROR_HINTS[1004]: "Tripo refused the request parameters: check TRIPO_MODEL and TRIPO_FACE_LIMIT.",
+    ERROR_HINTS[2001]: "Task not found in Tripo: wrong Task ID or created in another region (TRIPO_REGION).",
+    ERROR_HINTS[2002]: "Tripo does not support this task type.",
+    ERROR_HINTS[2003]: "The uploaded image file is empty.",
+    ERROR_HINTS[2004]: "Tripo does not support this file format: JPEG or PNG is needed.",
+    ERROR_HINTS[2008]: "Tripo refused the image under its content policy. Try another photo.",
+    ERROR_HINTS[2010]: "Not enough credits on the Tripo account. Top up the balance in the Tripo dashboard.",
+    ERROR_HINTS[2015]: "The Tripo model version is outdated. Set a current version in TRIPO_MODEL.",
+    ERROR_HINTS[2018]: "The model is too complex for Tripo. Try other photos.",
+    ERROR_HINTS[4001]: "Tripo endpoint not found: check TRIPO_BASE_URL.",
+    _HTTP_HINTS[403]: "Access denied: check the API key permissions, the region (TRIPO_REGION) and the Tripo credits.",
+    _HTTP_HINTS[404]: "Tripo resource not found: check TRIPO_BASE_URL and the Task ID.",
+}
+
+
+def hint_text(hint: Optional[str]) -> Optional[str]:
+    """The hint in the language of the running script (see lang.py)."""
+    return tr(hint, HINTS_EN.get(hint, hint)) if hint else hint
 
 
 def _default_hint(code: Optional[int], http_status: Optional[int]) -> Optional[str]:
@@ -465,7 +500,8 @@ def quality_from_env(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         if value in allowed and isinstance(value, bool) == isinstance(allowed[0], bool):
             options[name] = value
         else:
-            print(f"Предупреждение: {variable}={raw!r} не поддерживается Tripo, параметр не отправляется.")
+            print(tr(f"Предупреждение: {variable}={raw!r} не поддерживается Tripo, параметр не отправляется.",
+                     f"Warning: {variable}={raw!r} is not supported by Tripo, the option is not sent."))
     return options
 
 
@@ -545,10 +581,11 @@ class TripoClient:
         """
         region = (os.getenv("TRIPO_REGION") or "").strip().lower()
         if region and region not in _REGION_URLS:
-            print(
+            print(tr(
                 f"Предупреждение: неизвестное значение TRIPO_REGION={region!r} "
-                "(допустимо: global, china, cn). Используется global."
-            )
+                "(допустимо: global, china, cn). Используется global.",
+                f"Warning: unknown TRIPO_REGION={region!r} (allowed: global, china, cn). Using global."
+            ))
         base_url = (os.getenv("TRIPO_BASE_URL") or "").strip().rstrip("/") or _REGION_URLS.get(
             region, DEFAULT_BASE_URL
         )

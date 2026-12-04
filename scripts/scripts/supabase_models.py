@@ -38,6 +38,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+from lang import tr
+
 __all__ = [
     "MAX_MODEL_BYTES",
     "StoredModel",
@@ -216,7 +218,7 @@ def _pick_bucket(http: Any, base: str, headers: dict, size: int, timeout: float,
             f"{base}/rest/v1/rpc/pick_model_bucket", headers=headers, json={"p_size_bytes": size}, timeout=timeout
         )
     except Exception as exc:
-        _say(log, f"[Supabase] Бакет через RPC выбрать не удалось ({_exception_reason(exc, api_key)}): модель не сохранена.")
+        _say(log, tr(f"[Supabase] Бакет через RPC выбрать не удалось ({_exception_reason(exc, api_key)}): модель не сохранена.", f"[Supabase] Could not pick a bucket through the RPC ({_exception_reason(exc, api_key)}): model not stored."))
         return None, _FAILED
 
     status = getattr(response, "status_code", None)
@@ -227,20 +229,20 @@ def _pick_bucket(http: Any, base: str, headers: dict, size: int, timeout: float,
             body = None
         if isinstance(body, str) and _BUCKET_RE.fullmatch(body.strip()):
             return body.strip(), _PICKED
-        _say(log, "[Supabase] RPC выбора бакета вернул неожиданный ответ: модель не сохранена.")
+        _say(log, tr("[Supabase] RPC выбора бакета вернул неожиданный ответ: модель не сохранена.", "[Supabase] The bucket RPC gave an unexpected answer: model not stored."))
         return None, _FAILED
 
     code = _postgrest_code(response)
     if code == _CODE_STORAGE_FULL:
-        _say(log, f"[Supabase] Хранилище заполнено (код {code}): модель не сохранена. Освободите место в Supabase Storage.")
+        _say(log, tr(f"[Supabase] Хранилище заполнено (код {code}): модель не сохранена. Освободите место в Supabase Storage.", f"[Supabase] Storage is full (code {code}): model not stored. Free space in Supabase Storage."))
         return None, _REFUSED
     if code in _CODES_REFUSED_SIZE:
-        _say(log, f"[Supabase] Сервер отклонил размер файла (код {code}): модель не сохранена.")
+        _say(log, tr(f"[Supabase] Сервер отклонил размер файла (код {code}): модель не сохранена.", f"[Supabase] The server refused the file size (code {code}): model not stored."))
         return None, _REFUSED
     if status == 404 or code in _CODES_RPC_MISSING:
-        _say(log, "[Supabase] RPC выбора бакета не найден (проект без миграций).")
+        _say(log, tr("[Supabase] RPC выбора бакета не найден (проект без миграций).", "[Supabase] No bucket RPC (project without the migrations)."))
         return None, _MISSING
-    _say(log, f"[Supabase] RPC выбора бакета ответил ошибкой ({_response_reason(response, api_key)}): модель не сохранена.")
+    _say(log, tr(f"[Supabase] RPC выбора бакета ответил ошибкой ({_response_reason(response, api_key)}): модель не сохранена.", f"[Supabase] The bucket RPC answered with an error ({_response_reason(response, api_key)}): model not stored."))
     return None, _FAILED
 
 
@@ -251,11 +253,11 @@ def _upload(http: Any, base: str, bucket: str, object_path: str, data: bytes, he
             f"{base}/storage/v1/object/{bucket}/{object_path}", headers=headers, data=data, timeout=timeout
         )
     except Exception as exc:
-        _say(log, f"[Supabase] Загрузка в бакет '{bucket}' не удалась ({_exception_reason(exc, api_key)}).")
+        _say(log, tr(f"[Supabase] Загрузка в бакет '{bucket}' не удалась ({_exception_reason(exc, api_key)}).", f"[Supabase] Upload to bucket '{bucket}' failed ({_exception_reason(exc, api_key)})."))
         return False
     if _is_ok(response):
         return True
-    _say(log, f"[Supabase] Загрузка в бакет '{bucket}' не удалась ({_response_reason(response, api_key)}).")
+    _say(log, tr(f"[Supabase] Загрузка в бакет '{bucket}' не удалась ({_response_reason(response, api_key)}).", f"[Supabase] Upload to bucket '{bucket}' failed ({_response_reason(response, api_key)})."))
     return False
 
 
@@ -265,10 +267,10 @@ def _register(http: Any, base: str, payload: dict, headers: dict, timeout: float
     try:
         response = http.post(f"{base}/rest/v1/rpc/register_model_file", headers=headers, json=payload, timeout=timeout)
     except Exception as exc:
-        _say(log, f"[Supabase] Предупреждение: файл не записан в учёт использования ({_exception_reason(exc, api_key)}).")
+        _say(log, tr(f"[Supabase] Предупреждение: файл не записан в учёт использования ({_exception_reason(exc, api_key)}).", f"[Supabase] Warning: the file was not recorded in the usage table ({_exception_reason(exc, api_key)})."))
         return None
     if not _is_ok(response):
-        _say(log, f"[Supabase] Предупреждение: файл не записан в учёт использования ({_response_reason(response, api_key)}).")
+        _say(log, tr(f"[Supabase] Предупреждение: файл не записан в учёт использования ({_response_reason(response, api_key)}).", f"[Supabase] Warning: the file was not recorded in the usage table ({_response_reason(response, api_key)})."))
         return None
     try:
         body = response.json()
@@ -300,31 +302,31 @@ def store_model(
     falling back to the legacy bucket would bypass it.  The file is uploaded at most once.
     """
     if not isinstance(glb_bytes, (bytes, bytearray, memoryview)):
-        _say(log, "[Supabase] Модель не сохранена: ожидались данные файла в виде байтов.")
+        _say(log, tr("[Supabase] Модель не сохранена: ожидались данные файла в виде байтов.", "[Supabase] Model not stored: file data must be bytes."))
         return None
     size = glb_bytes.nbytes if isinstance(glb_bytes, memoryview) else len(glb_bytes)
     if size == 0:
-        _say(log, "[Supabase] Модель не сохранена: файл пустой.")
+        _say(log, tr("[Supabase] Модель не сохранена: файл пустой.", "[Supabase] Model not stored: the file is empty."))
         return None
     if size > MAX_MODEL_BYTES:
-        _say(log, f"[Supabase] Модель не сохранена: размер {size} байт больше лимита {MAX_MODEL_BYTES} байт ({MAX_MODEL_BYTES // 1048576} МБ).")
+        _say(log, tr(f"[Supabase] Модель не сохранена: размер {size} байт больше лимита {MAX_MODEL_BYTES} байт ({MAX_MODEL_BYTES // 1048576} МБ).", f"[Supabase] Model not stored: {size} bytes is over the {MAX_MODEL_BYTES} byte limit ({MAX_MODEL_BYTES // 1048576} MiB)."))
         return None
     base = normalize_base_url(base_url)
     if base is None:
-        _say(log, "[Supabase] Модель не сохранена: SUPABASE_URL (адрес сервера) не задан или записан неверно.")
+        _say(log, tr("[Supabase] Модель не сохранена: SUPABASE_URL (адрес сервера) не задан или записан неверно.", "[Supabase] Model not stored: SUPABASE_URL (server address) is missing or invalid."))
         return None
     if not _usable_key(api_key):
-        _say(log, "[Supabase] Модель не сохранена: ключ Supabase не задан или содержит недопустимые символы.")
+        _say(log, tr("[Supabase] Модель не сохранена: ключ Supabase не задан или содержит недопустимые символы.", "[Supabase] Model not stored: the Supabase key is missing or has invalid characters."))
         return None
     if fallback_bucket is not None and not (isinstance(fallback_bucket, str) and _BUCKET_RE.fullmatch(fallback_bucket)):
-        _say(log, "[Supabase] Резервный бакет задан неверно: он использоваться не будет.")
+        _say(log, tr("[Supabase] Резервный бакет задан неверно: он использоваться не будет.", "[Supabase] The fallback bucket is invalid and will not be used."))
         fallback_bucket = None
 
     data = glb_bytes if isinstance(glb_bytes, bytes) else bytes(glb_bytes)  # requests treats a bytearray as a stream
     sha256 = hashlib.sha256(data).hexdigest()
     object_path = f"artifact_model_{int(time.time())}_{sha256[:8]}.glb"
     if not _OBJECT_NAME_RE.fullmatch(object_path):  # cannot happen; the bucket policy would reject it anyway
-        _say(log, "[Supabase] Модель не сохранена: недопустимое имя файла.")
+        _say(log, tr("[Supabase] Модель не сохранена: недопустимое имя файла.", "[Supabase] Model not stored: invalid file name."))
         return None
 
     auth = {"apikey": api_key, "Authorization": f"Bearer {api_key}"}
@@ -337,12 +339,12 @@ def store_model(
         bucket, outcome = _pick_bucket(http, base, json_headers, size, timeout, api_key, log)
         if outcome == _MISSING:
             if fallback_bucket is None:
-                _say(log, "[Supabase] Модель не сохранена: RPC выбора бакета нет, а резервный бакет не задан.")
+                _say(log, tr("[Supabase] Модель не сохранена: RPC выбора бакета нет, а резервный бакет не задан.", "[Supabase] Model not stored: no bucket RPC and no fallback bucket."))
                 return None
             bucket = fallback_bucket
-            _say(log, f"[Supabase] Используем резервный бакет '{bucket}'.")
+            _say(log, tr(f"[Supabase] Используем резервный бакет '{bucket}'.", f"[Supabase] Using the fallback bucket '{bucket}'."))
         elif outcome == _PICKED:
-            _say(log, f"[Supabase] Выбран бакет '{bucket}'.")
+            _say(log, tr(f"[Supabase] Выбран бакет '{bucket}'.", f"[Supabase] Bucket '{bucket}' selected."))
         else:  # refused or failed: _pick_bucket has said why, and nothing may be uploaded
             return None
 

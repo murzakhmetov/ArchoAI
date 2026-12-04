@@ -1,0 +1,164 @@
+{
+  "model": {
+    "vertices": 250643,
+    "triangles": 486292,
+    "size_mm": {
+      "length": 90.6,
+      "width": 90.1,
+      "height": 116.3
+    }
+  },
+  "depth_measured_size_mm": {
+    "length": 91.3,
+    "width": 86.7,
+    "height": 109.7
+  },
+  "ruler_size_mm": {
+    "length": 84.0,
+    "width": 84.0,
+    "height": 99.0
+  },
+  "surface_error_mm_median_over_views": 2.6,
+  "surface_error_mm_p95_over_views": 11.23,
+  "within_5mm_pct_over_views": 78.8,
+  "silhouette_iou_mean": 0.84,
+  "views": [
+    {
+      "view": 0,
+      "angle_deg": 0,
+      "depth_points": 18433,
+      "distance_mm": 237.0,
+      "surface_error_mm": {
+        "median": 2.76,
+        "mean": 3.38,
+        "p90": 6.73,
+        "p95": 9.07,
+        "rms": 4.35,
+        "within_2mm_pct": 38.3,
+        "within_5mm_pct": 78.0
+      },
+      "silhouette_iou": 0.892
+    },
+    {
+      "view": 1,
+      "angle_deg": 60,
+      "depth_points": 17663,
+      "distance_mm": 237.0,
+      "surface_error_mm": {
+        "median": 2.43,
+        "mean": 3.33,
+        "p90": 7.37,
+        "p95": 10.82,
+        "rms": 4.56,
+        "within_2mm_pct": 41.9,
+        "within_5mm_pct": 81.5
+      },
+      "silhouette_iou": 0.885
+    },
+    {
+      "view": 2,
+      "angle_deg": 120,
+      "depth_points": 17910,
+      "distance_mm": 234.0,
+      "surface_error_mm": {
+        "median": 2.32,
+        "mean": 3.46,
+        "p90": 8.03,
+        "p95": 11.64,
+        "rms": 4.9,
+        "within_2mm_pct": 43.7,
+        "within_5mm_pct": 79.7
+      },
+      "silhouette_iou": 0.873
+    },
+    {
+      "view": 3,
+      "angle_deg": 180,
+      "depth_points": 18302,
+      "distance_mm": 236.0,
+      "surface_error_mm": {
+        "median": 2.68,
+        "mean": 3.76,
+        "p90": 8.05,
+        "p95": 11.87,
+        "rms": 5.29,
+        "within_2mm_pct": 38.1,
+        "within_5mm_pct": 77.3
+      },
+      "silhouette_iou": 0.818
+    },
+    {
+      "view": 4,
+      "angle_deg": 240,
+      "depth_points": 18923,
+      "distance_mm": 241.0,
+      "surface_error_mm": {
+        "median": 2.53,
+        "mean": 3.41,
+        "p90": 7.07,
+        "p95": 10.0,
+        "rms": 4.82,
+        "within_2mm_pct": 41.1,
+        "within_5mm_pct": 80.6
+      },
+      "silhouette_iou": 0.774
+    },
+    {
+      "view": 5,
+      "angle_deg": 300,
+      "depth_points": 21275,
+      "distance_mm": 244.0,
+      "surface_error_mm": {
+        "median": 3.05,
+        "mean": 4.29,
+        "p90": 8.9,
+        "p95": 14.33,
+        "rms": 6.18,
+        "within_2mm_pct": 33.3,
+        "within_5mm_pct": 73.0
+      },
+      "silhouette_iou": 0.796
+    }
+  ],
+  "depth_measured_size_error": {
+    "length": {
+      "model_mm": 90.6,
+      "reference_mm": 91.3,
+      "error_mm": -0.7,
+      "error_pct": -0.8
+    },
+    "width": {
+      "model_mm": 90.1,
+      "reference_mm": 86.7,
+      "error_mm": 3.4,
+      "error_pct": 3.9
+    },
+    "height": {
+      "model_mm": 116.3,
+      "reference_mm": 109.7,
+      "error_mm": 6.6,
+      "error_pct": 6.0
+    }
+  },
+  "ruler_size_error": {
+    "length": {
+      "model_mm": 90.6,
+      "reference_mm": 84.0,
+      "error_mm": 6.6,
+      "error_pct": 7.9
+    },
+    "width": {
+      "model_mm": 90.1,
+      "reference_mm": 84.0,
+      "error_mm": 6.1,
+      "error_pct": 7.3
+    },
+    "height": {
+      "model_mm": 116.3,
+      "reference_mm": 99.0,
+      "error_mm": 17.3,
+      "error_pct": 17.5
+    }
+  },
+  "depth_noise_mm": 0.57
+}

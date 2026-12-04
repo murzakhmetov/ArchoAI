@@ -4,7 +4,7 @@ CameraView owns the webcam: the main loop calls ``update()`` all the time, which
 frame and, when a desktop is available, shows it in a window with the current status (ready,
 photo 3/6, turning, processing...). Photos for a scan are taken from the same feed with
 ``photo(after=...)``, so the window keeps running while the scan works in another thread.
-Keys pressed in the window (SPACE, R, Q) are returned by ``poll_key()``.
+Keys pressed in the window (ENTER, R, Q) are returned by ``poll_key()``.
 
 Qt (the OpenCV window toolkit here) must be driven from the main thread: only ``update()`` touches
 the window. Without a desktop (SSH, tests) or with SCAN_PREVIEW=0 no window is opened.
@@ -40,14 +40,17 @@ def preview_wanted(env=None):
 
 
 class CameraView:
-    def __init__(self, cap, show=True, title=WINDOW):
+    def __init__(self, cap, show=True, title=WINDOW, annotate=None):
         self.cap = cap
+        # annotate(frame) -> list of (text, ok): hints shown at the bottom (the OAK-D distance guide)
+        self.annotate = annotate
         self.title = title
         self.show = show
         self._lock = threading.Lock()
         self._frame = None
         self._frame_time = 0.0
         self._status = ""
+        self._info = {}  # key -> (text, RGB colour): extra lines under the status (the Gemini result)
         self._keys = []
         self._window_open = False
         self._font = None
@@ -60,6 +63,18 @@ class CameraView:
         with self._lock:
             self._status = text
 
+    def set_info(self, key, text, color=(255, 255, 255)):
+        """An extra line under the status, kept until changed; empty text removes it. Lines are ordered by key."""
+        with self._lock:
+            if text:
+                self._info[key] = (text, color)
+            else:
+                self._info.pop(key, None)
+
+    def info(self):
+        with self._lock:
+            return [self._info[k] for k in sorted(self._info)]
+
     def photo(self, after, timeout=5.0):
         """JPEG bytes of the first frame read after ``after`` (time.monotonic()); waits for it."""
         deadline = time.monotonic() + timeout
@@ -70,10 +85,10 @@ class CameraView:
                     break
             time.sleep(0.01)
         else:
-            raise RuntimeError("Камера не вернула кадр")
+            raise RuntimeError("The camera returned no frame")
         ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
         if not ok:
-            raise RuntimeError("Не удалось сжать кадр в JPEG")
+            raise RuntimeError("Could not encode the frame as JPEG")
         return buffer.tobytes()
 
     # --- called from the main thread only ---------------------------------------------------------
@@ -100,10 +115,10 @@ class CameraView:
             self._window_open = False
 
     def poll_key(self):
-        """A key pressed in the window since the last call ('r' for SPACE/R, 'q' for Q/Esc), or None."""
+        """A key pressed in the window since the last call ('r' for ENTER/R, 'q' for Q/Esc), or None."""
         while self._keys:
             key = self._keys.pop(0)
-            if key in (" ", "r"):
+            if key in ("\r", "\n", "r"):  # ENTER or R
                 return "r"
             if key in ("q", "\x1b"):
                 return "q"
@@ -137,16 +152,25 @@ class CameraView:
             self._window_open = False
 
     def _decorate(self, frame):
-        """The frame with a centre cross (to place the artifact) and the status line."""
+        """The frame with the status line on top and the hints at the bottom (no lines drawn on the picture)."""
         out = frame.copy()
         h, w = out.shape[:2]
-        cx, cy, arm = w // 2, h // 2, max(12, min(w, h) // 20)
-        cv2.line(out, (cx - arm, cy), (cx + arm, cy), (0, 245, 160), 1, cv2.LINE_AA)
-        cv2.line(out, (cx, cy - arm), (cx, cy + arm), (0, 245, 160), 1, cv2.LINE_AA)
+        hints = []
+        if self.annotate is not None:
+            try:
+                hints = self.annotate(out) or []
+            except Exception as exc:  # a broken hint must not stop the live picture
+                hints = [(f"hints: {exc}", False)]
         with self._lock:
             status = self._status
         if status:
             out = draw_text_bar(out, status, self._get_font(h))
+        for row, (text, color) in enumerate(self.info(), start=1):
+            out = draw_text_bar(out, text, self._get_font(h), color=color, row=row)
+        if hints:
+            out = draw_text_bar(out, "  |  ".join(("✓ " if ok else "! ") + text for text, ok in hints),
+                                self._get_font(h), bottom=True,
+                                color=(140, 255, 140) if all(ok for _, ok in hints) else (255, 210, 90))
         return out
 
     def _get_font(self, height):
@@ -160,16 +184,18 @@ class CameraView:
         return self._font[1]
 
 
-def draw_text_bar(frame, text, font):
-    """A dark bar with ``text`` at the top of the frame. Pillow draws Cyrillic; OpenCV only ASCII."""
+def draw_text_bar(frame, text, font, bottom=False, color=(255, 255, 255), row=0):
+    """A dark bar with ``text`` at the top (or bottom) of the frame; ``row`` stacks bars from the top.
+    ``color`` is RGB. Pillow draws Cyrillic; OpenCV only ASCII."""
     h, w = frame.shape[:2]
     bar = max(28, h // 16)
-    frame[:bar] = (frame[:bar] * 0.35).astype(np.uint8)
+    top = h - bar if bottom else min(row * bar, h - bar)
+    frame[top:top + bar] = (frame[top:top + bar] * 0.35).astype(np.uint8)
     if font is not None:
         from PIL import Image, ImageDraw
         image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-        ImageDraw.Draw(image).text((10, (bar - font.size) // 2), text, font=font, fill=(255, 255, 255))
+        ImageDraw.Draw(image).text((10, top + (bar - font.size) // 2), text, font=font, fill=tuple(color))
         return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
     ascii_text = text.encode("ascii", "replace").decode()
-    cv2.putText(frame, ascii_text, (10, bar - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(frame, ascii_text, (10, top + bar - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.6, tuple(color[::-1]), 1, cv2.LINE_AA)
     return frame

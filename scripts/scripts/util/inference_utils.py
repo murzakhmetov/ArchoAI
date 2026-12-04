@@ -224,8 +224,10 @@ def overlay(image: np.ndarray, mask: np.ndarray, color = (255, 0, 0), alpha: flo
     image_combined = cv2.addWeighted(image, 1 - alpha, image_overlay, alpha, 0)
     return image_combined
 
-def inference(model, bytesImg, dim, unit):
-    image = read_image(bytesImg)
+def inference(model, bytesImg, dim, unit, size=(256, 256)):
+    # dim: the real width and height of the picture in ``unit`` (for the crack measurements);
+    # size: the resolution the network works at (the trained 256, or more for finer cracks)
+    image = read_image(bytesImg, size)
     image = image.unsqueeze(0)
     model.set_input({'image': image, 'label': torch.zeros_like(image), 'A_paths':''}) 
     model.test()
@@ -245,7 +247,7 @@ def inference(model, bytesImg, dim, unit):
     mask[mask >= 90] = 255
     cnts = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
-    overlay_img = overlay(tensor2im(image), mask, alpha=0)
+    overlay_img = overlay(tensor2im(image), mask, alpha=0, resize=tuple(size))  # same size as the mask
     cv2.drawContours(image=overlay_img, contours=cnts[0], contourIdx=-1, color=(0, 255, 0), thickness=1, lineType=cv2.LINE_AA)
     
     # Прямой вызов getContours из этого же файла

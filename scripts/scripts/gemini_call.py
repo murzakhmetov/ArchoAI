@@ -12,6 +12,8 @@ import json
 import os
 import time
 
+from lang import tr
+
 DEFAULT_FALLBACK_MODELS = "gemini-2.5-flash-lite,gemini-2.5-flash"
 RETRIES = 3
 TRANSIENT_CODES = (429, 500, 502, 503, 504)
@@ -42,7 +44,7 @@ def generate(client, primary_model, contents, config=None, sleep=time.sleep, log
                 last_error = exc
                 code = _error_code(exc)
                 if code == 404:  # this model is not available for the key: try the next one
-                    log(f"  Модель {model} недоступна, пробуем следующую.")
+                    log(tr(f"  Модель {model} недоступна, пробуем следующую.", f"  Model {model} is not available, trying the next one."))
                     break
                 network = code is None and isinstance(exc, (OSError, ConnectionError, TimeoutError)) or \
                     type(exc).__name__ in ("ConnectError", "ReadTimeout", "ConnectTimeout", "RemoteProtocolError")
@@ -50,9 +52,10 @@ def generate(client, primary_model, contents, config=None, sleep=time.sleep, log
                     raise
                 if attempt < RETRIES - 1:
                     wait = 3 * 2 ** attempt  # 3, 6 seconds
-                    log(f"  Gemini ({model}) занят ({code or type(exc).__name__}), повтор через {wait} с...")
+                    log(tr(f"  Gemini ({model}) занят ({code or type(exc).__name__}), повтор через {wait} с...",
+                           f"  Gemini ({model}) is busy ({code or type(exc).__name__}), retrying in {wait} s..."))
                     sleep(wait)
-        log(f"  Gemini ({model}) не ответил, пробуем другую модель...")
+        log(tr(f"  Gemini ({model}) не ответил, пробуем другую модель...", f"  Gemini ({model}) did not answer, trying another model..."))
     raise last_error
 
 
@@ -61,5 +64,5 @@ def parse_json_object(text):
     text = (text or "").strip()
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
-        raise ValueError(f"в ответе Gemini нет JSON: {text[:120]!r}")
+        raise ValueError(tr(f"в ответе Gemini нет JSON: {text[:120]!r}", f"no JSON in the Gemini answer: {text[:120]!r}"))
     return json.loads(text[start:end + 1])

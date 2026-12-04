@@ -32,3 +32,6 @@ server/.replica_state.json.lock
 
 # Node packages of the GLB tool (installed with npm ci)
 scripts/scripts/glb_tools/node_modules/
+
+# turntable scans: raw photos, depth maps and models kept on the Pi (large)
+scripts/scripts/scans/
