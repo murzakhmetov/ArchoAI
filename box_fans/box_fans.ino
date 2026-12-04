@@ -6,7 +6,7 @@
 //             {"temperature":23.4,"humidity":55.0}
 //             Only these two columns: the server sets id and created_at, and refuses
 //             values outside the sensor ranges or more than one row per 2 seconds
-//             (migration supabase/migrations/20261203000001_box_data.sql).
+//             (migration supabase/migrations/20261203000003_box_data.sql).
 //
 //   Firebase  PUT <FIREBASE_URL>/box/state.json             every STATE_INTERVAL_MS
 //             {"fan_on":true,"fan_power":60,"mode":"auto","updated_at":{".sv":"timestamp"}}

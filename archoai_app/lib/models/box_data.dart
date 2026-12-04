@@ -1,7 +1,7 @@
 // Data of the "Box" unit: an ESP32 with a DHT sensor and fans.
 //
 // Readings (air temperature and humidity) go to Supabase, table public.box_data
-// (migration 20261203000001): the ESP32 inserts, the app reads.
+// (migration 20261203000003): the ESP32 inserts, the app reads.
 //
 // The fans go through Firebase Realtime Database (the ESP32 firmware must use the
 // same names):
