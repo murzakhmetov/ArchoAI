@@ -2,11 +2,34 @@
    the sunset hero, the strata textures, the test pit and the live camera window. */
 (() => {
   'use strict';
-  document.documentElement.classList.add('js');
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const mqRM = window.matchMedia('(prefers-reduced-motion: reduce)');
   let RM = mqRM.matches;
+  const docEl = document.documentElement;
+
+  /* ------------------------------------------------------------------
+     scroll reveal ("unearthing"). It runs first, so nothing further down this file can keep
+     the page hidden; if this file never runs at all, the head script shows everything after 3 s.
+     ------------------------------------------------------------------ */
+  const reveals = $$('.reveal');
+  if (!docEl.classList.contains('js')) reveals.forEach(el => el.classList.add('dug'));   // arrived after the failsafe gave up: no fade-ins
+  docEl.classList.add('js');
+  if (RM || !('IntersectionObserver' in window)) reveals.forEach(el => el.classList.add('dug'));
+  else {
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add('dug'); io.unobserve(e.target); }
+    }), { rootMargin: '0px 0px 8% 0px', threshold: 0.01 });
+    reveals.forEach(el => { if (!el.classList.contains('dug')) io.observe(el); });
+    window.addEventListener('beforeprint', () => reveals.forEach(el => el.classList.add('dug')));
+  }
+  // anything that takes keyboard focus is shown at once, even if not yet scrolled into view
+  document.addEventListener('focusin', e => { const r = e.target.closest && e.target.closest('.reveal'); if (r) r.classList.add('dug'); });
+  window.__dug = true;
+
+  // one feature that fails (an old browser, no canvas memory) must not take the others down with it
+  const guard = (name, fn) => { try { fn(); } catch (err) { if (window.console) console.warn('ArchoAI: ' + name + ' is off.', err); } };
+  const onResize = (el, fn) => { if ('ResizeObserver' in window) new ResizeObserver(fn).observe(el); else window.addEventListener('resize', fn); };
 
   /* ------------------------------------------------------------------
      colour + pixel raster helpers
@@ -548,96 +571,98 @@
   }
   const stamp = (r, x, y, rows, pal) => rows.forEach((row, j) => [...row].forEach((ch, k) => { if (ch !== '.') r.pw(x + k, y + j, pal[ch]); }));
 
-  const TEX = {
-    topsoil: tile(96, '#3E2619', 101, (r, rand, s) => {
-      noise(r, rand, s * s * 0.34, ['#4A2E1F', '#33200F', '#452A1B', '#2E1C10']);
-      for (let i = 0; i < 9; i++) walk(r, rand, rand() * s, rand() * s, 14 + rand() * 26, ['#6B4A2E', '#5C3E26', '#7E5A3A'], rand() < 0.5 ? 1 : 0.3);
-      for (let i = 0; i < 12; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1 + ((rand() * 2) | 0), 1, '#6A5444', '#94795F', '#25170E');
-      noise(r, rand, s * s * 0.01, ['#A07C55', '#8C6A48']);
-    }),
-    sand: tile(96, '#E2CB98', 202, (r, rand, s) => {
-      noise(r, rand, s * s * 0.26, ['#D5BC84', '#ECD9AD', '#DCC38E']);
-      noise(r, rand, s * s * 0.05, ['#C9A86F', '#F6E7C6', '#BF9A60']);
-      for (let i = 0; i < 6; i++) { const y = rand() * s, x = rand() * s, l = 10 + rand() * 18; for (let k = 0; k < l; k++) if ((k & 1) === 0) r.pw(x + k, y + k * 0.35, '#CDB079'); }
-      for (let i = 0; i < 9; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1 + ((rand() * 2) | 0), 1, '#BFA27A', '#F2E4C4', '#9C7E52');
-      for (let i = 0; i < 3; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['..KK.', '.KwwK', 'KwwwK', '.KKK.'], { K: '#A88A5C', w: '#FAF3E2' });
-    }),
-    clay: tile(96, '#B4532F', 303, (r, rand, s) => {
-      noise(r, rand, s * s * 0.3, ['#A5492A', '#C2613A', '#AC4E2C']);
-      for (let i = 0; i < 10; i++) { const cx = (rand() * s) | 0, cy = (rand() * s) | 0, rx = 6 + ((rand() * 12) | 0); blob(r, cx, cy, rx, 0, rand() < 0.5 ? '#9A3F22' : '#CF7347'); }
-      noise(r, rand, s * s * 0.012, ['#E6C7A2', '#F0D6B8']);
-      for (let i = 0; i < 6; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1, 1, '#7E3A20', '#B06A48', '#5E2814');
-      for (let i = 0; i < 2; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKKK..', 'KooooK.', 'KoOoooK', '.KooooK', '..KKKK.'], { K: '#5E2814', O: '#F3B07A', o: '#D8814B' }); // pottery shards
-    }),
-    peat: tile(96, '#322A1B', 707, (r, rand, s) => {
-      noise(r, rand, s * s * 0.32, ['#3A3020', '#2A2316', '#362D1D', '#2C2417']);
-      // compressed plant fibres: long, mostly level streaks
-      for (let i = 0; i < 18; i++) walk(r, rand, rand() * s, rand() * s, 10 + rand() * 22, ['#4A3E26', '#57492D', '#655434'], rand() < 0.5 ? 0.06 : -0.06, 0.3);
-      // bits of old wood
-      for (let i = 0; i < 4; i++) {
-        const x = (rand() * s) | 0, y = (rand() * s) | 0, l = 6 + ((rand() * 8) | 0);
-        for (let k = 0; k < l; k++) { r.pw(x + k, y, '#5A3A22'); r.pw(x + k, y + 1, '#3E2616'); }
-        r.pw(x, y, '#7A5232'); r.pw(x + 1, y, '#7A5232');
-      }
-      noise(r, rand, s * s * 0.006, ['#8A7A50', '#A08C5A']);   // seeds and rootlets
-    }),
-    lime: tile(96, '#CEC4AD', 404, (r, rand, s) => {
-      noise(r, rand, s * s * 0.26, ['#C2B79E', '#DAD2BF', '#C8BEA5']);
-      for (let b = 0; b < 4; b++) { const y0 = b * 24 + 6 + ((rand() * 6) | 0); for (let x = 0; x < s; x++) if (bayer(x, y0) < 0.7) r.pw(x, y0 + Math.round(Math.sin(x * 0.12 + b) * 1.2), '#B5A98F'); }
-      for (let i = 0; i < 6; i++) walk(r, rand, rand() * s, rand() * s, 8 + rand() * 14, ['#9D927B', '#A79C84'], rand() < 0.5 ? 1 : 0.15, 0.9);
-      for (let i = 0; i < 3; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKKK.', 'KaaaaK', 'KaKKaK', 'KaKaKK', 'KaaKa.', '.KKK..'], { K: '#8E8068', a: '#E2DACA' }); // ammonites
-      noise(r, rand, s * s * 0.006, ['#F1ECE0']);
-    }),
-    fossil: tile(96, '#3B302B', 505, (r, rand, s) => {
-      noise(r, rand, s * s * 0.3, ['#463A33', '#2F2622', '#40342E']);
-      for (let i = 0; i < 7; i++) { // bone fragments
-        const x = (rand() * s) | 0, y = (rand() * s) | 0, l = 5 + ((rand() * 7) | 0), up = rand() < 0.5;
-        for (let k = 0; k < l; k++) { const yy = y + (up ? -Math.round(k * 0.4) : Math.round(k * 0.3)); r.pw(x + k, yy, '#D8CCB2'); r.pw(x + k, yy + 1, '#A89A80'); }
-        r.pw(x - 1, y, '#D8CCB2'); r.pw(x - 1, y - 1, '#EFE6D2'); r.pw(x - 1, y + 1, '#A89A80');
-      }
-      for (let i = 0; i < 4; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKK.', 'KsKsK', 'KssKK', '.KKs.'], { K: '#6E6157', s: '#57493F' });
-      noise(r, rand, s * s * 0.003, ['#E39B3A', '#F2B85A']);
-    }),
-    bedrock: tile(64, '#261D19', 606, (r, rand, s) => {
-      noise(r, rand, s * s * 0.3, ['#2E241F', '#1F1714', '#2A201B']);
-      for (let i = 0; i < 6; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 2, 1, '#3A2E28', '#4E4038', '#140F0D');
-    })
-  };
-  Object.entries(TEX).forEach(([k, v]) => root.setProperty('--tex-' + k, `url(${v})`));
+  guard('textures', () => {
+    const TEX = {
+      topsoil: tile(96, '#3E2619', 101, (r, rand, s) => {
+        noise(r, rand, s * s * 0.34, ['#4A2E1F', '#33200F', '#452A1B', '#2E1C10']);
+        for (let i = 0; i < 9; i++) walk(r, rand, rand() * s, rand() * s, 14 + rand() * 26, ['#6B4A2E', '#5C3E26', '#7E5A3A'], rand() < 0.5 ? 1 : 0.3);
+        for (let i = 0; i < 12; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1 + ((rand() * 2) | 0), 1, '#6A5444', '#94795F', '#25170E');
+        noise(r, rand, s * s * 0.01, ['#A07C55', '#8C6A48']);
+      }),
+      sand: tile(96, '#E2CB98', 202, (r, rand, s) => {
+        noise(r, rand, s * s * 0.26, ['#D5BC84', '#ECD9AD', '#DCC38E']);
+        noise(r, rand, s * s * 0.05, ['#C9A86F', '#F6E7C6', '#BF9A60']);
+        for (let i = 0; i < 6; i++) { const y = rand() * s, x = rand() * s, l = 10 + rand() * 18; for (let k = 0; k < l; k++) if ((k & 1) === 0) r.pw(x + k, y + k * 0.35, '#CDB079'); }
+        for (let i = 0; i < 9; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1 + ((rand() * 2) | 0), 1, '#BFA27A', '#F2E4C4', '#9C7E52');
+        for (let i = 0; i < 3; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['..KK.', '.KwwK', 'KwwwK', '.KKK.'], { K: '#A88A5C', w: '#FAF3E2' });
+      }),
+      clay: tile(96, '#B4532F', 303, (r, rand, s) => {
+        noise(r, rand, s * s * 0.3, ['#A5492A', '#C2613A', '#AC4E2C']);
+        for (let i = 0; i < 10; i++) { const cx = (rand() * s) | 0, cy = (rand() * s) | 0, rx = 6 + ((rand() * 12) | 0); blob(r, cx, cy, rx, 0, rand() < 0.5 ? '#9A3F22' : '#CF7347'); }
+        noise(r, rand, s * s * 0.012, ['#E6C7A2', '#F0D6B8']);
+        for (let i = 0; i < 6; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 1, 1, '#7E3A20', '#B06A48', '#5E2814');
+        for (let i = 0; i < 2; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKKK..', 'KooooK.', 'KoOoooK', '.KooooK', '..KKKK.'], { K: '#5E2814', O: '#F3B07A', o: '#D8814B' }); // pottery shards
+      }),
+      peat: tile(96, '#322A1B', 707, (r, rand, s) => {
+        noise(r, rand, s * s * 0.32, ['#3A3020', '#2A2316', '#362D1D', '#2C2417']);
+        // compressed plant fibres: long, mostly level streaks
+        for (let i = 0; i < 18; i++) walk(r, rand, rand() * s, rand() * s, 10 + rand() * 22, ['#4A3E26', '#57492D', '#655434'], rand() < 0.5 ? 0.06 : -0.06, 0.3);
+        // bits of old wood
+        for (let i = 0; i < 4; i++) {
+          const x = (rand() * s) | 0, y = (rand() * s) | 0, l = 6 + ((rand() * 8) | 0);
+          for (let k = 0; k < l; k++) { r.pw(x + k, y, '#5A3A22'); r.pw(x + k, y + 1, '#3E2616'); }
+          r.pw(x, y, '#7A5232'); r.pw(x + 1, y, '#7A5232');
+        }
+        noise(r, rand, s * s * 0.006, ['#8A7A50', '#A08C5A']);   // seeds and rootlets
+      }),
+      lime: tile(96, '#CEC4AD', 404, (r, rand, s) => {
+        noise(r, rand, s * s * 0.26, ['#C2B79E', '#DAD2BF', '#C8BEA5']);
+        for (let b = 0; b < 4; b++) { const y0 = b * 24 + 6 + ((rand() * 6) | 0); for (let x = 0; x < s; x++) if (bayer(x, y0) < 0.7) r.pw(x, y0 + Math.round(Math.sin(x * 0.12 + b) * 1.2), '#B5A98F'); }
+        for (let i = 0; i < 6; i++) walk(r, rand, rand() * s, rand() * s, 8 + rand() * 14, ['#9D927B', '#A79C84'], rand() < 0.5 ? 1 : 0.15, 0.9);
+        for (let i = 0; i < 3; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKKK.', 'KaaaaK', 'KaKKaK', 'KaKaKK', 'KaaKa.', '.KKK..'], { K: '#8E8068', a: '#E2DACA' }); // ammonites
+        noise(r, rand, s * s * 0.006, ['#F1ECE0']);
+      }),
+      fossil: tile(96, '#3B302B', 505, (r, rand, s) => {
+        noise(r, rand, s * s * 0.3, ['#463A33', '#2F2622', '#40342E']);
+        for (let i = 0; i < 7; i++) { // bone fragments
+          const x = (rand() * s) | 0, y = (rand() * s) | 0, l = 5 + ((rand() * 7) | 0), up = rand() < 0.5;
+          for (let k = 0; k < l; k++) { const yy = y + (up ? -Math.round(k * 0.4) : Math.round(k * 0.3)); r.pw(x + k, yy, '#D8CCB2'); r.pw(x + k, yy + 1, '#A89A80'); }
+          r.pw(x - 1, y, '#D8CCB2'); r.pw(x - 1, y - 1, '#EFE6D2'); r.pw(x - 1, y + 1, '#A89A80');
+        }
+        for (let i = 0; i < 4; i++) stamp(r, (rand() * s) | 0, (rand() * s) | 0, ['.KKK.', 'KsKsK', 'KssKK', '.KKs.'], { K: '#6E6157', s: '#57493F' });
+        noise(r, rand, s * s * 0.003, ['#E39B3A', '#F2B85A']);
+      }),
+      bedrock: tile(64, '#261D19', 606, (r, rand, s) => {
+        noise(r, rand, s * s * 0.3, ['#2E241F', '#1F1714', '#2A201B']);
+        for (let i = 0; i < 6; i++) pebble(r, rand, (rand() * s) | 0, (rand() * s) | 0, 2, 1, '#3A2E28', '#4E4038', '#140F0D');
+      })
+    };
+    Object.entries(TEX).forEach(([k, v]) => root.setProperty('--tex-' + k, `url(${v})`));
 
-  // grass roots hanging into the top of the topsoil
-  (() => {
-    const r = new Raster(128, 28), rand = rng(77);
-    for (let i = 0; i < 26; i++) {
-      let x = rand() * 128, y = 0;
-      const len = 6 + rand() * 22, drift = (rand() - 0.5) * 0.7;
-      for (let k = 0; k < len; k++) {
-        const col = k > len - 3 ? '#B08A5E' : (k < 4 ? '#5E4A2A' : (rand() < 0.5 ? '#7A5236' : '#8C6542'));
-        r.pw(x, y, col);
-        if (k < 3 && rand() < 0.6) r.pw(x + 1, y, '#4E3C22');
-        y += 1; x += drift + (rand() - 0.5) * 0.9;
+    // grass roots hanging into the top of the topsoil
+    (() => {
+      const r = new Raster(128, 28), rand = rng(77);
+      for (let i = 0; i < 26; i++) {
+        let x = rand() * 128, y = 0;
+        const len = 6 + rand() * 22, drift = (rand() - 0.5) * 0.7;
+        for (let k = 0; k < len; k++) {
+          const col = k > len - 3 ? '#B08A5E' : (k < 4 ? '#5E4A2A' : (rand() < 0.5 ? '#7A5236' : '#8C6542'));
+          r.pw(x, y, col);
+          if (k < 3 && rand() < 0.6) r.pw(x + 1, y, '#4E3C22');
+          y += 1; x += drift + (rand() - 0.5) * 0.9;
+        }
       }
-    }
-    root.setProperty('--roots', `url(${r.flush().toDataURL()})`);
-  })();
+      root.setProperty('--roots', `url(${r.flush().toDataURL()})`);
+    })();
 
-  // jagged contact edge per stratum (a mask drawn at final size: 4-px blocks)
-  $$('.stratum').forEach((sec, i) => {
-    if (sec.classList.contains('st-topsoil')) return;
-    const cv = document.createElement('canvas'); cv.width = 384; cv.height = 24;
-    const g = cv.getContext('2d'); g.fillStyle = '#000';
-    const rand = rng(900 + i * 37);
-    const n = 96; let h = 3; const hs = [];
-    for (let x = 0; x < n; x++) { h += Math.round((rand() - 0.5) * 2.4); h = Math.max(1, Math.min(6, h)); hs.push(h); }
-    for (let k = 0; k < 4; k++) hs[n - 1 - k] = Math.round(hs[n - 1 - k] + (hs[0] - hs[n - 1 - k]) * ((4 - k) / 5)); // seamless repeat
-    hs.forEach((hh, x) => g.fillRect(x * 4, 24 - hh * 4, 4, hh * 4));
-    sec.style.setProperty('--edge', `url(${cv.toDataURL()})`);
+    // jagged contact edge per stratum (a mask drawn at final size: 4-px blocks)
+    $$('.stratum').forEach((sec, i) => {
+      if (sec.classList.contains('st-topsoil')) return;
+      const cv = document.createElement('canvas'); cv.width = 384; cv.height = 24;
+      const g = cv.getContext('2d'); g.fillStyle = '#000';
+      const rand = rng(900 + i * 37);
+      const n = 96; let h = 3; const hs = [];
+      for (let x = 0; x < n; x++) { h += Math.round((rand() - 0.5) * 2.4); h = Math.max(1, Math.min(6, h)); hs.push(h); }
+      for (let k = 0; k < 4; k++) hs[n - 1 - k] = Math.round(hs[n - 1 - k] + (hs[0] - hs[n - 1 - k]) * ((4 - k) / 5)); // seamless repeat
+      hs.forEach((hh, x) => g.fillRect(x * 4, 24 - hh * 4, 4, hh * 4));
+      sec.style.setProperty('--edge', `url(${cv.toDataURL()})`);
+    });
   });
 
   /* ------------------------------------------------------------------
      HERO — golden-hour steppe, dig site, scanner (all drawn here)
      ------------------------------------------------------------------ */
-  const hero = $('#top'), hcv = $('#heroCanvas'), hctx = hcv.getContext('2d');
+  const hero = $('#top'), hcv = $('#heroCanvas'), hctx = hcv && hcv.getContext('2d');
   const mascots = $('#heroMascots'), statusEl = $('#scanStatus'), statusTxt = $('#scanText'), statusOk = $('#scanOk'), copyEl = $('.hero-copy');
   let S = null;
 
@@ -701,6 +726,7 @@
     return r.flush();
   }
 
+  const stampRows = (r, x, y, rows, pal) => rows.forEach((row, j) => [...row].forEach((ch, k) => { if (ch !== '.') r.p(x + k, y + j, pal[ch]); }));
   function drawScanner(r, x0, gy) {
     // wooden crate
     const cw = 52, ch = 9, cy = gy - ch;
@@ -729,12 +755,11 @@
     r.box(oR - 16, oT + 1, 15, 5, '#2F63B6', '#1C3F78');
     for (let k = 0; k < 11; k++) if (k % 3 !== 2) r.p(oR - 14 + k, oT + 3, '#FFFFFF');
     r.p(oR - 14, oT + 2, '#FFFFFF'); r.p(oR - 6, oT + 2, '#FFFFFF');
-    // camera hanging from the ceiling
+    // the OAK-D Lite depth camera on a mount under the roof: a grey bar, two stereo lenses and the colour lens between them
     const camX = Math.round((oL + oR) / 2);
-    r.rect(camX, oT, 1, 8, '#1F1F26');
-    r.box(camX - 5, oT + 8, 11, 4, '#26262E', '#121216');
-    r.p(camX, oT + 9, '#7FA3C9'); r.p(camX + 1, oT + 9, '#CFE2F7');
-    r.box(camX - 2, oT + 12, 5, 4, '#ECE7DD', '#8E877B');
+    r.rect(camX, oT, 1, 7, '#1F1F26');
+    stampRows(r, camX - 7, oT + 7, ['.KKKKKKKKKKKKK.', 'KsssssssssssssK', 'KdLLddLLLddLLdK', 'KdLlddLwLddLldK', 'KbbbbbbbbbbbbbK', '.KKKKKKKKKKKKK.'],
+      { K: '#2A1A12', s: '#9AA3AE', d: '#4A515C', L: '#0E1520', l: '#7FB3E6', w: '#CFE2F7', b: '#2E333B' });
     // turntable
     const tx = camX, ty = oB - 4;
     r.rect(tx - 4, ty + 1, 9, 3, '#3A3A42');
@@ -939,7 +964,7 @@
   let laidCta = '';
   function layoutHero() {
     const cssW = hero.clientWidth, cssH = hero.clientHeight;
-    if (!cssW || !cssH) return;
+    if (!cssW || !cssH || !hctx) return;
     laidCta = ctaSig();
     // wide (>= 1024): copy on the left, the dig site on the right of the same first screen
     // tablet / phone: copy on top, the dig site in a band below it
@@ -980,11 +1005,13 @@
       C_ = { sunX: bldX + 3, sunR: 14, bldX, bs: 0.8, scanX, gy: yF - 1, mascW, mascLeftCss,
         trench: { xFL: 6, xFR: W - 6, yF, xNL: -8, xNR: W + 8, yN: cut - 3, dF: 12, dN: 15 }, heap: null };
     } else {
-      const mascW = Math.round(Math.min(172, cssW * 0.44));
+      // phone: the scanner on the left, the team on the right (10 px clear of the crate, which ends at 162 px),
+      // a few steps back from the trench lip, so their faces still show above a short phone's fold
+      const mascW = Math.round(Math.min(200, cssW * 0.5, cssW - 178));
       const mascLeftCss = cssW - 6 - mascW;
       const bldX = Math.round((mascLeftCss + mascW * 0.5) / PX);
       const yF = cut - 22;
-      C_ = { sunX: bldX + 4, sunR: 11, bldX, bs: 0.72, scanX: 2, gy: yF - 1, mascW, mascLeftCss,
+      C_ = { sunX: bldX + 4, sunR: 11, bldX, bs: 0.72, scanX: 2, gy: yF - 1, mgy: yF - 14, mascW, mascLeftCss,
         trench: { xFL: 4, xFR: W - 4, yF, xNL: -8, xNR: W + 8, yN: cut - 2, dF: 10, dN: 13 }, heap: null };
     }
 
@@ -1058,8 +1085,8 @@
     // contact shadows
     const shadowEll = (cx, cy, rx, col) => { for (let dy = -1; dy <= 0; dy++) { const dx = Math.round(rx * Math.sqrt(1 - (dy / 1.5) ** 2)); for (let x = cx - dx; x <= cx + dx; x++) if (!(x >= SC.left && x < SC.right && cy + dy < C_.gy)) land.p(x, cy + dy, col); } };
     shadowEll(Math.round((SC.left + SC.right) / 2), C_.gy, 30, '#6A4A2E');
-    const mascLeftL = Math.round(C_.mascLeftCss / PX), mascWL = Math.round(C_.mascW / PX);
-    shadowEll(mascLeftL + Math.round(mascWL / 2), C_.gy, Math.round(mascWL * 0.42), '#6A4A2E');
+    const mascLeftL = Math.round(C_.mascLeftCss / PX), mascWL = Math.round(C_.mascW / PX), mgy = C_.mgy || C_.gy;   // where the team stands
+    shadowEll(mascLeftL + Math.round(mascWL / 2), mgy, Math.round(mascWL * 0.42), '#6A4A2E');
     // the soil cut at the bottom (the first layer starts here)
     for (let y = cut; y < H; y++) for (let x = 0; x < W; x++) land.b[y * W + x] = C(bayer(x, y) < 0.08 ? '#4A2E1F' : '#3E2619');
     for (let x = 0; x < W; x++) {
@@ -1105,10 +1132,14 @@
     // ---- DOM sprites aligned to the canvas ----
     mascots.style.width = C_.mascW + 'px';
     mascots.style.left = C_.mascLeftCss + 'px';
-    mascots.style.bottom = ((H - C_.gy) * PX - Math.round(C_.mascW * 0.02)) + 'px';
+    mascots.style.bottom = ((H - mgy) * PX - Math.round(C_.mascW * 0.02)) + 'px';
+    // the status chip sits on the scanner's roof; on a phone it hangs under the scanner instead,
+    // in the trench, so the copy can end right above the scanner
+    statusEl.classList.toggle('under', phone);
     statusEl.style.left = Math.max(8, (SC.left + 4) * PX) + 'px';
-    statusEl.style.bottom = ((H - SC.top) * PX + 20) + 'px';
+    statusEl.style.bottom = (phone ? (H - C_.gy) * PX - 12 - statusEl.offsetHeight : (H - SC.top) * PX + 20) + 'px';
     drawFrame(performance.now());
+    hero.classList.add('laid');            // the status chip may show now: it sits on the scanner
   }
 
   // the scanner's cycle (shared by the hero, its status chip and the live camera window)
@@ -1118,7 +1149,7 @@
     { t: 'DeepCrack: cracks in % and mm', crack: true },
     { t: 'Tripo: 3D model, real size', cube: true },
     { t: 'Gemini: passport ready', pass: true },
-    { t: 'Saved on the Raspberry Pi', saved: true }   // + a pixel tick
+    { t: 'Saved: Raspberry Pi + cloud', saved: true }   // + a pixel tick
   ];
   const STEP_MS = [1000, 1000, 1000, 1000, 1000, 1000, 1600, 1700, 1500, 1500, 1600];
   // amber measuring brackets (height on the right, width on top) around a box x0..x1, y0..y1
@@ -1169,7 +1200,7 @@
     if (st.rot && el > 450 && el < 560) {
       ctx.fillStyle = 'rgba(255,250,235,.62)';
       ctx.fillRect(SC.oL, SC.oT, SC.oR - SC.oL, SC.oB - SC.oT);
-      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(SC.camX, SC.oT + 9, 2, 1);
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(SC.camX - 1, SC.oT + 9, 3, 2);   // the colour lens fires
     }
     // 3D sparkle / saved tick above the box
     if (st.cube || st.pass || st.saved) {
@@ -1214,12 +1245,31 @@
   function sizeCam() {
     if (!cam) return;
     const w = cam.parentElement.clientWidth, k = w >= 380 ? 5 : 4;
-    CW = Math.floor(w / k); CH = Math.round(CW * (k === 4 ? 0.42 : 0.5));
+    CW = Math.floor(w / k); CH = Math.round(CW * (k === 4 ? 0.48 : 0.5));
     cam.width = CW; cam.height = CH;
     cam.style.width = CW * k + 'px'; cam.style.height = CH * k + 'px';
     drawCam(performance.now());
   }
-  const CAM_TXT = ['Cut-out · size', 'DeepCrack · cracks', 'Tripo · 3D model', 'Gemini · passport', 'Raspberry Pi · saved'];
+  // the placement hints at the bottom of the real camera window (depth_scan.py guide(), camera_view.py), in a 5-px pixel font
+  const GLYPH = {
+    '0': ['111', '101', '101', '101', '111'], '2': ['111', '001', '111', '100', '111'], '3': ['111', '001', '111', '001', '111'],
+    A: ['111', '101', '111', '101', '101'], C: ['111', '100', '100', '100', '111'], D: ['110', '101', '101', '101', '110'],
+    E: ['111', '100', '111', '100', '111'], I: ['111', '010', '010', '010', '111'], K: ['101', '101', '110', '101', '101'],
+    L: ['100', '100', '100', '100', '111'], M: ['10001', '11011', '10101', '10001', '10001'], N: ['1001', '1101', '1011', '1001', '1001'],
+    O: ['111', '101', '101', '101', '111'], S: ['111', '100', '111', '001', '111'], T: ['111', '010', '010', '010', '010'],
+    ':': ['0', '1', '0', '1', '0'], '·': ['0', '0', '1', '0', '0'], '°': ['111', '101', '111', '000', '000'],
+    '✓': ['00001', '00010', '10100', '01000', '00000'], ' ': ['00', '00', '00', '00', '00']
+  };
+  const HINTS = [['✓ 30 CM: DISTANCE OK', '✓ DISTANCE OK'], ['✓ TILT 20°']];   // shown in turn, as wide as the window allows
+  const textW = str => [...str].reduce((a, ch) => a + GLYPH[ch][0].length + 1, -1);
+  function pixText(g, str, x, y) {
+    for (const ch of str) {
+      const gl = GLYPH[ch];
+      gl.forEach((row, j) => { for (let k = 0; k < row.length; k++) if (row[k] === '1') g.fillRect(x + k, y + j, 1, 1); });
+      x += gl[0].length + 1;
+    }
+  }
+  const CAM_TXT = ['Cut-out · size', 'DeepCrack · cracks', 'Tripo · 3D model', 'Gemini · passport', 'Pi + cloud · saved'];
   function drawCam(now) {
     if (!camCtx) return;
     const g = camCtx, w = CW, h = CH, t = now / 1000;
@@ -1234,8 +1284,8 @@
     g.fillStyle = '#9C7E5E'; g.fillRect(0, fy, w, 1);
     g.fillStyle = 'rgba(60,40,20,.18)';
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x < 7 || x > w - 8 || y < 4) && bayer(x, y) < 0.3) g.fillRect(x, y, 1, 1);
-    // turntable + jug, 2x
-    const cx = Math.round(w / 2), ty = Math.round(h * 0.8);
+    // turntable + jug, 2x (clear of the hint strip at the bottom)
+    const cx = Math.round(w / 2), ty = Math.min(Math.round(h * 0.8), h - 11);
     g.fillStyle = '#2C2C33'; for (let dy = -3; dy <= 3; dy++) { const dx = Math.round(16 * Math.sqrt(1 - (dy / 3.5) ** 2)); g.fillRect(cx - dx, ty + dy, dx * 2 + 1, 1); }
     g.fillStyle = '#4A4A55'; g.fillRect(cx - 12, ty - 2, 25, 1);
     let f = 0;
@@ -1262,14 +1312,13 @@
       for (let k = 0; k < n; k++) { g.fillStyle = k === 0 ? '#00F5A0' : '#E8E6F0'; g.fillRect(px, py + k * 3, k === 0 ? 7 : 12 - (k % 2) * 3, 1); }
     }
     if (st.saved) { g.fillStyle = '#00F5A0'; [[5, 8], [6, 9], [7, 10], [8, 9], [9, 8], [10, 7], [11, 6]].forEach(([x, y]) => g.fillRect(x, y, 1, 2)); }
-    // centre cross + viewfinder corners (mint, as in the app)
-    g.fillStyle = 'rgba(0,245,160,.85)';
-    const my = ty - 11;
-    for (let x = 6; x < w - 6; x += 2) if (Math.abs(x - cx) > 15) g.fillRect(x, my, 1, 1);
-    for (let y = 3; y < h - 3; y += 2) if (Math.abs(y - my) > 13) g.fillRect(cx, y, 1, 1);
-    g.fillRect(cx - 1, my - 1, 3, 1); g.fillRect(cx - 1, my + 1, 3, 1); g.fillRect(cx - 1, my, 1, 1); g.fillRect(cx + 1, my, 1, 1);
+    // viewfinder corners (mint, as in the app); no lines across the picture, as on the real camera window
     g.fillStyle = '#00F5A0';
-    [[2, 2, 1, 1], [w - 3, 2, -1, 1], [2, h - 3, 1, -1], [w - 3, h - 3, -1, -1]].forEach(([x, y, sx, sy]) => { for (let k = 0; k < 5; k++) { g.fillRect(x + k * sx, y, 1, 1); g.fillRect(x, y + k * sy, 1, 1); } });
+    [[2, 2, 1, 1], [w - 3, 2, -1, 1], [2, h - 10, 1, -1], [w - 3, h - 10, -1, -1]].forEach(([x, y, sx, sy]) => { for (let k = 0; k < 5; k++) { g.fillRect(x + k * sx, y, 1, 1); g.fillRect(x, y + k * sy, 1, 1); } });
+    // the placement hints, all green: the distance and the tilt are right and the find is centred
+    g.fillStyle = 'rgba(10,10,15,.78)'; g.fillRect(0, h - 7, w, 7);
+    const opts = HINTS[Math.floor(t / 2.4) % HINTS.length], hint = opts.find(x => textW(x) <= w - 6) || opts[opts.length - 1];
+    g.fillStyle = '#8CFF8C'; pixText(g, hint, Math.round((w - textW(hint)) / 2), h - 6);
     // flash when a photo is taken
     if (st.rot && el > 450 && el < 560) {
       g.fillStyle = 'rgba(255,255,255,.3)'; g.fillRect(0, 0, w, h);
@@ -1282,8 +1331,9 @@
   }
 
   // one animation loop, running only while the hero or the camera window is on screen and the tab is visible
-  let heroVisible = true, camVisible = false, lastTick = 0, rafId = 0;
-  const wantLoop = () => !RM && !document.hidden && (heroVisible || camVisible);
+  let heroVisible = true, camVisible = false, lastTick = 0, rafId = 0, still = false;
+  const wantLoop = () => !RM && !still && !document.hidden && (heroVisible || camVisible);
+  const setBob = () => mascots.classList.toggle('bob', !RM && !still && heroVisible);
   function tick(now) {
     rafId = 0;
     if (!wantLoop()) return;
@@ -1306,30 +1356,57 @@
   }
   document.addEventListener('visibilitychange', ensureLoop);
 
-  let rzT = 0, lastW = 0, lastH = 0;
-  new ResizeObserver(() => {
-    const w = hero.clientWidth, h = hero.clientHeight;
-    if (w === lastW && Math.abs(h - lastH) < 2) return;
-    lastW = w; lastH = h;
-    clearTimeout(rzT); rzT = setTimeout(layoutHero, S ? 120 : 0);
-  }).observe(hero);
-  layoutHero();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (ctaSig() !== laidCta) layoutHero(); });
-  if ('IntersectionObserver' in window) new IntersectionObserver(es => { heroVisible = es[es.length - 1].isIntersecting; ensureLoop(); }).observe(hero);
-  if (cam) {
+  guard('hero', () => {
+    let rzT = 0, lastW = 0, lastH = 0;
+    onResize(hero, () => {
+      const w = hero.clientWidth, h = hero.clientHeight;
+      if (w === lastW && Math.abs(h - lastH) < 2) return;
+      lastW = w; lastH = h;
+      clearTimeout(rzT); rzT = setTimeout(layoutHero, S ? 120 : 0);
+    });
+    layoutHero();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (ctaSig() !== laidCta) layoutHero(); });
+    if ('IntersectionObserver' in window) new IntersectionObserver(es => { heroVisible = es[es.length - 1].isIntersecting; setBob(); ensureLoop(); }).observe(hero);
+  });
+  guard('camera window', () => {
+    if (!cam) return;
     sizeCam();
-    new ResizeObserver(() => { const w = cam.parentElement.clientWidth; if (Math.abs(w - (cam._w || 0)) > 2) { cam._w = w; sizeCam(); } }).observe(cam.parentElement);
+    onResize(cam.parentElement, () => { const w = cam.parentElement.clientWidth; if (Math.abs(w - (cam._w || 0)) > 2) { cam._w = w; sizeCam(); } });
     if ('IntersectionObserver' in window) new IntersectionObserver(es => { camVisible = es[es.length - 1].isIntersecting; ensureLoop(); }).observe(cam);
-  }
-  ensureLoop();
-  mascots.classList.toggle('bob', !RM);
+  });
+  const stillFrame = () => { const now = performance.now(); if (S) drawFrame(now); if (camCtx) drawCam(now); };
   const onRM = e => {
     RM = e.matches;
-    mascots.classList.toggle('bob', !RM);
-    if (RM) { const now = performance.now(); drawFrame(now); drawCam(now); }
+    setBob();
+    if (RM) stillFrame();
     ensureLoop();
   };
   if (mqRM.addEventListener) mqRM.addEventListener('change', onRM); else if (mqRM.addListener) mqRM.addListener(onRM);
+
+  // "Pause animations" (WCAG 2.2.2): the scene, the camera window and every CSS animation stand still; remembered on this device
+  const stillBtn = $('#stillBtn');
+  function setStill(on, save) {
+    still = on;
+    docEl.classList.toggle('still', on);
+    if (stillBtn) stillBtn.setAttribute('aria-pressed', String(on));
+    setBob();
+    if (on) stillFrame();
+    ensureLoop();
+    if (save) try { localStorage.setItem('archoai-still', on ? '1' : '0'); } catch (_) { /* storage blocked: the choice lasts this visit */ }
+  }
+  let keepStill = false;
+  try { keepStill = localStorage.getItem('archoai-still') === '1'; } catch (_) { /* storage blocked */ }
+  if (keepStill) setStill(true);
+  if (stillBtn) stillBtn.addEventListener('click', () => setStill(!still, true));
+  setBob();
+  ensureLoop();
+
+  // CSS animations in layers far off screen are paused
+  const strata = $$('.stratum');
+  if ('IntersectionObserver' in window) {
+    const sio = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('on-screen', e.isIntersecting)), { rootMargin: '200px 0px' });
+    strata.forEach(el => sio.observe(el));
+  } else strata.forEach(el => el.classList.add('on-screen'));
 
   /* ------------------------------------------------------------------
      NAV (with the mobile menu) and the depth chip's jump list
@@ -1359,9 +1436,17 @@
     if (menuOpen()) setMenu(false, true);
     if (!chipMenu.hidden) setChip(false, true);
   });
+  // a tap outside an open menu only closes it: the link or button under the finger is not followed
+  const swallowClick = () => {
+    const swallow = ev => { ev.preventDefault(); ev.stopPropagation(); };
+    document.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', swallow, true), 500);
+  };
   document.addEventListener('pointerdown', e => {
-    if (menuOpen() && !topbar.contains(e.target)) setMenu(false);
-    if (!chipMenu.hidden && !chipWrap.contains(e.target)) setChip(false);
+    let closed = false;
+    if (menuOpen() && !topbar.contains(e.target)) { setMenu(false); closed = true; }
+    if (!chipMenu.hidden && !chipWrap.contains(e.target)) { setChip(false); closed = true; }
+    if (closed && !topbar.contains(e.target) && !chipWrap.contains(e.target)) swallowClick();
   });
   // closing when focus moves on: tabbing out of an open menu shuts it
   topbar.addEventListener('focusout', e => { if (menuOpen() && e.relatedTarget && !topbar.contains(e.relatedTarget)) setMenu(false); });
@@ -1382,9 +1467,20 @@
   const sections = [...new Set(navLinks.map(a => a.getAttribute('href').slice(1)))].map(id => document.getElementById(id)).filter(Boolean)
     .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));   // page order: the deepest one passed wins
   let lastD = -1, lastName = '', lastCur = null;
+  // the chip tucks away while you dig down and comes back when you scroll up (not during a jump, not while in use)
+  let lastY = window.scrollY, tuckAcc = 0, jumpUntil = 0;
+  function tuckChip(y) {
+    const dy = y - lastY; lastY = y;
+    if (!chipMenu.hidden || chipWrap.contains(document.activeElement) || performance.now() < jumpUntil) { tuckAcc = 0; chipWrap.classList.remove('tucked'); return; }
+    tuckAcc = (dy > 0) === (tuckAcc > 0) ? tuckAcc + dy : dy;
+    if (tuckAcc > 24) chipWrap.classList.add('tucked');
+    else if (tuckAcc < -24) chipWrap.classList.remove('tucked');
+  }
+  chipWrap.addEventListener('focusin', () => chipWrap.classList.remove('tucked'));
   function onScroll() {
     const y = window.scrollY, vh = window.innerHeight;
     topbar.classList.toggle('solid', y > 40);
+    tuckChip(y);
     let d = 0, name = 'Surface';
     // reference line just under the nav: a layer reads its own depth (−2.2 m for the clay)
     // the moment its top reaches the spot where the ruler and the menu links scroll it to
@@ -1418,6 +1514,15 @@
   onScroll();
 
   // in-page links: smooth in JS (not CSS) so programmatic scrolling stays instant
+  const jumpTop = (id, target) => id === 'top' ? 0 : Math.max(0, target.getBoundingClientRect().top + window.scrollY - topbar.offsetHeight - 14);
+  window.addEventListener('popstate', e => {
+    const y = e.state && typeof e.state.y === 'number' ? e.state.y : null;
+    requestAnimationFrame(() => {                     // after the browser's own attempt, which can land on the wrong spot
+      if (y !== null) { window.scrollTo(0, y); return; }
+      const id = decodeURIComponent(location.hash.slice(1)), target = id && document.getElementById(id);
+      window.scrollTo(0, target ? jumpTop(id, target) : 0);
+    });
+  });
   document.addEventListener('click', e => {
     const a = e.target.closest && e.target.closest('a[href^="#"]');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -1425,28 +1530,14 @@
     const target = id && document.getElementById(id);
     if (!target) return;
     e.preventDefault();
-    const top = id === 'top' ? 0 : Math.max(0, target.getBoundingClientRect().top + window.scrollY - topbar.offsetHeight - 14);
-    window.scrollTo({ top, behavior: RM ? 'auto' : 'smooth' });
-    try { history.replaceState(null, '', '#' + id); } catch (_) { /* file:// in some browsers */ }
+    // a new history entry that remembers where you were, so Back returns there
+    try { if (location.hash !== '#' + id) { history.replaceState({ y: window.scrollY }, ''); history.pushState({ y: null }, '', '#' + id); } } catch (_) { /* file:// in some browsers */ }
+    jumpUntil = performance.now() + 1600;
+    window.scrollTo({ top: jumpTop(id, target), behavior: RM ? 'auto' : 'smooth' });
     if (!target.matches('a, button, input, textarea, select, [tabindex]')) target.setAttribute('tabindex', '-1');
     target.focus({ preventScroll: true });
     if (target.classList.contains('find')) { target.classList.add('hot'); setTimeout(() => target.classList.remove('hot'), 1800); }
   });
-
-  /* ------------------------------------------------------------------
-     scroll reveal ("unearthing")
-     ------------------------------------------------------------------ */
-  const reveals = $$('.reveal');
-  if (RM || !('IntersectionObserver' in window)) reveals.forEach(el => el.classList.add('dug'));
-  else {
-    const io = new IntersectionObserver(es => es.forEach(e => {
-      if (e.isIntersecting) { e.target.classList.add('dug'); io.unobserve(e.target); }
-    }), { rootMargin: '0px 0px 8% 0px', threshold: 0.01 });
-    reveals.forEach(el => io.observe(el));
-    window.addEventListener('beforeprint', () => reveals.forEach(el => el.classList.add('dug')));
-  }
-  // anything that takes keyboard focus is shown at once, even if not yet scrolled into view
-  document.addEventListener('focusin', e => { const r = e.target.closest && e.target.closest('.reveal'); if (r) r.classList.add('dug'); });
 
   /* ------------------------------------------------------------------
      photo pins <-> finds
@@ -1462,181 +1553,264 @@
   });
 
   /* ------------------------------------------------------------------
-     THE TEST PIT — brush the soil off a buried T. rex skull.
-     Brushing happens only while the mouse button or the finger is down.
+     APP SCREENS — each phone links to its full-size screen; with JS it opens in a viewer
      ------------------------------------------------------------------ */
-  const pit = $('#pit'), dirt = $('#pitDirt'), fx = $('#pitFx'), skull = $('.pit-skull');
-  const done = $('#pitDone'), pctEl = $('#pitPct'), meter = $('#pitMeter'), meterBar = meter.parentElement;
-  const allBtn = $('#pitAll'), resetBtn = $('#pitReset'), pitStatus = $('#pitStatus');
-  const DPX = 4;                 // one dirt pixel = 4 css px
-  let BR = 5;                    // brush radius in dirt pixels (4 on the small phone pit)
-  const NEED = 0.7;              // share of the core to brush before the rest falls away
-  const DIRT = ['#4A2F20', '#553726', '#3D261A', '#5E3E2A', '#47301F'];
-  let dw = 0, dh = 0, dctx = null, mask = null, total = 1, cleared = 0, revealed = false, strokes = 0;
-  let last = null, parts = [], fxRaf = 0, pressing = false;
-  const fctx = fx.getContext('2d');
-  const inCore = (x, y) => x > dw * 0.22 && x < dw * 0.78 && y > dh * 0.12 && y < dh * 0.9;
-
-  function paintDirt() {
-    const w = pit.clientWidth, h = pit.clientHeight;
-    if (w < 16 || h < 16) return;                    // not laid out (hidden, printing): keep the soil as it is
-    dw = Math.ceil(w / DPX); dh = Math.ceil(h / DPX);
-    dirt.width = dw; dirt.height = dh;
-    dirt.style.width = dw * DPX + 'px'; dirt.style.height = dh * DPX + 'px';
-    const r = new Raster(dw, dh), rand = rng(31);
-    for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) r.b[y * dw + x] = C(DIRT[(rand() * DIRT.length) | 0]);
-    for (let i = 0; i < 14; i++) { const cx = (rand() * dw) | 0, cy = (rand() * dh) | 0, rx = 4 + ((rand() * 8) | 0), ry = 2 + ((rand() * 3) | 0), col = rand() < 0.5 ? '#3A2418' : '#62432E'; for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1 && bayer(cx + dx, cy + dy) < 0.5) r.p(cx + dx, cy + dy, col); }
-    const PEB = [['#7A6250', '#A08670', '#2A1A10'], ['#8C6A48', '#B48C64', '#2E1C10'], ['#6E5E54', '#98887C', '#241610']];
-    for (let i = 0; i < dw * dh * 0.0045; i++) { const pc = PEB[(rand() * PEB.length) | 0]; pebble(r, rand, (rand() * dw) | 0, (rand() * dh) | 0, 1 + ((rand() * 2) | 0), 1, pc[0], pc[1], pc[2]); }
-    for (let i = 0; i < 10; i++) walk(r, rand, rand() * dw, rand() * dh, 10 + rand() * 30, ['#6B4A2E', '#7E5A3A'], rand() < 0.5 ? 1 : 0.2);
-    for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) if (x < 2 || y < 2) r.b[y * dw + x] = C('#2E1C12');   // darker rim: the pit reads deep
-    dctx = dirt.getContext('2d');
-    dctx.putImageData(r.im, 0, 0);
-    mask = new Uint8Array(dw * dh).fill(1);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    fx.width = Math.round(w * dpr); fx.height = Math.round(h * dpr);
-    fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    dirt.style.visibility = 'visible';
-    BR = Math.min(dw, dh) >= 96 ? 5 : 4;
-    // somebody has already started here: a ragged window brushed over the upper jaw and its teeth,
-    // so the pit reads as "a skull lies under this" before anyone touches it
-    const sw = skull.offsetWidth || 280, sh = skull.offsetHeight || 354;
-    const A = -14 * Math.PI / 180, ca = Math.cos(A), sa = Math.sin(A);   // = .pit-skull's rotate(-14deg)
-    const U = 0.70, V = 0.30;                                            // window centre on the sprite: the tooth row
-    const cxD = (w / 2 + (U - 0.5) * sw * ca - (V - 0.5) * sh * sa) / DPX;
-    const cyD = (h / 2 - 0.02 * sh + (U - 0.5) * sw * sa + (V - 0.5) * sh * ca) / DPX;
-    const rx = 0.31 * sw / DPX, ry = 0.15 * sh / DPX, wob = rng(5), Rb = Math.ceil(rx) + 2;
-    for (let y = Math.floor(cyD - Rb); y <= cyD + Rb; y++) for (let x = Math.floor(cxD - Rb); x <= cxD + Rb; x++) {
-      if (x < 2 || y < 2 || x >= dw || y >= dh) continue;
-      const px = x + 0.5 - cxD, py = y + 0.5 - cyD;
-      const d = Math.hypot((px * ca + py * sa) / rx, (-px * sa + py * ca) / ry);
-      if (d < 0.84 + 0.16 * wob() || (d < 1.1 && wob() < 0.14)) { mask[y * dw + x] = 0; dctx.clearRect(x, y, 1, 1); }
+  guard('screen viewer', () => {
+    const row = $('.imprints'), viewer = $('#viewer'), viewerPhone = $('#viewerPhone'), viewerTitle = $('#viewerTitle'), viewerClose = $('#viewerClose');
+    if (!row) return;
+    // the four screens load before the row is reached, so a swipe never shows an empty phone
+    if ('IntersectionObserver' in window) {
+      const lio = new IntersectionObserver(es => {
+        if (!es.some(e => e.isIntersecting)) return;
+        $$('img', row).forEach(img => { img.loading = 'eager'; });
+        lio.disconnect();
+      }, { rootMargin: '1200px 0px' });
+      lio.observe(row);
     }
-    // progress counts only what is still buried in the middle of the pit (where the skull lies)
-    total = 0; cleared = 0;
-    for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) if (inCore(x, y) && mask[y * dw + x]) total++;
-    total = Math.max(1, total);
-  }
+    if (!viewer || typeof viewer.showModal !== 'function') return;     // no <dialog>: the link opens the image itself
+    let opener = null;
+    // a screen taller than the window scrolls inside the dialog; the title bar turns solid while it does
+    const markScrolled = () => viewer.classList.toggle('scrolled', viewer.scrollTop > 0);
+    viewer.addEventListener('scroll', markScrolled, { passive: true });
+    $$('a.phone', row).forEach(a => a.addEventListener('click', e => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      const thumb = $('img', a), tag = $('h3', a.closest('.imprint'));
+      const img = new Image(720, 1600);
+      img.decoding = 'async'; img.alt = thumb ? thumb.alt : ''; img.src = a.getAttribute('href');
+      viewerPhone.textContent = ''; viewerPhone.appendChild(img);
+      viewerTitle.textContent = tag ? tag.textContent : 'App screen';
+      opener = a;
+      viewer.showModal();
+      viewer.scrollTop = 0; markScrolled();
+      viewerClose.focus({ preventScroll: true });
+    }));
+    viewerClose.addEventListener('click', () => viewer.close());
+    viewer.addEventListener('click', e => {        // a click on the dark backdrop, but not on the dialog's own scrollbar
+      if (e.target !== viewer) return;
+      const r = viewer.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (x >= 0 && y >= 0 && x < r.width && y < r.height && (x >= viewer.clientLeft + viewer.clientWidth || y >= viewer.clientTop + viewer.clientHeight)) return;
+      viewer.close();
+    });
+    viewer.addEventListener('close', () => { if (opener) opener.focus({ preventScroll: true }); opener = null; });
+  });
 
-  function brushAt(cx, cy, R = BR) {
-    for (let dy = -R; dy <= R; dy++) {
-      const dx = Math.round(Math.sqrt(R * R - dy * dy));
-      const y = cy + dy;
-      if (y < 0 || y >= dh) continue;
-      for (let x = cx - dx; x <= cx + dx; x++) {
-        if (x < 0 || x >= dw) continue;
-        const i = y * dw + x;
-        if (!mask[i]) continue;
-        const rim = Math.abs(dx) - Math.abs(x - cx) < 1 || Math.abs(dy) === R;
-        if (rim && ((x * 7 + y * 13 + strokes) % 3 === 0)) continue;   // gritty edge
-        mask[i] = 0;
-        if (inCore(x, y)) cleared++;
-        dctx.clearRect(x, y, 1, 1);
+  /* ------------------------------------------------------------------
+     THE TEST PIT — brush the soil off a buried T. rex skull.
+     Brushing happens only while the mouse button or the finger is down;
+     a finger brushes side to side (an up/down swipe scrolls the page: touch-action pan-y).
+     ------------------------------------------------------------------ */
+  guard('test pit', () => {
+    const pit = $('#pit'), dirt = $('#pitDirt'), fx = $('#pitFx'), skull = $('.pit-skull');
+    const done = $('#pitDone'), pctEl = $('#pitPct'), meter = $('#pitMeter'), meterBar = meter.parentElement;
+    const allBtn = $('#pitAll'), resetBtn = $('#pitReset'), pitStatus = $('#pitStatus');
+    const DPX = 4;                 // one dirt pixel = 4 css px
+    let BR = 5;                    // brush radius in dirt pixels (4 on the small phone pit)
+    const NEED = 0.7;              // share of the core to brush before the rest falls away
+    const DIRT = ['#4A2F20', '#553726', '#3D261A', '#5E3E2A', '#47301F'];
+    let dw = 0, dh = 0, dctx = null, mask = null, total = 1, cleared = 0, revealed = false, strokes = 0;
+    let last = null, parts = [], fxRaf = 0, pressing = false, fingerAt = null;   // fingerAt: a finger that has not moved sideways yet
+    const fctx = fx.getContext('2d');
+    let core = { x0: 0, x1: 0, y0: 0, y1: 0 };   // the middle of the pit, where the skull lies: only this counts on the meter
+    let skW = 280;                                 // the skull's width when the soil was last painted
+    const inCore = (x, y) => x > core.x0 && x < core.x1 && y > core.y0 && y < core.y1;
+
+    function paintDirt() {
+      const w = pit.clientWidth, h = pit.clientHeight;
+      if (w < 16 || h < 16) return;                    // not laid out (hidden, printing): keep the soil as it is
+      dw = Math.ceil(w / DPX); dh = Math.ceil(h / DPX);
+      core = { x0: dw * 0.22, x1: dw * 0.78, y0: dh * 0.12, y1: dh * 0.9 };
+      dirt.width = dw; dirt.height = dh;
+      dirt.style.width = dw * DPX + 'px'; dirt.style.height = dh * DPX + 'px';
+      const r = new Raster(dw, dh), rand = rng(31);
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) r.b[y * dw + x] = C(DIRT[(rand() * DIRT.length) | 0]);
+      for (let i = 0; i < 14; i++) { const cx = (rand() * dw) | 0, cy = (rand() * dh) | 0, rx = 4 + ((rand() * 8) | 0), ry = 2 + ((rand() * 3) | 0), col = rand() < 0.5 ? '#3A2418' : '#62432E'; for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1 && bayer(cx + dx, cy + dy) < 0.5) r.p(cx + dx, cy + dy, col); }
+      const PEB = [['#7A6250', '#A08670', '#2A1A10'], ['#8C6A48', '#B48C64', '#2E1C10'], ['#6E5E54', '#98887C', '#241610']];
+      for (let i = 0; i < dw * dh * 0.0045; i++) { const pc = PEB[(rand() * PEB.length) | 0]; pebble(r, rand, (rand() * dw) | 0, (rand() * dh) | 0, 1 + ((rand() * 2) | 0), 1, pc[0], pc[1], pc[2]); }
+      for (let i = 0; i < 10; i++) walk(r, rand, rand() * dw, rand() * dh, 10 + rand() * 30, ['#6B4A2E', '#7E5A3A'], rand() < 0.5 ? 1 : 0.2);
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) if (x < 2 || y < 2) r.b[y * dw + x] = C('#2E1C12');   // darker rim: the pit reads deep
+      dctx = dirt.getContext('2d');
+      dctx.putImageData(r.im, 0, 0);
+      mask = new Uint8Array(dw * dh).fill(1);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      fx.width = Math.round(w * dpr); fx.height = Math.round(h * dpr);
+      fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dirt.style.visibility = 'visible';
+      BR = Math.min(dw, dh) >= 96 ? 5 : 4;
+      // somebody has already started here: a ragged window brushed over the upper jaw and its teeth,
+      // so the pit reads as "a skull lies under this" before anyone touches it
+      const sw = skull.offsetWidth || 280, sh = skull.offsetHeight || 354;
+      skW = sw;
+      const A = -14 * Math.PI / 180, ca = Math.cos(A), sa = Math.sin(A);   // = .pit-skull's rotate(-14deg)
+      const U = 0.70, V = 0.30;                                            // window centre on the sprite: the tooth row
+      const cxD = (w / 2 + (U - 0.5) * sw * ca - (V - 0.5) * sh * sa) / DPX;
+      const cyD = (h / 2 - 0.02 * sh + (U - 0.5) * sw * sa + (V - 0.5) * sh * ca) / DPX;
+      const rx = 0.31 * sw / DPX, ry = 0.15 * sh / DPX, wob = rng(5), Rb = Math.ceil(rx) + 2;
+      for (let y = Math.floor(cyD - Rb); y <= cyD + Rb; y++) for (let x = Math.floor(cxD - Rb); x <= cxD + Rb; x++) {
+        if (x < 2 || y < 2 || x >= dw || y >= dh) continue;
+        const px = x + 0.5 - cxD, py = y + 0.5 - cyD;
+        const d = Math.hypot((px * ca + py * sa) / rx, (-px * sa + py * ca) / ry);
+        if (d < 0.84 + 0.16 * wob() || (d < 1.1 && wob() < 0.14)) { mask[y * dw + x] = 0; dctx.clearRect(x, y, 1, 1); }
+      }
+      // progress counts only what is still buried in the middle of the pit (where the skull lies)
+      total = 0; cleared = 0;
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) if (inCore(x, y) && mask[y * dw + x]) total++;
+      total = Math.max(1, total);
+    }
+
+    function brushAt(cx, cy, R = BR) {
+      for (let dy = -R; dy <= R; dy++) {
+        const dx = Math.round(Math.sqrt(R * R - dy * dy));
+        const y = cy + dy;
+        if (y < 0 || y >= dh) continue;
+        for (let x = cx - dx; x <= cx + dx; x++) {
+          if (x < 0 || x >= dw) continue;
+          const i = y * dw + x;
+          if (!mask[i]) continue;
+          const rim = Math.abs(dx) - Math.abs(x - cx) < 1 || Math.abs(dy) === R;
+          if (rim && ((x * 7 + y * 13 + strokes) % 3 === 0)) continue;   // gritty edge
+          mask[i] = 0;
+          if (inCore(x, y)) cleared++;
+          dctx.clearRect(x, y, 1, 1);
+        }
       }
     }
-  }
-  function spawn(x, y, vx, vy) {
-    if (RM || parts.length > 180) return;
-    for (let k = 0; k < 3; k++) {
-      parts.push({
-        x: x + (Math.random() - 0.5) * 16, y: y + (Math.random() - 0.5) * 16,
-        vx: vx * 0.25 + (Math.random() - 0.5) * 5, vy: -1.5 - Math.random() * 3 + vy * 0.1,
-        life: 18 + Math.random() * 22, c: DIRT[(Math.random() * DIRT.length) | 0], s: Math.random() < 0.7 ? 8 : 4
-      });
+    function spawn(x, y, vx, vy) {
+      if (RM || parts.length > 180) return;
+      for (let k = 0; k < 3; k++) {
+        parts.push({
+          x: x + (Math.random() - 0.5) * 16, y: y + (Math.random() - 0.5) * 16,
+          vx: vx * 0.25 + (Math.random() - 0.5) * 5, vy: -1.5 - Math.random() * 3 + vy * 0.1,
+          life: 18 + Math.random() * 22, c: DIRT[(Math.random() * DIRT.length) | 0], s: Math.random() < 0.7 ? 8 : 4
+        });
+      }
+      if (!fxRaf) fxRaf = requestAnimationFrame(stepFx);
     }
-    if (!fxRaf) fxRaf = requestAnimationFrame(stepFx);
-  }
-  function stepFx() {
-    fctx.clearRect(0, 0, fx.width, fx.height);
-    parts = parts.filter(p => (p.life -= 1) > 0);
-    for (const p of parts) {
-      p.vy += 0.35; p.x += p.vx; p.y += p.vy; p.vx *= 0.97;
-      fctx.fillStyle = p.c;
-      fctx.fillRect(Math.round(p.x / 4) * 4, Math.round(p.y / 4) * 4, p.life < 8 ? 4 : p.s, p.life < 8 ? 4 : p.s);
+    function stepFx() {
+      fctx.clearRect(0, 0, fx.width, fx.height);
+      parts = parts.filter(p => (p.life -= 1) > 0);
+      for (const p of parts) {
+        p.vy += 0.35; p.x += p.vx; p.y += p.vy; p.vx *= 0.97;
+        fctx.fillStyle = p.c;
+        fctx.fillRect(Math.round(p.x / 4) * 4, Math.round(p.y / 4) * 4, p.life < 8 ? 4 : p.s, p.life < 8 ? 4 : p.s);
+      }
+      fxRaf = parts.length ? requestAnimationFrame(stepFx) : 0;
     }
-    fxRaf = parts.length ? requestAnimationFrame(stepFx) : 0;
-  }
-  function progress() {
-    const pc = revealed ? 100 : Math.min(100, Math.round(cleared / total * 100 / NEED));
-    pctEl.textContent = pc + '%';
-    meter.style.width = pc + '%';
-    meterBar.setAttribute('aria-valuenow', String(pc));
-    if (!revealed && cleared / total > NEED) finish();
-  }
-  function finish() {
-    if (revealed || !mask) return;
-    revealed = true; pressing = false; last = null;
-    pit.classList.add('brushing', 'revealed');
-    allBtn.setAttribute('aria-disabled', 'true');
-    const rest = [];
-    for (let i = 0; i < mask.length; i++) if (mask[i]) rest.push(i);
-    for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; }
-    const end = () => {
-      if (!revealed) return;            // reset while the last soil was still falling
-      dirt.style.visibility = 'hidden'; done.hidden = false; progress();
-      pitStatus.textContent = 'Uncovered: a T. rex skull, find No. 000.';
-    };
-    if (RM) { mask.fill(0); end(); return; }
-    let k = 0;
-    const chunk = Math.ceil(rest.length / 14);
-    const step = () => {
-      if (!revealed) return;
-      for (let n = 0; n < chunk && k < rest.length; n++, k++) { mask[rest[k]] = 0; dctx.clearRect(rest[k] % dw, (rest[k] / dw) | 0, 1, 1); }
-      if (k < rest.length) setTimeout(step, 40); else end();
-    };
-    step();
-  }
-  function reset() {
-    revealed = false; pressing = false; last = null; strokes = 0;
-    done.hidden = true; pit.classList.remove('brushing', 'revealed');
-    allBtn.removeAttribute('aria-disabled');
-    parts = []; fctx.clearRect(0, 0, fx.width, fx.height);
-    paintDirt(); progress();
-    pitStatus.textContent = 'The pit is covered with soil again.';
-  }
-  function pos(e) {
-    const b = pit.getBoundingClientRect();
-    return { x: e.clientX - b.left, y: e.clientY - b.top };
-  }
-  function stroke(e) {
-    if (revealed || !mask) return;
-    const p = pos(e);
-    pit.classList.add('brushing');
-    const gx = Math.floor(p.x / DPX), gy = Math.floor(p.y / DPX);
-    if (last) {
-      const steps = Math.max(1, Math.ceil(Math.hypot(gx - last.gx, gy - last.gy) / 2));
-      for (let s = 1; s <= steps; s++) brushAt(Math.round(last.gx + (gx - last.gx) * s / steps), Math.round(last.gy + (gy - last.gy) * s / steps));
-      spawn(p.x, p.y, p.x - last.x, p.y - last.y);
-    } else brushAt(gx, gy);
-    last = { gx, gy, x: p.x, y: p.y };
-    strokes++;
-    if (strokes % 4 === 0) progress();
-  }
-  pit.addEventListener('pointerdown', e => {
-    if (revealed || e.button !== 0) return;           // primary button, a finger or a pen
-    pressing = true; last = null;
-    try { pit.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
-    e.preventDefault();                               // no text selection or image drag while brushing
-    stroke(e);
+    function progress() {
+      const pc = revealed ? 100 : Math.min(100, Math.round(cleared / total * 100 / NEED));
+      pctEl.textContent = pc + '\u00a0%';
+      meter.style.width = pc + '%';
+      meterBar.setAttribute('aria-valuenow', String(pc));
+      if (!revealed && cleared / total > NEED) finish();
+    }
+    function finish() {
+      if (revealed || !mask) return;
+      revealed = true; pressing = false; last = null;
+      pit.classList.add('brushing', 'revealed');
+      allBtn.setAttribute('aria-disabled', 'true');
+      const rest = [];
+      for (let i = 0; i < mask.length; i++) if (mask[i]) rest.push(i);
+      for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; }
+      const end = () => {
+        if (!revealed) return;            // reset while the last soil was still falling
+        dirt.style.visibility = 'hidden'; done.hidden = false; progress();
+        pitStatus.textContent = 'Uncovered: a T. rex skull, find No. 000.';
+        done.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' });   // the whole card and its button on screen
+      };
+      if (RM) { mask.fill(0); end(); return; }
+      let k = 0;
+      const chunk = Math.ceil(rest.length / 14);
+      const step = () => {
+        if (!revealed) return;
+        for (let n = 0; n < chunk && k < rest.length; n++, k++) { mask[rest[k]] = 0; dctx.clearRect(rest[k] % dw, (rest[k] / dw) | 0, 1, 1); }
+        if (k < rest.length) setTimeout(step, 40); else end();
+      };
+      step();
+    }
+    function reset() {
+      revealed = false; pressing = false; last = null; strokes = 0;
+      done.hidden = true; pit.classList.remove('brushing', 'revealed');
+      allBtn.removeAttribute('aria-disabled');
+      parts = []; fctx.clearRect(0, 0, fx.width, fx.height);
+      paintDirt(); progress();
+      pitStatus.textContent = 'The pit is covered with soil again.';
+    }
+    function pos(e) {
+      const b = pit.getBoundingClientRect();
+      return { x: e.clientX - b.left, y: e.clientY - b.top };
+    }
+    function stroke(e) {
+      if (revealed || !mask) return;
+      const p = pos(e);
+      pit.classList.add('brushing');
+      const gx = Math.floor(p.x / DPX), gy = Math.floor(p.y / DPX);
+      if (last) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(gx - last.gx, gy - last.gy) / 2));
+        for (let s = 1; s <= steps; s++) brushAt(Math.round(last.gx + (gx - last.gx) * s / steps), Math.round(last.gy + (gy - last.gy) * s / steps));
+        spawn(p.x, p.y, p.x - last.x, p.y - last.y);
+      } else brushAt(gx, gy);
+      last = { gx, gy, x: p.x, y: p.y };
+      strokes++;
+      if (strokes % 4 === 0) progress();
+    }
+    pit.addEventListener('pointerdown', e => {
+      if (revealed || e.button !== 0) return;           // primary button, a finger or a pen
+      pressing = true; last = null;
+      try { pit.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+      e.preventDefault();                               // no text selection or image drag while brushing
+      if (e.pointerType === 'touch') { fingerAt = pos(e); return; }   // a finger brushes once it moves sideways: an up/down swipe scrolls and never digs
+      stroke(e);
+    });
+    pit.addEventListener('pointermove', e => {
+      if (!pressing) return;                            // plain hovering never brushes
+      if (fingerAt) {
+        const p = pos(e), dx = Math.abs(p.x - fingerAt.x), dy = Math.abs(p.y - fingerAt.y);
+        if (dx < 8 || dx < dy) return;                  // not a sideways stroke (yet)
+        last = { gx: Math.floor(fingerAt.x / DPX), gy: Math.floor(fingerAt.y / DPX), x: fingerAt.x, y: fingerAt.y };
+        fingerAt = null;
+      }
+      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      if (list.length > 1) list.forEach(stroke); else stroke(e);
+    });
+    const up = () => { fingerAt = null; if (!pressing) return; pressing = false; last = null; progress(); };
+    pit.addEventListener('pointerup', up);
+    pit.addEventListener('pointercancel', up);
+    pit.addEventListener('lostpointercapture', up);
+    pit.addEventListener('dragstart', e => e.preventDefault());
+    allBtn.addEventListener('click', () => { if (!revealed) finish(); });
+    resetBtn.addEventListener('click', reset);
+    paintDirt();
+    // a resize or a turned phone keeps what has been brushed: the old mask is laid over the new grid, centred on the skull
+    function repaintKeep() {
+      const old = mask, ow = dw, oh = dh, oc = core, oldSw = skW;   // read before painting: the skull has already changed size
+      paintDirt();
+      if (!old || !strokes || !mask) return;
+      const k = skW / oldSw;
+      // the counted middle moves and scales with the skull too, so the meter keeps its value
+      core = { x0: Math.max(0, dw / 2 + (oc.x0 - ow / 2) * k), x1: Math.min(dw, dw / 2 + (oc.x1 - ow / 2) * k),
+               y0: Math.max(0, dh / 2 + (oc.y0 - oh / 2) * k), y1: Math.min(dh, dh / 2 + (oc.y1 - oh / 2) * k) };
+      total = 0;
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) if (inCore(x, y) && mask[y * dw + x]) total++;
+      total = Math.max(1, total);
+      cleared = 0;
+      for (let y = 0; y < dh; y++) {
+        const oy = Math.round(oh / 2 + (y + 0.5 - dh / 2) / k - 0.5);
+        for (let x = 0; x < dw; x++) {
+          const i = y * dw + x;
+          if (!mask[i]) continue;
+          const ox = Math.round(ow / 2 + (x + 0.5 - dw / 2) / k - 0.5);
+          if (ox < 0 || oy < 0 || ox >= ow || oy >= oh || old[oy * ow + ox]) continue;
+          mask[i] = 0; dctx.clearRect(x, y, 1, 1);
+          if (inCore(x, y)) cleared++;
+        }
+      }
+    }
+    let pitW = pit.clientWidth, pitH = pit.clientHeight;
+    onResize(pit, () => {
+      if (pit.clientWidth < 16 || pit.clientHeight < 16) return;
+      if ((Math.abs(pit.clientWidth - pitW) > 2 || Math.abs(pit.clientHeight - pitH) > 2) && !revealed) {
+        pitW = pit.clientWidth; pitH = pit.clientHeight; repaintKeep(); progress();
+      }
+    });
   });
-  pit.addEventListener('pointermove', e => {
-    if (!pressing) return;                            // plain hovering never brushes
-    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-    if (list.length > 1) list.forEach(stroke); else stroke(e);
-  });
-  const up = () => { if (!pressing) return; pressing = false; last = null; progress(); };
-  pit.addEventListener('pointerup', up);
-  pit.addEventListener('pointercancel', up);
-  pit.addEventListener('lostpointercapture', up);
-  pit.addEventListener('dragstart', e => e.preventDefault());
-  allBtn.addEventListener('click', () => { if (!revealed) finish(); });
-  resetBtn.addEventListener('click', reset);
-  paintDirt();
-  let pitW = pit.clientWidth, pitH = pit.clientHeight;
-  new ResizeObserver(() => {
-    if (pit.clientWidth < 16 || pit.clientHeight < 16) return;
-    if ((Math.abs(pit.clientWidth - pitW) > 2 || Math.abs(pit.clientHeight - pitH) > 2) && !revealed) {
-      pitW = pit.clientWidth; pitH = pit.clientHeight; paintDirt(); progress();
-    }
-  }).observe(pit);
 })();
