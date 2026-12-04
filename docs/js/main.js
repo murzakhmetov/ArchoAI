@@ -1009,9 +1009,12 @@
       // a few steps back from the trench lip, so their faces still show above a short phone's fold
       const mascW = Math.round(Math.min(200, cssW * 0.5, cssW - 178));
       const mascLeftCss = cssW - 6 - mascW;
-      const bldX = Math.round((mascLeftCss + mascW * 0.5) / PX);
+      // the sunset and a small dome-and-portal fill the strip of open sky between the scanner's solar roof
+      // (it ends 44 px right of the crate's left edge) and the first helmet, under the buttons
+      const gapL = 2 + 44, gapR = Math.round((mascLeftCss + mascW * 0.12) / PX);
+      const bldX = Math.round((gapL + gapR) / 2);
       const yF = cut - 22;
-      C_ = { sunX: bldX + 4, sunR: 11, bldX, bs: 0.72, scanX: 2, gy: yF - 1, mgy: yF - 14, mascW, mascLeftCss,
+      C_ = { sunX: bldX + 2, sunR: 11, bldX, bs: 0.45, bby: hY - 1, scanX: 2, gy: yF - 1, mgy: yF - 14, mascW, mascLeftCss,
         trench: { xFL: 4, xFR: W - 4, yF, xNL: -8, xNR: W + 8, yN: cut - 2, dF: 10, dN: 13 }, heap: null };
     }
 
@@ -1055,7 +1058,7 @@
       const t = ridge(x);
       for (let y = t; y < hY; y++) land.p(x, y, y === t && Math.abs(x - sun.x) < sun.r * 2.4 ? '#E39A80' : (y === t ? '#C27C7E' : '#AE6A74'));
     }
-    drawBuilding(land, C_.bldX, ridge(C_.bldX) + 2, C_.bs, '#86495F', '#A55F70', '#F2B08A');
+    drawBuilding(land, C_.bldX, C_.bby || ridge(C_.bldX) + 2, C_.bs, '#86495F', '#A55F70', '#F2B08A');   // bby: on a phone it stands on the horizon, its towers clear of the buttons
     // plain (dithered depth bands)
     for (let y = hY; y < cut; y++) {
       const t = (y - hY) / (cut - hY);
@@ -1426,6 +1429,7 @@
     chipMenu.hidden = !open;
     if (open) setMenu(false);
     if (!open && focusBack) chipBtn.focus();
+    if (!open) idleTuck();
   }
   burger.addEventListener('click', () => setMenu(!menuOpen()));
   menu.addEventListener('click', e => { if (e.target.closest('a')) setMenu(false); });
@@ -1467,16 +1471,30 @@
   const sections = [...new Set(navLinks.map(a => a.getAttribute('href').slice(1)))].map(id => document.getElementById(id)).filter(Boolean)
     .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));   // page order: the deepest one passed wins
   let lastD = -1, lastName = '', lastCur = null;
-  // the chip tucks away while you dig down and comes back when you scroll up (not during a jump, not while in use)
-  let lastY = window.scrollY, tuckAcc = 0, jumpUntil = 0;
+  // the chip tucks away while you dig down and comes back when you scroll up (not during a jump, not while in use);
+  // a moment after you stop, or after a jump lands, it tucks away again, so it never stays on top of the text you read
+  let lastY = window.scrollY, tuckAcc = 0, jumpUntil = 0, idleT = 0;
+  const canHover = window.matchMedia('(hover: hover)');
+  const keyFocusIn = el => { try { return !!el.querySelector(':focus-visible'); } catch (_) { return el.contains(document.activeElement); } };
+  const chipInUse = () => !chipMenu.hidden || keyFocusIn(chipWrap) || (canHover.matches && chipWrap.matches(':hover'));
+  function idleTuck() {
+    clearTimeout(idleT);
+    idleT = setTimeout(() => {
+      if (performance.now() < jumpUntil) idleTuck();
+      else if (!chipInUse()) { tuckAcc = 0; chipWrap.classList.add('tucked'); }
+    }, 1800);
+  }
   function tuckChip(y) {
     const dy = y - lastY; lastY = y;
-    if (!chipMenu.hidden || chipWrap.contains(document.activeElement) || performance.now() < jumpUntil) { tuckAcc = 0; chipWrap.classList.remove('tucked'); return; }
+    idleTuck();
+    if (chipInUse() || performance.now() < jumpUntil) { tuckAcc = 0; chipWrap.classList.remove('tucked'); return; }
     tuckAcc = (dy > 0) === (tuckAcc > 0) ? tuckAcc + dy : dy;
     if (tuckAcc > 24) chipWrap.classList.add('tucked');
     else if (tuckAcc < -24) chipWrap.classList.remove('tucked');
   }
   chipWrap.addEventListener('focusin', () => chipWrap.classList.remove('tucked'));
+  chipWrap.addEventListener('focusout', idleTuck);
+  chipWrap.addEventListener('mouseleave', idleTuck);
   function onScroll() {
     const y = window.scrollY, vh = window.innerHeight;
     topbar.classList.toggle('solid', y > 40);
@@ -1558,6 +1576,13 @@
   guard('screen viewer', () => {
     const row = $('.imprints'), viewer = $('#viewer'), viewerPhone = $('#viewerPhone'), viewerTitle = $('#viewerTitle'), viewerClose = $('#viewerClose');
     if (!row) return;
+    // Tab onto a screen the sideways row (below 1024 px) shows only in part: bring the whole screen into view
+    row.addEventListener('focusin', e => {
+      const li = e.target.closest('.imprint');
+      if (!li || row.scrollWidth <= row.clientWidth + 1) return;
+      try { if (!e.target.matches(':focus-visible')) return; } catch (_) { /* no :focus-visible: scroll it anyway */ }
+      li.scrollIntoView({ inline: 'start', block: 'nearest', behavior: RM ? 'auto' : 'smooth' });
+    });
     // the four screens load before the row is reached, so a swipe never shows an empty phone
     if ('IntersectionObserver' in window) {
       const lio = new IntersectionObserver(es => {
@@ -1569,7 +1594,7 @@
     }
     if (!viewer || typeof viewer.showModal !== 'function') return;     // no <dialog>: the link opens the image itself
     let opener = null;
-    // a screen taller than the window scrolls inside the dialog; the title bar turns solid while it does
+    // a screen taller than the window scrolls inside the dialog; the solid title bar casts a shadow while it does
     const markScrolled = () => viewer.classList.toggle('scrolled', viewer.scrollTop > 0);
     viewer.addEventListener('scroll', markScrolled, { passive: true });
     $$('a.phone', row).forEach(a => a.addEventListener('click', e => {
@@ -1581,6 +1606,9 @@
       viewerPhone.textContent = ''; viewerPhone.appendChild(img);
       viewerTitle.textContent = tag ? tag.textContent : 'App screen';
       opener = a;
+      // a classic scrollbar (Windows, Linux) keeps its room while the page is locked, so nothing behind the backdrop slides sideways
+      docEl.classList.toggle('gutter', window.innerWidth - docEl.clientWidth > 1);
+      docEl.classList.add('viewing');                // the page behind stays put (a wheel over the backdrop moved it)
       viewer.showModal();
       viewer.scrollTop = 0; markScrolled();
       viewerClose.focus({ preventScroll: true });
@@ -1592,7 +1620,14 @@
       if (x >= 0 && y >= 0 && x < r.width && y < r.height && (x >= viewer.clientLeft + viewer.clientWidth || y >= viewer.clientTop + viewer.clientHeight)) return;
       viewer.close();
     });
-    viewer.addEventListener('close', () => { if (opener) opener.focus({ preventScroll: true }); opener = null; });
+    viewer.addEventListener('close', () => {
+      docEl.classList.remove('viewing');
+      if (!opener) return;
+      opener.focus({ preventScroll: true });
+      const r = opener.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight) opener.scrollIntoView({ block: 'nearest' });   // a page that moved anyway (no scroll lock)
+      opener = null;
+    });
   });
 
   /* ------------------------------------------------------------------
@@ -1698,7 +1733,7 @@
     }
     function progress() {
       const pc = revealed ? 100 : Math.min(100, Math.round(cleared / total * 100 / NEED));
-      pctEl.textContent = pc + '\u00a0%';
+      pctEl.textContent = pc + '%';
       meter.style.width = pc + '%';
       meterBar.setAttribute('aria-valuenow', String(pc));
       if (!revealed && cleared / total > NEED) finish();
