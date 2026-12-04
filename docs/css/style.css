@@ -1008,6 +1008,7 @@ kbd {
 .profile a:hover span { background: var(--gold); }
 .profile .here > span { background: var(--orange); }
 .fine { grid-column: 1 / -1; width: fit-content; max-width: 100%; margin-top: 8px; font: 400 16px/1.5 var(--ui); color: #D9C3A8; }
+.copy-sign { font: 400 16px/1 var(--px); vertical-align: -3px; }   /* Tiny5 draws © as a bare "c" */
 
 /* ==========================================================
    RESPONSIVE

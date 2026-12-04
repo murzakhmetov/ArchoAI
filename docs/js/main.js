@@ -900,13 +900,13 @@
       }
     }
     for (let i = 0; i < 9; i++) { const x = hx - hw + 4 + ((i * 37) % (hw * 2 - 8)), y = hy - 1 - ((i * 13) % Math.max(2, Math.round(hh * 0.5))); if (tops[x] !== undefined && y > tops[x] + 1) { r.p(x, y, '#B88A62'); r.p(x + 1, y, '#4E2E1C'); } }
-    // shovel stuck in the top of the heap: on the middle bump, or on the right one if the handle
+    // shovel stuck in the top of the heap: on the middle bump, or further right if the handle
     // would poke out from behind the hero buttons (H_.avoid, in scene pixels); else it is left out
     const A = H_.avoid, clear = x => {
       const y = (tops[x] || hy - hh) + 1;
       return !A || x + 10 < A.l - 3 || x - 3 > A.r + 3 || y + 3 < A.t - 3 || y - 21 > A.b + 3;
     };
-    const sx = [hx + 2, hx + Math.round(hw * 0.5)].find(clear);
+    const sx = [hx + 2, hx + Math.round(hw * 0.5), hx + Math.round(hw * 0.75)].find(clear);
     if (sx !== undefined) {
       const sy = (tops[sx] || hy - hh) + 1;
       r.line(sx - 1, sy - 1, sx + 6, sy - 18, '#2A1A12');
@@ -926,16 +926,21 @@
     r.line(bx, by - 9, bx + 2, by - 12, '#2A1A12'); r.hl(bx + 3, bx + 5, by - 13, '#2A1A12'); r.line(bx + 6, by - 12, bx + 8, by - 9, '#2A1A12');
   }
 
-  // an element's box in scene pixels (relative to the hero)
-  const sceneRect = (el, hb, PX) => {
-    if (!el) return null;
-    const b = el.getBoundingClientRect();
-    return { l: (b.left - hb.left) / PX, r: (b.right - hb.left) / PX, t: (b.top - hb.top) / PX, b: (b.bottom - hb.top) / PX };
+  // the box around some elements, in scene pixels (relative to the hero)
+  const sceneRect = (els, hb, PX) => {
+    const bs = [...els].map(el => el.getBoundingClientRect()).filter(b => b.width && b.height);
+    if (!bs.length) return null;
+    return { l: (Math.min(...bs.map(b => b.left)) - hb.left) / PX, r: (Math.max(...bs.map(b => b.right)) - hb.left) / PX,
+      t: (Math.min(...bs.map(b => b.top)) - hb.top) / PX, b: (Math.max(...bs.map(b => b.bottom)) - hb.top) / PX };
   };
 
+  // the hero buttons' size depends on the pixel font; the scene keeps its shovel clear of them
+  const ctaSig = () => [...copyEl.querySelectorAll('.hero-cta .btn')].map(b => b.offsetWidth + 'x' + b.offsetHeight).join();
+  let laidCta = '';
   function layoutHero() {
     const cssW = hero.clientWidth, cssH = hero.clientHeight;
     if (!cssW || !cssH) return;
+    laidCta = ctaSig();
     // wide (>= 1024): copy on the left, the dig site on the right of the same first screen
     // tablet / phone: copy on top, the dig site in a band below it
     const wide = cssW >= 1024, phone = cssW < 641, tablet = !wide && !phone;
@@ -965,7 +970,7 @@
       const yF = hY + Math.round(ground * 0.3);
       C_ = { sunX: bldX + 2, sunR: Math.round(12 + 5 * bs), bldX, bs, scanX, gy: yF - 1, mascW, mascLeftCss,
         trench: { xFL: scanX - 14, xFR: W - 3, yF, xNL: scanX - 30, xNR: W + 12, yN: cut - 4, dF: 18, dN: 26 },
-        heap: cssW >= 1280 ? { x: scanX - 60, y: cut - 2, w: 22, h: 15, avoid: sceneRect(copyEl.querySelector('.hero-cta'), hb, PX) } : null };
+        heap: cssW >= 1280 ? { x: scanX - 60, y: cut - 2, w: 22, h: 15, avoid: sceneRect(copyEl.querySelectorAll('.hero-cta .btn'), hb, PX) } : null };
     } else if (tablet) {
       const mascW = Math.round(Math.min(260, cssW * 0.3));
       const mascLeftCss = cssW - Math.max(24, Math.round(cssW * 0.05)) - mascW;
@@ -1309,6 +1314,7 @@
     clearTimeout(rzT); rzT = setTimeout(layoutHero, S ? 120 : 0);
   }).observe(hero);
   layoutHero();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (ctaSig() !== laidCta) layoutHero(); });
   if ('IntersectionObserver' in window) new IntersectionObserver(es => { heroVisible = es[es.length - 1].isIntersecting; ensureLoop(); }).observe(hero);
   if (cam) {
     sizeCam();
