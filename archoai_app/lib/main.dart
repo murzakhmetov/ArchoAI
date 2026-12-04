@@ -7,7 +7,6 @@ import 'screens/auth/auth_gate.dart';
 
 import 'services/backend_service.dart';
 import 'services/language_service.dart';
-import 'widgets/server_notices.dart';
 import 'widgets/server_picker.dart';
 
 Future<void> main() async {
@@ -85,7 +84,7 @@ class ArchoAIApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.darkTheme,
           locale: LanguageService.instance.locale,
-          home: const ServerNotices(child: AuthGate()),
+          home: const AuthGate(),
         );
       },
     );

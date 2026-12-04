@@ -87,6 +87,7 @@ class AccountMirror {
   /// Supabase answers "invalid credentials" both for a wrong password and for
   /// an e-mail it does not know. Registering in the wrong-password case is
   /// harmless: the server refuses an e-mail that is already taken.
+  @visibleForTesting
   static bool isUnknownAccount(AuthException e) =>
       e.code == 'invalid_credentials' || e.message.toLowerCase().contains('invalid login credentials');
 }

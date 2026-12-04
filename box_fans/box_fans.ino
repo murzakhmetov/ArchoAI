@@ -1,21 +1,27 @@
-// ArchoAI "Box": ESP32 + DHT sensor + fans, synced with Firebase Realtime Database.
+// ArchoAI "Box": ESP32 + DHT sensor + fans.
 //
-// Database layout (the app reads and writes the same names, see
-// archoai_app/lib/models/box_data.dart):
-//   /box/telemetry  this board writes (PUT every TELEMETRY_INTERVAL_MS)
-//     {"temperature":23.4,"humidity":55.0,"fan_on":true,"fan_power":60,
-//      "mode":"auto","updated_at":{".sv":"timestamp"}}
-//   /box/control    the app writes, this board reads (GET every CONTROL_INTERVAL_MS)
-//     {"mode":"auto"|"manual","enabled":true,"power":0-100}
+// Readings go to Supabase, the fans go through Firebase Realtime Database:
 //
-// Default is auto: the board sets the fan power from its own sensor. When the
-// app sets mode "manual", the board applies "enabled" and "power" instead.
-// No control node, a bad answer or a long network loss also mean auto.
+//   Supabase  POST <SUPABASE_URL>/rest/v1/box_data        every READINGS_INTERVAL_MS
+//             {"temperature":23.4,"humidity":55.0}
+//             Only these two columns: the server sets id and created_at, and refuses
+//             values outside the sensor ranges or more than one row per 2 seconds
+//             (migration supabase/migrations/20261203000003_box_data.sql).
+//
+//   Firebase  PUT <FIREBASE_URL>/box/state.json             every STATE_INTERVAL_MS
+//             {"fan_on":true,"fan_power":60,"mode":"auto","updated_at":{".sv":"timestamp"}}
+//             GET <FIREBASE_URL>/box/control.json           every CONTROL_INTERVAL_MS
+//             {"mode":"auto"|"manual","enabled":true,"power":0-100}   (written by the app)
+//
+// Default is auto: the board sets the fan power from its own sensor. When the app sets
+// mode "manual", the board applies "enabled" and "power" instead. No control node, a bad
+// answer or 60 s without an answer from Firebase also mean auto.
 //
 // Libraries: "DHT sensor library" (Adafruit), "ArduinoJson" 7.x (Benoit Blanchon).
 // Board: ESP32 Arduino core 2.x or 3.x.
 
 #include <WiFi.h>
+#include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -24,8 +30,20 @@
 // === Config ===
 #define WIFI_SSID      "YOUR_WIFI"
 #define WIFI_PASSWORD  "YOUR_PASSWORD"
-// No trailing slash. Add "?auth=<token>" handling below if the rules need auth.
+
+// Supabase server for the readings. Pick ONE (the app shows Box readings from the server
+// it is connected to; server/replicate.py does not copy box_data between servers):
+//   Raspberry Pi (ESP32 on the Pi's Wi-Fi): "http://10.226.234.214:54321" and the Pi's
+//     publishable key (SUPABASE_KEY in archoai_app/.env, the same key as monitoring.cpp).
+//   Cloud project: "https://wvhdhfddtusppjmsgmvn.supabase.co" and that project's
+//     publishable key (sb_publishable_...). Never a secret key.
+#define SUPABASE_URL   "http://YOUR-SUPABASE-SERVER:54321"
+#define SUPABASE_KEY   "sb_publishable_YOUR_KEY"
+
+// Firebase Realtime Database of the fans. No trailing slash.
 #define FIREBASE_URL   "https://wro-final-default-rtdb.asia-southeast1.firebasedatabase.app"
+// Only when the database rules require auth: an ID token or database secret. Empty = none.
+#define FIREBASE_AUTH  ""
 
 #define DHT_PIN    26
 #define DHT_TYPE   DHT11          // DHT22 if you use that sensor
@@ -41,14 +59,19 @@
 #define AUTO_HUM_HIGH    70.0     // %:   >= this, fans at 100 %
 #define AUTO_HUM_MID     60.0     // %:   >= this, fans at 60 %
 
-#define TELEMETRY_INTERVAL_MS   5000
+#define READINGS_INTERVAL_MS    5000    // Supabase allows one row per 2 s
+#define STATE_INTERVAL_MS       5000
 #define CONTROL_INTERVAL_MS     2000
 #define CONTROL_STALE_MS        60000   // no answer this long: back to auto
 #define SENSOR_STALE_MS         30000   // no good DHT read this long: sensor counts as lost
 #define WIFI_RETRY_MS           10000
 
 DHT dht(DHT_PIN, DHT_TYPE);
-WiFiClientSecure tls;
+// One client per server: HTTPClient keeps a connection open for reuse, and a
+// shared client would send the next request to the previous host.
+WiFiClient plain;               // http:// Supabase (the Pi on the local network)
+WiFiClientSecure tlsFirebase;   // https:// Firebase
+WiFiClientSecure tlsSupabase;   // https:// Supabase cloud
 
 struct Control {
   bool manual = false;
@@ -58,7 +81,8 @@ struct Control {
 
 Control control;
 unsigned long lastControlOk = 0;
-unsigned long lastTelemetry = 0;
+unsigned long lastReadings = 0;
+unsigned long lastState = 0;
 unsigned long lastControlPoll = 0;
 unsigned long lastWifiRetry = 0;
 unsigned long lastSensorOk = 0;
@@ -67,6 +91,17 @@ float temperature = NAN;
 float humidity = NAN;
 bool fanOn = false;
 int fanPower = 0;
+
+bool beginSupabase(HTTPClient &http, const String &url) {
+  if (url.startsWith("https://")) return http.begin(tlsSupabase, url);
+  return http.begin(plain, url);
+}
+
+String firebaseUrl(const char *path) {
+  String url = String(FIREBASE_URL) + path;
+  if (strlen(FIREBASE_AUTH) > 0) url += String("?auth=") + FIREBASE_AUTH;
+  return url;
+}
 
 void fanWrite(int percent) {
   percent = constrain(percent, 0, 100);
@@ -103,7 +138,7 @@ void applyFans() {
 // GET /box/control.json. Answer "null" (no node yet) means auto.
 void pollControl() {
   HTTPClient http;
-  http.begin(tls, String(FIREBASE_URL) + "/box/control.json");
+  http.begin(tlsFirebase, firebaseUrl("/box/control.json"));
   int code = http.GET();
   if (code == 200) {
     String body = http.getString();
@@ -131,11 +166,9 @@ void pollControl() {
   http.end();
 }
 
-// PUT /box/telemetry.json: replaces the node, so stale fields never linger.
-void sendTelemetry() {
+// PUT /box/state.json: the real fan state, shown by the app.
+void sendFanState() {
   JsonDocument doc;
-  if (!isnan(temperature)) doc["temperature"] = roundf(temperature * 10) / 10.0;
-  if (!isnan(humidity))    doc["humidity"]    = roundf(humidity * 10) / 10.0;
   doc["fan_on"]    = fanOn;
   doc["fan_power"] = fanPower;
   doc["mode"]      = manualActive() ? "manual" : "auto";
@@ -144,10 +177,37 @@ void sendTelemetry() {
   serializeJson(doc, body);
 
   HTTPClient http;
-  http.begin(tls, String(FIREBASE_URL) + "/box/telemetry.json");
+  http.begin(tlsFirebase, firebaseUrl("/box/state.json"));
   http.addHeader("Content-Type", "application/json");
   int code = http.PUT(body);
-  Serial.printf("[telemetry] %d %s\n", code, body.c_str());
+  Serial.printf("[fans] %d %s\n", code, body.c_str());
+  http.end();
+}
+
+// POST /rest/v1/box_data: one reading. Skipped while the sensor is lost (no fake numbers).
+void sendReadings() {
+  if (isnan(temperature) || isnan(humidity)) return;
+  JsonDocument doc;
+  doc["temperature"] = roundf(temperature * 10) / 10.0;
+  doc["humidity"]    = roundf(humidity * 10) / 10.0;
+  String body;
+  serializeJson(doc, body);
+
+  HTTPClient http;
+  beginSupabase(http, String(SUPABASE_URL) + "/rest/v1/box_data");
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("apikey", SUPABASE_KEY);
+  http.addHeader("Authorization", String("Bearer ") + SUPABASE_KEY);
+  http.addHeader("Prefer", "return=minimal");
+  int code = http.POST(body);
+  if (code >= 200 && code < 300) {
+    Serial.printf("[supabase] %d %s\n", code, body.c_str());
+  } else if (code < 0) {
+    Serial.printf("[supabase] request failed: %s\n", http.errorToString(code).c_str());
+  } else {
+    // 401: wrong key; 42501 in the body: value out of range; 54001: more than one row per 2 s
+    Serial.printf("[supabase] HTTP %d: %s\n", code, http.getString().c_str());
+  }
   http.end();
 }
 
@@ -164,8 +224,9 @@ void setup() {
   fanWrite(0);
 
   // Skips certificate checks: simple, but anyone able to spoof DNS on this
-  // network could feed fake commands. Use tls.setCACert(...) for production.
-  tls.setInsecure();
+  // network could feed fake commands. Use setCACert(...) on both clients for production.
+  tlsFirebase.setInsecure();
+  tlsSupabase.setInsecure();
 
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   unsigned long start = millis();
@@ -183,8 +244,8 @@ void loop() {
     humidity = h;
     lastSensorOk = now;
   } else if (now - lastSensorOk >= SENSOR_STALE_MS) {
-    // Sensor lost: drop the old values, so auto mode ventilates and the app
-    // gets no frozen readings with a fresh timestamp.
+    // Sensor lost: drop the old values, so auto mode ventilates and no frozen
+    // readings are sent.
     temperature = NAN;
     humidity = NAN;
   }
@@ -202,9 +263,14 @@ void loop() {
 
   applyFans();   // runs offline too: auto mode keeps working without WiFi
 
-  if (online && now - lastTelemetry >= TELEMETRY_INTERVAL_MS) {
-    lastTelemetry = now;
-    sendTelemetry();
+  if (online && now - lastState >= STATE_INTERVAL_MS) {
+    lastState = now;
+    sendFanState();
+  }
+
+  if (online && now - lastReadings >= READINGS_INTERVAL_MS) {
+    lastReadings = now;
+    sendReadings();
   }
 
   delay(200);

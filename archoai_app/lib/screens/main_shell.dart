@@ -15,12 +15,13 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = const [
-    DashboardScreen(),
-    ArtifactsScreen(),
-    AiChatScreen(),
-    ProfileScreen(),
-  ];
+  // Rebuilt with the index: the dashboard polls its BOX tab only while it is on screen.
+  List<Widget> get _screens => [
+        DashboardScreen(visible: _currentIndex == 0),
+        const ArtifactsScreen(),
+        const AiChatScreen(),
+        const ProfileScreen(),
+      ];
 
   @override
   Widget build(BuildContext context) {

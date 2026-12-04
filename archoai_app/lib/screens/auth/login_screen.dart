@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
-import '../../services/auth_failover.dart' show AuthAction;
 import '../../services/supabase_service.dart';
+import '../../services/auth_error_text.dart';
 import '../../widgets/neon_button.dart';
 import '../../widgets/server_picker.dart';
-import '../../widgets/server_notices.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -58,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(authErrorText(e, AuthAction.signIn)),
+            content: Text(authErrorText('Login failed', e)),
             backgroundColor: AppColors.red.withValues(alpha: 0.9),
           ),
         );
@@ -81,45 +81,8 @@ class _LoginScreenState extends State<LoginScreen>
               children: [
                 const SizedBox(height: 60),
 
-                // Logo area
-                Center(
-                  child: Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          AppColors.cyan.withValues(alpha: 0.2),
-                          AppColors.background,
-                        ],
-                      ),
-                      border: Border.all(
-                        color: AppColors.cyan.withValues(alpha: 0.3),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.architecture_rounded,
-                      color: AppColors.cyan,
-                      size: 36,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Title
-                const Center(
-                  child: Text(
-                    'ARCHOAI',
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 6,
-                    ),
-                  ),
-                ),
+                // Logo
+                const Center(child: AppLogo(width: 280)),
                 const SizedBox(height: 8),
                 Center(
                   child: Text(

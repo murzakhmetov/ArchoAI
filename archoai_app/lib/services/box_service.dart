@@ -8,8 +8,10 @@ import '../models/box_data.dart';
 const String defaultFirebaseDbUrl =
     'https://wro-final-default-rtdb.asia-southeast1.firebasedatabase.app';
 
-/// Reads and writes the Box nodes through the Firebase Realtime Database REST
-/// API, so the app needs no native Firebase setup (google-services.json).
+/// Reads the fan state and writes fan commands of the Box unit through the
+/// Firebase Realtime Database REST API, so the app needs no native Firebase
+/// setup (google-services.json). The Box readings are in Supabase
+/// (BoxReadingsSource).
 class BoxService {
   BoxService({
     String? databaseUrl,
@@ -45,11 +47,11 @@ class BoxService {
         queryParameters: authToken == null ? null : {'auth': authToken!},
       );
 
-  /// Telemetry and control in one request.
-  Future<BoxSnapshot> fetch() async {
+  /// Fan state and control in one request.
+  Future<FanSnapshot> fetch() async {
     final response = await _client.get(_uri('box')).timeout(timeout);
     _check(response, 'read');
-    return BoxSnapshot.fromJson(jsonDecode(response.body));
+    return FanSnapshot.fromJson(jsonDecode(response.body));
   }
 
   /// Writes the fan command; the ESP32 picks it up on its next poll.

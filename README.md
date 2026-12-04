@@ -64,8 +64,7 @@ The project website lives in [`docs/`](docs/): `index.html`, `css/style.css`, `j
 | Both | the Pi as above, plus `SUPABASE_FALLBACK_URL=https://<ref>.supabase.co` + `SUPABASE_FALLBACK_KEY` (the cloud's publishable key) | on both servers |
 
 How "both" works:
-- **One server at a time per client.** The app and the scanner scripts use the first server when it answers an authenticated request within 2.5 s, otherwise the second one (Pi on the local Wi-Fi, cloud everywhere else). The app gives an https server (the cloud) up to 6 s, since mobile data can be slow to start. `SUPABASE_SERVER=primary` or `fallback` forces one. In the app, **Profile → Server** (also on the sign-in screen) switches on the device.
-- **The app moves when its server stops answering.** If the server in use can't be reached at sign-in or registration, the app signs in on the other server and moves there until the next start. In Auto it also checks again each time it comes back to the foreground, and moves only if the server in use fails twice and the other one answers. The password only goes to an https server: when the other server is the Pi on plain HTTP, the app moves there and you sign in again (`archoai_app/lib/services/auth_failover.dart`).
+- **One server at a time per client.** The app and the scanner scripts use the first server when it answers an authenticated request within 2.5 s, otherwise the second one (Pi on the local Wi-Fi, cloud everywhere else). `SUPABASE_SERVER=primary` or `fallback` forces one. In the app, **Profile → Server** (also on the sign-in screen) switches on the device.
 - **Data is copied by the Pi.** Every client writes only to the server it uses. `server/replicate.py` on the Pi copies sensor readings, artifacts, photos and 3D models both ways every 2 minutes. It stays off until `server/replica.env` holds the cloud URL and the cloud's **secret** key (see [`server/README.md`](server/README.md)). Without it, the two servers are not kept in sync.
 - **Accounts are per server.** Signing in on the Pi also signs in (or registers) on the cloud with the same e-mail and password, so a later switch to the cloud starts signed in; a cloud project that requires e-mail confirmation asks for it once. The other way round the app never sends a password in the background: the Pi's plain-HTTP address could belong to anybody on another network. After moving to the Pi, sign in there once.
 - **The ESP32** posts to the one address in `monitoring.cpp`. With both servers, keep the Pi there.
@@ -131,9 +130,21 @@ Behaviour worth knowing:
 - Reading a task and uploading or downloading files are retried with backoff on network errors, `429` and `5xx`.
 
 ### IoT Monitoring
-1. Compile and flash `monitoring.cpp` using the Arduino IDE or PlatformIO.
-2. Ensure you have the `Adafruit_SSD1306`, `DHT`, and `WiFi` libraries installed.
-3. `SUPABASE_URL` and `SUPABASE_KEY` in the source point at the Pi server. Set `WIFI_SSID` / `WIFI_PASSWORD` to the Wi-Fi network the Pi is on.
+The board measures five values; the app shows each of them with a 24 h chart (Dashboard: **Air** and **Soil**).
+
+| Value | Sensor | ESP32 pin | Column |
+| --- | --- | --- | --- |
+| Air temperature, °C | DHT11 | GPIO26 | `temperature` |
+| Air humidity, % | DHT11 | GPIO26 | `humidity` |
+| Air quality, ppm (CO2 equivalent) | MQ-135 (AO, through a divider with a 5 V module) | GPIO34 | `air_ppm` (+ raw value in `air_quality`) |
+| Soil moisture, % | capacitive soil moisture sensor v1.2 (3.3 V) | GPIO35 | `soil_moisture` |
+| Soil temperature, °C | DS18B20 waterproof probe, 4.7 kOhm pull-up to 3.3 V | GPIO4 | `soil_temperature` |
+
+1. Compile and flash `monitoring.cpp` using the Arduino IDE or PlatformIO (`bash server/esp32.sh upload` on the Pi).
+2. Ensure you have the `Adafruit_SSD1306`, `DHT`, `OneWire`, `DallasTemperature` and `WiFi` libraries installed.
+3. Calibrate once with the serial monitor (115200 baud): `SOIL_RAW_DRY` / `SOIL_RAW_WET` (raw value in dry air and in water) and `MQ135_R0_KOHM` (the "R0 for 420 ppm" value printed outdoors after the sensor has warmed up). A sensor that is not connected is sent as `null` and the app shows `--`.
+4. Apply migration `supabase/migrations/20261128000003_soil_and_air_ppm.sql` on every server first (`supabase migration up` on the Pi); until then the server refuses the new fields.
+5. `SUPABASE_URL` and `SUPABASE_KEY` in the source point at the Pi server. Set `WIFI_SSID` / `WIFI_PASSWORD` to the Wi-Fi network the Pi is on.
 
 ---
 
@@ -141,7 +152,7 @@ Behaviour worth knowing:
 
 The whole backend lives in [`supabase/`](supabase/README.md) as plain SQL migrations plus `config.toml`, so no hand-written `create table` is needed:
 
-- **Tables:** `artifacts` (`id`, `name`, `image_path`, `model_url`, `local_model_path`, `created_at`, `updated_at`, `status`, `type`, `material`, `era`, `purpose`, `condition`, `crack_percentage`, `tripo_task_id`, `model_file_id`) and `sensor_data` (`id`, `temperature`, `humidity`, `air_quality`, `created_at`), with row level security and realtime; `artifacts` has CHECK constraints, and the value ranges of `sensor_data` are enforced by an insert policy. The first migration, `20260101000000_baseline_tables.sql`, creates the original tables on a fresh project.
+- **Tables:** `artifacts` (`id`, `name`, `image_path`, `model_url`, `local_model_path`, `created_at`, `updated_at`, `status`, `type`, `material`, `era`, `purpose`, `condition`, `crack_percentage`, `tripo_task_id`, `model_file_id`) and `sensor_data` (`id`, `temperature` and `humidity` of the air, `air_quality` (raw MQ-135 value), `air_ppm`, `soil_moisture`, `soil_temperature`, `created_at`), with row level security and realtime; `artifacts` has CHECK constraints, and the value ranges of `sensor_data` are enforced by an insert policy. The first migration, `20260101000000_baseline_tables.sql`, creates the original tables on a fresh project.
 - **Model batches:** buckets `models-01` to `models-04` (public, 50 MB per file, `.glb` only) are filled in order. `pick_model_bucket(size)` returns the first batch with room, `register_model_file()` records each file in `model_files`, and a global cap (20 GB on the Pi, enforced by storage policies for every bucket) stops uploads before the SD card is full.
 - **Buckets do not add capacity.** The batches are a logical split of the cap. For more room (a larger card), raise `app_limits.storage_total_cap_bytes` and the capacities in `model_buckets`.
 - **Where it runs:** on the Raspberry Pi (`server/README.md`): `bash server/setup.sh` starts the stack, applies every file of `supabase/migrations/` and creates the buckets from `config.toml`; a new migration is applied with `supabase migration up`. On the Pi the storage cap is 20 GB (migration `20261126000001_pi_local_server.sql`) instead of the cloud's 900 MB. `bash supabase/tests/smoke.sh` (33 policy checks) and `python3 supabase/tests/migration_drift.py` run against the Pi by default; `REMOTE=<ref>` / `--ref <ref>` still target a cloud project. Details and the list of open security decisions are in [`supabase/README.md`](supabase/README.md).

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/sensor_data.dart';
+import '../../models/sensor_metric.dart';
+import '../../services/box_readings_service.dart';
 import '../../services/box_service.dart';
-import '../../services/supabase_service.dart';
+import '../../services/spike_data_source.dart';
 import '../../widgets/metric_card.dart';
 import '../chat/ai_chat_screen.dart';
 import '../../widgets/glass_card.dart';
@@ -26,14 +29,30 @@ bool isDeviceOnline(DateTime? latest, {DateTime? now}) {
   return age >= -_clockSkewTolerance && age < _deviceOnlineThreshold;
 }
 
-/// Spike: the existing sensor unit (Supabase). Box: the ESP32 with fans (Firebase).
+/// Spike: the ESP32 monitor (air and soil, Supabase). Box: the ESP32 with fans
+/// (readings in Supabase, fan control in Firebase).
 enum DashboardTab { spike, box }
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, this.boxService});
+  const DashboardScreen({
+    super.key,
+    this.visible = true,
+    this.boxService,
+    this.boxReadings,
+    this.spikeData,
+  });
 
-  /// Firebase client of the Box tab; tests pass a fake one.
+  /// False while another bottom-bar tab is shown: the BOX tab stops polling.
+  final bool visible;
+
+  /// Firebase client of the Box fans; tests pass a fake one.
   final BoxService? boxService;
+
+  /// Source of the Box readings; tests pass a fake one.
+  final BoxReadingsSource? boxReadings;
+
+  /// Source of the SPIKE readings; tests pass a fake one.
+  final SpikeDataSource? spikeData;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -41,6 +60,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   DashboardTab _tab = DashboardTab.spike;
+  SpikeDataSource get _spike => widget.spikeData ?? const SupabaseSpikeData();
   SensorData? _latestData;
   List<SensorData> _history = [];
   bool _isLoading = true;
@@ -77,7 +97,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_pollingLatest || isDeviceOnline(_latestData?.createdAt)) return;
     _pollingLatest = true;
     try {
-      final latest = await SupabaseService.instance.getLatestSensorData();
+      final latest = await _spike.latest();
       if (!mounted || latest == null) return;
       final current = _latestData;
       if (current == null || latest.createdAt.isAfter(current.createdAt)) {
@@ -107,8 +127,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     setState(() => _isLoading = true);
     try {
-      final latest = await SupabaseService.instance.getLatestSensorData();
-      final history = await SupabaseService.instance.getSensorDataHistory(hours: 24);
+      final latest = await _spike.latest();
+      final history = await _spike.history(hours: 24);
       
       if (mounted) {
         setState(() {
@@ -133,7 +153,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Every refresh/retry ends up here: drop the old subscription first, otherwise
     // each one would leave another realtime channel open.
     _sensorSubscription?.cancel();
-    _sensorSubscription = SupabaseService.instance.streamSensorData().listen(
+    _sensorSubscription = _spike.stream().listen(
       (data) {
         if (data.isNotEmpty && mounted) {
           final newLatest = SensorData.fromJson(data.first);
@@ -161,41 +181,72 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  List<double> _extractSparkline(List<SensorData> data, String field) {
-    final values = data.map((d) {
-      switch (field) {
-        case 'temperature':
-          return d.temperature;
-        case 'humidity':
-          return d.humidity;
-        case 'air_quality':
-          return d.airQuality;
-        default:
-          return 0.0;
-      }
-    }).toList();
+  List<double> _extractSparkline(List<SensorData> data, SensorMetric metric) {
+    final values = data.map(metric.valueOf).whereType<double>().toList();
     if (values.length > 20) {
       return values.sublist(values.length - 20);
     }
     return values;
   }
 
-  void _navigateToDetail(String title, String unit, IconData icon, Color color) {
-    if (_history.isEmpty) return;
-    
+  void _navigateToDetail(SensorMetric metric) {
+    // Nothing to chart (e.g. no soil sensor yet).
+    if (!_history.any((d) => metric.valueOf(d) != null)) return;
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => MetricDetailScreen(
-          title: title,
-          unit: unit,
-          icon: icon,
-          accentColor: color,
+          metric: metric,
           // A snapshot: the live list keeps changing under the realtime stream.
           history: List<SensorData>.unmodifiable(_history),
         ),
       ),
     );
+  }
+
+  Widget _buildMetricCard(SensorMetric metric) {
+    final value = metric.valueOf(_latestData!);
+    return MetricCard(
+      title: metric.label,
+      value: value == null ? '--' : value.toStringAsFixed(metric.decimals),
+      unit: metric.unit,
+      icon: metric.icon,
+      accentColor: metric.color,
+      sparklineData: _extractSparkline(_history, metric),
+      onTap: () => _navigateToDetail(metric),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.textSecondary, size: 14),
+          const SizedBox(width: 8),
+          Text(
+            title.toUpperCase(),
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildMetricSection(String title, IconData icon, Iterable<SensorMetric> metrics) {
+    return [
+      _buildSectionHeader(title, icon),
+      for (final metric in metrics) ...[
+        _buildMetricCard(metric),
+        const SizedBox(height: 12),
+      ],
+    ];
   }
 
   @override
@@ -212,7 +263,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 index: _tab.index,
                 children: [
                   _buildSpikeTab(),
-                  BoxTab(active: _tab == DashboardTab.box, service: widget.boxService),
+                  BoxTab(
+                    active: widget.visible && _tab == DashboardTab.box,
+                    service: widget.boxService,
+                    readings: widget.boxReadings,
+                  ),
                 ],
               ),
             ),
@@ -231,15 +286,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'ARCHO AI',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2,
-                ),
-              ),
+              const AppLogo(height: 30),
+              const SizedBox(height: 4),
               Text(
                 RU.dashboard.toUpperCase(),
                 style: TextStyle(
@@ -435,47 +483,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
-                  // Temperature card
-                  MetricCard(
-                    title: RU.temperature,
-                    value: _latestData!.temperature.toStringAsFixed(1),
-                    unit: '°C',
-                    icon: Icons.thermostat_outlined,
-                    accentColor: AppColors.cyan,
-                    sparklineData: _extractSparkline(_history, 'temperature'),
-                    onTap: () => _navigateToDetail(
-                      RU.temperature, '°C', Icons.thermostat_outlined, AppColors.cyan
-                    ),
+                  ..._buildMetricSection(
+                    S.current.airSection,
+                    Icons.air_rounded,
+                    SensorMetric.values.where((m) => !m.isSoil),
                   ),
-                  const SizedBox(height: 12),
-
-                  // Humidity card
-                  MetricCard(
-                    title: RU.humidity,
-                    value: _latestData!.humidity.toStringAsFixed(1),
-                    unit: '%',
-                    icon: Icons.water_drop_outlined,
-                    accentColor: AppColors.mint,
-                    sparklineData: _extractSparkline(_history, 'humidity'),
-                    onTap: () => _navigateToDetail(
-                      RU.humidity, '%', Icons.water_drop_outlined, AppColors.mint
-                    ),
+                  const SizedBox(height: 4),
+                  ..._buildMetricSection(
+                    S.current.soilSection,
+                    Icons.grass_rounded,
+                    SensorMetric.values.where((m) => m.isSoil),
                   ),
-                  const SizedBox(height: 12),
-
-                  // Air Quality card
-                  MetricCard(
-                    title: RU.airQuality,
-                    value: _latestData!.airQuality.toStringAsFixed(0),
-                    unit: 'PPM',
-                    icon: Icons.air_rounded,
-                    accentColor: AppColors.amber,
-                    sparklineData: _extractSparkline(_history, 'air_quality'),
-                    onTap: () => _navigateToDetail(
-                      RU.airQuality, 'PPM', Icons.air_rounded, AppColors.amber
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 4),
 
                   // Summary card
                   GlassCard(

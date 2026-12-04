@@ -3,12 +3,51 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'dart:convert';
 
+import 'groq_client.dart';
+
+/// Gemini answer to a text prompt (tests replace it).
+typedef GeminiText = Future<String?> Function(String prompt);
+
+/// Gemini JSON answer about an image (tests replace it).
+typedef GeminiImageJson = Future<String?> Function(String prompt, Uint8List imageBytes, String mimeType);
+
+/// Gemini first; when a Gemini call fails, the same request goes to Groq
+/// (GROQ_API_KEY in .env). Without a Groq key the Gemini error stays.
 class AiService {
+  AiService({
+    GroqClient? groq,
+    GeminiText? geminiText,
+    GeminiImageJson? geminiImageJson,
+    this.geminiTimeout = const Duration(seconds: 25),
+  })  : _groqOverride = groq,
+        _geminiTextOverride = geminiText,
+        _geminiImageOverride = geminiImageJson;
+
   static const String _modelName = 'gemini-3.1-flash-lite';
 
-  static String get _apiKey =>
-      (dotenv.isInitialized ? dotenv.env['GEMINI_API_KEY'] : null) ??
-      const String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
+  static String get _apiKey {
+    final key = _env('GEMINI_API_KEY');
+    return key.isNotEmpty ? key : const String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
+  }
+
+  /// A Gemini call that hangs this long counts as failed, so Groq answers.
+  final Duration geminiTimeout;
+
+  static String _env(String name) =>
+      ((dotenv.isInitialized ? dotenv.env[name] : null) ?? '').trim();
+
+  final GroqClient? _groqOverride;
+  final GeminiText? _geminiTextOverride;
+  final GeminiImageJson? _geminiImageOverride;
+  GroqClient? _groqFromEnv;
+
+  GroqClient? get _groq {
+    if (_groqOverride != null) return _groqOverride;
+    final key = _env('GROQ_API_KEY');
+    if (key.isEmpty) return null;
+    if (_groqFromEnv?.apiKey != key) _groqFromEnv = GroqClient(apiKey: key);
+    return _groqFromEnv;
+  }
 
   GenerativeModel? _chatModel;
   GenerativeModel? _jsonModel;
@@ -60,15 +99,11 @@ Return ONLY the JSON object.
 ''';
 
     try {
-      final content = [
-        Content.multi([
-          TextPart(prompt),
-          DataPart(mimeType, imageBytes),
-        ])
-      ];
-
-      final response = await _structuredModel.generateContent(content);
-      return normalizeAnalysis(parseJsonObject(response.text));
+      return await _withFallback(
+        'Artifact analysis',
+        () async => normalizeAnalysis(parseJsonObject(await _geminiImageJson(prompt, imageBytes, mimeType))),
+        (groq) async => normalizeAnalysis(parseJsonObject(await groq.generateJsonFromImage(prompt, imageBytes, mimeType))),
+      );
     } catch (e) {
       debugPrint('AI Analysis Error: $e');
       throw Exception('Failed to analyze artifact: $e');
@@ -150,9 +185,7 @@ Instruction:
 ''';
 
     try {
-      final content = [Content.text(prompt)];
-      final response = await _model.generateContent(content);
-      return response.text ?? 'Analysis unavailable.';
+      return await _text(prompt, emptyMessage: 'Analysis unavailable.');
     } catch (e) {
       return 'AI Error: ${e.toString()}';
     }
@@ -179,9 +212,7 @@ Be professional, analytical, and concise.
 ''';
 
     try {
-      final content = [Content.text(prompt)];
-      final response = await _model.generateContent(content);
-      return response.text ?? 'Global analysis unavailable.';
+      return await _text(prompt, emptyMessage: 'Global analysis unavailable.');
     } catch (e) {
       return 'AI Error: ${e.toString()}';
     }
@@ -190,11 +221,62 @@ Be professional, analytical, and concise.
   Future<String> askAiQuestion(String question, String context) async {
     final prompt = 'Context: $context\n\nQuestion: $question\n\nProvide professional archaeological advice based on the context above. Be concise and helpful.';
     try {
-      final content = [Content.text(prompt)];
-      final response = await _model.generateContent(content);
-      return response.text ?? 'I could not process that question.';
+      return await _text(prompt, emptyMessage: 'I could not process that question.');
     } catch (e) {
       return 'Error connecting to AI advisor: ${e.toString()}';
+    }
+  }
+
+  bool get _hasBackup => _groq?.isConfigured ?? false;
+
+  /// A hanging Gemini call is cut off only when Groq can answer instead.
+  Future<T> _limited<T>(Future<T> call) => _hasBackup ? call.timeout(geminiTimeout) : call;
+
+  /// Text answer: Gemini, else Groq. Throws when both fail. An empty Gemini
+  /// answer without a backup gives [emptyMessage], as before Groq existed.
+  Future<String> _text(String prompt, {required String emptyMessage}) => _withFallback(
+        'AI text',
+        () async {
+          final text = await _geminiText(prompt);
+          if (text != null && text.trim().isNotEmpty) return text;
+          if (!_hasBackup) return emptyMessage;
+          throw Exception('Gemini returned an empty answer');
+        },
+        (groq) => groq.generateText(prompt),
+      );
+
+  Future<String?> _geminiText(String prompt) async {
+    final override = _geminiTextOverride;
+    if (override != null) return _limited(override(prompt));
+    final response = await _limited(_model.generateContent([Content.text(prompt)]));
+    return response.text;
+  }
+
+  Future<String?> _geminiImageJson(String prompt, Uint8List imageBytes, String mimeType) async {
+    final override = _geminiImageOverride;
+    if (override != null) return _limited(override(prompt, imageBytes, mimeType));
+    final response = await _limited(_structuredModel.generateContent([
+      Content.multi([TextPart(prompt), DataPart(mimeType, imageBytes)]),
+    ]));
+    return response.text;
+  }
+
+  Future<T> _withFallback<T>(
+    String what,
+    Future<T> Function() gemini,
+    Future<T> Function(GroqClient groq) groq,
+  ) async {
+    try {
+      return await gemini();
+    } catch (geminiError) {
+      final backup = _groq;
+      if (backup == null || !backup.isConfigured) rethrow;
+      debugPrint('$what: Gemini failed ($geminiError), using Groq');
+      try {
+        return await groq(backup);
+      } catch (groqError) {
+        throw Exception('Gemini: $geminiError; Groq: $groqError');
+      }
     }
   }
 }

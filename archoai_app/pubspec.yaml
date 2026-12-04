@@ -1,7 +1,7 @@
 name: archoai_app
 description: "ArchoAI - Archaeological Artifact Analysis"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.11.3
@@ -28,6 +28,7 @@ dependencies:
   url_launcher: ^6.3.2
   # Already used by supabase_flutter; the app keeps the chosen server in it.
   shared_preferences: ^2.5.3
+  geolocator: ^14.0.2
 
 dev_dependencies:
   flutter_test:
@@ -40,3 +41,4 @@ flutter:
   uses-material-design: true
   assets:
     - .env
+    - assets/images/

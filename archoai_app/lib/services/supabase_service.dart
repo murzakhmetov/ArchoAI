@@ -3,10 +3,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/box_data.dart';
 import '../models/sensor_data.dart';
+import '../models/artifact_location.dart';
 import '../models/artifact_model.dart';
 import 'auth_failover.dart';
-import 'backend_config.dart';
 import 'backend_service.dart';
 import 'local_storage_service.dart';
 import 'model_storage.dart';
@@ -46,63 +47,65 @@ class SupabaseService {
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
 
   /// Signs in on the server in use. With a second server configured, the
-  /// same account is signed in there in the background (BackendService), and
-  /// when the server in use cannot be reached the other one takes over
-  /// (auth_failover.dart). Errors are worded for the user by authErrorText.
-  Future<AuthResponse> signIn(String email, String password) =>
-      _authenticate(AuthAction.signIn, email, password);
-
-  Future<AuthResponse> signUp(String email, String password) =>
-      _authenticate(AuthAction.signUp, email, password);
-
-  Future<AuthResponse> _authenticate(AuthAction action, String email, String password) async {
-    Future<AuthResponse> run(GoTrueClient auth) => switch (action) {
-          AuthAction.signIn => auth.signInWithPassword(email: email, password: password),
-          AuthAction.signUp => auth.signUp(email: email, password: password),
-        };
-    final backend = BackendService.instance;
-    final active = backend.active;
+  /// same account is signed in there in the background (BackendService).
+  /// When that server gives no answer (the Pi's local address on mobile
+  /// data) and Auto is on, signs in on the other server and switches to it.
+  Future<AuthResponse> signIn(String email, String password) async {
     final AuthResponse response;
     try {
-      response = active == null
-          ? await run(_client.auth)
-          : await runWithFailover(
-              action: action,
-              active: active,
-              other: backend.config?.otherThan(active),
-              isReachable: backend.isReachable,
-              onActive: () => run(_client.auth),
-              onOther: (target) => _onOtherServer(target, run),
-              moveTo: (target, session, notice) =>
-                  backend.failOverTo(target, session: session, notice: notice),
-            );
+      response = await _client.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
     } catch (e) {
-      debugPrint('${action.name} failed: $e');
-      rethrow;
+      final moved = await _onOtherServer(e, email, password, register: false);
+      if (moved == null) rethrow;
+      return moved;
     }
-    unawaited(backend.mirrorAccount(email, password));
+    unawaited(BackendService.instance.mirrorAccount(email, password));
     return response;
   }
 
-  /// Runs [run] on [target] with a client of its own: the app's client stays
-  /// on the server in use until BackendService moves the app.
-  static Future<AuthResponse> _onOtherServer(
-    BackendEndpoint target,
-    Future<AuthResponse> Function(GoTrueClient auth) run,
-  ) async {
-    final client = SupabaseClient(
-      target.url,
-      target.publishableKey,
-      // As in AccountMirror: the implicit flow needs no code-verifier storage.
-      authOptions: const AuthClientOptions(autoRefreshToken: false, authFlowType: AuthFlowType.implicit),
-    );
+  Future<AuthResponse> signUp(String email, String password) async {
+    final AuthResponse response;
     try {
-      return await run(client.auth);
-    } finally {
-      try {
-        await client.dispose();
-      } catch (_) {}
+      response = await _client.auth.signUp(
+        email: email,
+        password: password,
+      );
+    } catch (e) {
+      final moved = await _onOtherServer(e, email, password, register: true);
+      if (moved == null) rethrow;
+      return moved;
     }
+    unawaited(BackendService.instance.mirrorAccount(email, password));
+    return response;
+  }
+
+  /// Null when [error] is not a missing answer or no other server can be
+  /// used; the caller then shows the original error.
+  Future<AuthResponse?> _onOtherServer(
+    Object error,
+    String email,
+    String password, {
+    required bool register,
+  }) async {
+    if (!isConnectionError(error)) return null;
+    final backend = BackendService.instance;
+    final failed = backend.active;
+    final target = await backend.failoverTarget();
+    if (target == null) return null;
+    debugPrint('Auth: ${backend.active?.host} gives no answer, using ${target.host}');
+    // A wrong password here is thrown to the screen, before any switch.
+    final response = await AuthFailover.signIn(
+      target: target,
+      email: email,
+      password: password,
+      register: register,
+    );
+    final switchError = await backend.useForThisRun(target, from: failed);
+    if (switchError != null) throw Exception(switchError);
+    return response;
   }
 
   /// Signs out of the server in use and drops the sessions kept for the other.
@@ -135,6 +138,22 @@ class SupabaseService {
     final list = response as List;
     if (list.isEmpty) return null;
     return SensorData.fromJson(list.first);
+  }
+
+  /// Newest Box readings (public.box_data), returned oldest first.
+  Future<List<BoxReading>> getBoxReadings({int limit = 100}) async {
+    final response = await _client
+        .from('box_data')
+        .select('id, temperature, humidity, created_at')
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    return (response as List)
+        .map((json) => BoxReading.fromJson(Map<String, dynamic>.from(json as Map)))
+        .whereType<BoxReading>()
+        .toList()
+        .reversed
+        .toList();
   }
 
   Stream<List<Map<String, dynamic>>> streamSensorData() {
@@ -181,6 +200,9 @@ class SupabaseService {
           temperature: 20.0 + (i % 5),
           humidity: 45.0 + (i % 10),
           airQuality: 400.0 + (i * 20),
+          airPpm: 450.0 + (i % 6) * 25,
+          soilMoisture: 42.0 - (i % 8),
+          soilTemperature: 18.0 + (i % 4) * 0.5,
           createdAt: time,
         ));
       }
@@ -489,6 +511,32 @@ class SupabaseService {
         .from('artifacts')
         .update({'image_path': imageUrl})
         .eq('id', artifactId);
+  }
+
+  //  Artifact locations (public.artifact_locations, migration 20261203000002)
+
+  /// Every saved location by artifact id. A separate query on purpose: on a
+  /// server without the table only this call fails, not the artifact list.
+  Future<Map<String, ArtifactLocation>> getArtifactLocations() async {
+    final response = await _client
+        .from('artifact_locations')
+        .select('artifact_id, latitude, longitude, accuracy, updated_at');
+    final locations = <String, ArtifactLocation>{};
+    for (final row in response as List) {
+      final loc = ArtifactLocation.fromJson(Map<String, dynamic>.from(row as Map));
+      if (loc != null) locations[loc.artifactId] = loc;
+    }
+    return locations;
+  }
+
+  /// Saves (or replaces) the location of an artifact and returns the stored row.
+  Future<ArtifactLocation> setArtifactLocation(ArtifactLocation location) async {
+    final row = await _client
+        .from('artifact_locations')
+        .upsert(location.toUpsertJson(), onConflict: 'artifact_id')
+        .select('artifact_id, latitude, longitude, accuracy, updated_at')
+        .single();
+    return ArtifactLocation.fromJson(row) ?? location;
   }
 
   Future<ArtifactModel> createArtifact(Map<String, dynamic> data) async {

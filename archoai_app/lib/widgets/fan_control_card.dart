@@ -6,21 +6,33 @@ import 'glass_card.dart';
 
 /// Shows the fan state the ESP32 reports and lets the user override it.
 ///
-/// [telemetry] is what the fans do now; [control] is what the app asked for.
+/// [state] is what the fans do now; [control] is what the app asked for.
 /// Every change goes to [onChanged]; the parent writes it to Firebase.
 class FanControlCard extends StatefulWidget {
   const FanControlCard({
     super.key,
-    required this.telemetry,
+    required this.state,
     required this.control,
     required this.onChanged,
     this.busy = false,
+    this.clock = DateTime.now,
   });
 
-  final BoxTelemetry telemetry;
+  /// The ESP32 writes /box/state every 5 s: an older state means it is offline
+  /// and the state shown is its last one, not what the fans do now.
+  static const Duration staleAfter = Duration(seconds: 20);
+
+  final FanState state;
   final FanControl control;
   final ValueChanged<FanControl> onChanged;
   final bool busy;
+  final DateTime Function() clock;
+
+  /// True when the ESP32 has not reported for [staleAfter] (or never).
+  bool get espOffline {
+    final at = state.updatedAt;
+    return at == null || clock().difference(at) > staleAfter;
+  }
 
   @override
   State<FanControlCard> createState() => _FanControlCardState();
@@ -41,15 +53,15 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
   @override
   void didUpdateWidget(covariant FanControlCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.telemetry.fanOn != widget.telemetry.fanOn ||
-        oldWidget.telemetry.fanPower != widget.telemetry.fanPower) {
+    if (oldWidget.state.fanOn != widget.state.fanOn ||
+        oldWidget.state.fanPower != widget.state.fanPower) {
       _syncSpin();
     }
   }
 
   // Spin speed follows the real fan power: 2 s per turn at 1 %, 0.4 s at 100 %.
   void _syncSpin() {
-    final t = widget.telemetry;
+    final t = widget.state;
     if (!t.fanOn || t.fanPower <= 0) {
       _spin.stop();
       return;
@@ -67,11 +79,14 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.telemetry;
+    final t = widget.state;
     final c = widget.control;
     final manual = c.mode == FanMode.manual;
-    final spinning = t.fanOn && t.fanPower > 0;
+    final offline = widget.espOffline;
+    final spinning = !offline && t.fanOn && t.fanPower > 0;
     final stateColor = spinning ? AppColors.mint : AppColors.textSecondary;
+    final lastSeen = t.updatedAt?.toLocal();
+    final waiting = !offline && t.mode != c.mode;
 
     return GlassCard(
       padding: const EdgeInsets.all(20),
@@ -100,7 +115,11 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      spinning ? 'Работают · ${t.fanPower}%' : 'Выключены',
+                      offline
+                          ? 'ESP32 не на связи'
+                          : spinning
+                              ? 'Работают · ${t.fanPower}%'
+                              : 'Выключены',
                       key: const Key('fan-state'),
                       style: TextStyle(color: stateColor, fontSize: 18, fontWeight: FontWeight.w700),
                     ),
@@ -117,8 +136,16 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
           ),
           const SizedBox(height: 6),
           Text(
-            'Режим ESP32: ${t.mode == FanMode.auto ? 'авто' : 'ручной'}',
-            style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
+            offline
+                ? (lastSeen == null
+                    ? 'ESP32 ещё ни разу не прислал состояние'
+                    : 'Последний ответ в ${_hms(lastSeen)}: ${t.mode == FanMode.auto ? 'авто' : 'ручной'}, '
+                        '${t.fanOn && t.fanPower > 0 ? '${t.fanPower}%' : 'выкл'}. Проверьте питание и Wi-Fi ESP32.')
+                : waiting
+                    ? 'Режим ESP32: ${t.mode == FanMode.auto ? 'авто' : 'ручной'} · ждём, пока ESP32 примет команду'
+                    : 'Режим ESP32: ${t.mode == FanMode.auto ? 'авто' : 'ручной'}',
+            key: const Key('fan-esp-status'),
+            style: TextStyle(color: offline ? AppColors.amber : AppColors.textTertiary, fontSize: 12),
           ),
           const Divider(color: AppColors.cardBorder, height: 28),
           _switchRow(
@@ -186,6 +213,9 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
       ),
     );
   }
+
+  static String _hms(DateTime t) =>
+      [t.hour, t.minute, t.second].map((v) => v.toString().padLeft(2, '0')).join(':');
 
   Widget _switchRow({
     required Key key,
