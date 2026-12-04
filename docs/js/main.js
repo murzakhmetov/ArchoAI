@@ -359,7 +359,140 @@
       '.KgssssssgK.',
       '.KwwwwwwwwK.',
       'KWWWWWWWWWWK',
-      'KKKKKKKKKKKK'] }
+      'KKKKKKKKKKKK'] },
+    oak: { p: { K, s: '#9AA3AE', d: '#4A515C', b: '#2E333B', L: '#0E1520', l: '#7FB3E6', c: '#22E3A0', m: '#C7CCD4' }, m: [
+      '.KKKKKKKKKKKKKK.',
+      'KssssssssssssssK',
+      'KdLLddLLLLddLLdK',
+      'KdLlddLlcLddLldK',
+      'KdddddLLLLdddddK',
+      'KbbbbbbbbbbbbbbK',
+      '.KKKKKKKKKKKKKK.',
+      '.......mm.......',
+      '......m..m......',
+      '.....m....m.....',
+      '....m......m....'] },
+    button: { p: { K, R: '#FF9C7E', r: '#E0533F', d: '#A8382A', g: '#5A5A66', k: '#3A3A46', y: '#F2C230', w: '#22E3A0', v: '#3C7DD8' }, m: [
+      '.....KKKKKK.....',
+      '...KKRRrrrrKK...',
+      '..KRRrrrrrrrrK..',
+      '..KRrrrrrrrrdK..',
+      '..KdrrrrrrrddK..',
+      '..KKddddddddKK..',
+      '.KyKKKKKKKKKKyK.',
+      'KggggggggggggggK',
+      'KkkkkkkkkkkkkkkK',
+      'KkkkkkkkkkkkkkkK',
+      'KKKKKKKKKKKKKKKK',
+      '.....w....v.....'] },
+    storebox: { p: { K, L: '#C9DCC4', b: '#8FA58A', s: '#6F8A69', d: '#1F2328', B: '#C7CCD4', h: '#7D8592', w: '#F6ECD6', g: '#22E3A0' }, m: [
+      '..KKKKKKKKKKKK..',
+      '.KLLLLLLLLLLLLK.',
+      'KKKKKKKKKKKKKKKK',
+      'KbbbbbbbbbbbbbbK',
+      'KbbKKKbbbbKKKbbK',
+      'KbKdBdKbbKdBdKbK',
+      'KbKBhBKbbKBhBKbK',
+      'KbKdBdKbbKdBdKbK',
+      'KbbKKKbbbbKKKbbK',
+      'KbbbbbbbbbbbbbbK',
+      'KbbbwwwwwwwwbgbK',
+      'KssssssssssssssK',
+      'KKKKKKKKKKKKKKKK',
+      '.KK..........KK.'] },
+    boxbig: { p: { K, L: '#E3EEDF', l: '#C9DCC4', k: '#4E6A4A', b: '#8FA58A', H: '#B5C9AF', s: '#6F8A69', d: '#14171B', w: '#F6ECD6', g: '#22E3A0', a: '#FFB547', f: '#5A5A66' }, m: [
+      '...KKKKKKKKKKKKKKKKKKKKKKKK...',
+      '..KLLLLLLLLKkkkkkkKLLLLLLLLK..',
+      '.KllllllllllllllllllllllllllK.',
+      'KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK',
+      'KHHHHHHHHHHHHHHHHHHHHHHHHHHHHK',
+      'KbbbbbbbbbbbbbbbbbbbbbbbbbbssK',
+      'KbbbbKKKKKKKbbbbbKKKKKKKbbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbKdddddddKbbbKdddddddKbbssK',
+      'KbbbbKKKKKKKbbbbbKKKKKKKbbbssK',
+      'KbbbbbbbbbbbbbbbbbbbbbbbbbbssK',
+      'KbbbKwwwwwwwKbbbbbggbaabbbbssK',
+      'KbbbKKKKKKKKKbbbbbbbbbbbbbbssK',
+      'KssssssssssssssssssssssssssssK',
+      'KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK',
+      '.KffK....................KffK.',
+      '.KKKK....................KKKK.',
+      '..............................'] },
+    fana: { p: { B: '#D9DEE5', b: '#9AA3AE', h: '#FFB547' }, m: [
+      '...B...',
+      '...B...',
+      '...b...',
+      'BBbhbBB',
+      '...b...',
+      '...B...',
+      '...B...'] },
+    fanb: { p: { B: '#D9DEE5', b: '#9AA3AE', h: '#FFB547' }, m: [
+      'B.....B',
+      '.B...B.',
+      '..b.b..',
+      '...h...',
+      '..b.b..',
+      '.B...B.',
+      'B.....B'] },
+    ext: { p: { K }, m: [
+      '.KKKKK',
+      '...KKK',
+      '..KKKK',
+      '.KKK.K',
+      'KKK...',
+      'KK....'] },
+    watch: { p: { K, w: '#F6ECD6', r: '#E0533F' }, m: [
+      '.....KKK.....',
+      '......K......',
+      '..........KK.',
+      '....KKKKK....',
+      '..KKwwKwwKK..',
+      '.KKwwwKwwwKK.',
+      '.KwwwwKwwwwK.',
+      'KKwwwwKwwwwKK',
+      'KwwwwwKwwwwwK',
+      'KwwwwwKrwwwwK',
+      'KKwwwwwwrwwKK',
+      '.KwwwwwwwwwK.',
+      '.KKwwwwwwwKK.',
+      '..KKwwwwwKK..',
+      '....KKKKK....'] },
+    vessel: { p: { K, o: '#D8814B', O: '#F3B07A', a: '#A85A30', m: '#22E3A0' }, m: [
+      '...KKKK....mmm',
+      '...KoOK.....m.',
+      '...KoOK.....m.',
+      '..KooOaK....m.',
+      '.KoOooaaK...m.',
+      'KoOoooooaK..m.',
+      'KoOoooooaK..m.',
+      'KoOoooooaK..m.',
+      'KoOoooooaK..m.',
+      '.KoOoooaK...m.',
+      '.KoOoooaK...m.',
+      '..KoooaK....m.',
+      '..KKKKKK....m.',
+      '...........mmm'] },
+    tests: { p: { K, g: '#9AA3AE', G: '#D9DEE5', w: '#FBF4E4', m: '#1FA66E', k: '#8C7A64' }, m: [
+      '....KKKK...',
+      '.KKKGggKKK.',
+      'KwwKKKKKKwK',
+      'KwwwwwwwwwK',
+      'KwmwwkkkkwK',
+      'KmwwwwwwwwK',
+      'KwwwwwwwwwK',
+      'KwmwwkkkkwK',
+      'KmwwwwwwwwK',
+      'KwwwwwwwwwK',
+      'KwmwwkkkwwK',
+      'KmwwwwwwwwK',
+      'KwwwwwwwwwK',
+      'KKKKKKKKKKK'] }
   };
   /* ICONS:END */
   function pixSVG(name, scale) {
@@ -960,13 +1093,21 @@
 
   // the scanner's cycle (shared by the hero, its status chip and the live camera window)
   const STEPS = [
-    ...[0, 1, 2, 3, 4, 5].map(i => ({ t: `Shot ${i + 1}/6 · ${i * 60}°`, rot: true, photo: i })),
-    { t: 'DeepCrack: crack found', crack: true },
-    { t: 'Tripo: building the 3D model…', cube: true },
+    ...[0, 1, 2, 3, 4, 5].map(i => ({ t: `Photo ${i + 1}/6 · ${i * 60}°`, rot: true, photo: i })),
+    { t: 'Cut-out + size: L × W × H', cut: true },
+    { t: 'DeepCrack: cracks in % and mm', crack: true },
+    { t: 'Tripo: 3D model, real size', cube: true },
     { t: 'Gemini: passport ready', pass: true },
     { t: 'Saved on the Raspberry Pi', saved: true }   // + a pixel tick
   ];
-  const STEP_MS = [1000, 1000, 1000, 1000, 1000, 1000, 1700, 1500, 1500, 1600];
+  const STEP_MS = [1000, 1000, 1000, 1000, 1000, 1000, 1600, 1700, 1500, 1500, 1600];
+  // amber measuring brackets (height on the right, width on top) around a box x0..x1, y0..y1
+  function sizeMarks(ctx, x0, y0, x1, y1, gap) {
+    ctx.fillStyle = '#FFB547';
+    const vx = x1 + gap, hy = y0 - gap;
+    ctx.fillRect(vx, y0, 1, y1 - y0 + 1); ctx.fillRect(vx - 1, y0, 3, 1); ctx.fillRect(vx - 1, y1, 3, 1);
+    ctx.fillRect(x0, hy, x1 - x0 + 1, 1); ctx.fillRect(x0, hy - 1, 1, 3); ctx.fillRect(x1, hy - 1, 1, 3);
+  }
   let stepIdx = 0, stepStart = 0, lastStatus = '';
 
   function drawFrame(now) {
@@ -993,8 +1134,11 @@
     const el = now - stepStart;
     let f = 0;
     if (st.rot) f = el < 450 ? (st.photo + Math.floor(el / 150)) % 6 : st.photo % 6;   // turning into position first
-    else f = Math.floor(t * 3) % 6;
+    else if (!st.cut) f = Math.floor(t * 3) % 6;
+    // cut-out + size: everything but the find goes dark, then the measuring brackets appear
+    if (st.cut) { ctx.fillStyle = 'rgba(16,14,24,.6)'; ctx.fillRect(SC.oL, SC.oT, SC.oR - SC.oL, SC.oB - SC.oT); }
     drawJug(ctx, SC.tx - 4, SC.ty - 9, f, !!st.crack && Math.floor(t * 4) % 2 === 0);
+    if (st.cut && el > 300) sizeMarks(ctx, SC.tx - 4, SC.ty - 9, SC.tx + 5, SC.ty - 1, 2);
     // glass glare
     ctx.fillStyle = 'rgba(255,248,232,.55)';
     for (let k = 0; k < 13; k++) { ctx.fillRect(SC.oL + 3 + k, SC.oB - 9 - k, 1, 1); ctx.fillRect(SC.oL + 7 + k, SC.oB - 9 - k, 2, 1); }
@@ -1042,7 +1186,7 @@
     statusEl.classList.toggle('flash', !!(st.rot && el > 450 && el < 560));
   }
 
-  /* live camera window in the sand layer: the same scan cycle, seen through the webcam */
+  /* live camera window in the sand layer: the same scan cycle, seen through the camera */
   const cam = $('#camCanvas'), camCtx = cam && cam.getContext('2d'), camCount = $('#camCount');
   let CW = 72, CH = 40;
   const jugCv = document.createElement('canvas'); jugCv.width = 14; jugCv.height = 10;
@@ -1055,7 +1199,7 @@
     cam.style.width = CW * k + 'px'; cam.style.height = CH * k + 'px';
     drawCam(performance.now());
   }
-  const CAM_TXT = ['DeepCrack · crack', 'Tripo · 3D model', 'Gemini · passport', 'Raspberry Pi · saved'];
+  const CAM_TXT = ['Cut-out · size', 'DeepCrack · cracks', 'Tripo · 3D model', 'Gemini · passport', 'Raspberry Pi · saved'];
   function drawCam(now) {
     if (!camCtx) return;
     const g = camCtx, w = CW, h = CH, t = now / 1000;
@@ -1075,10 +1219,13 @@
     g.fillStyle = '#2C2C33'; for (let dy = -3; dy <= 3; dy++) { const dx = Math.round(16 * Math.sqrt(1 - (dy / 3.5) ** 2)); g.fillRect(cx - dx, ty + dy, dx * 2 + 1, 1); }
     g.fillStyle = '#4A4A55'; g.fillRect(cx - 12, ty - 2, 25, 1);
     let f = 0;
-    if (st.rot) f = el < 450 ? (st.photo + Math.floor(el / 150)) % 6 : st.photo % 6; else f = Math.floor(t * 3) % 6;
+    if (st.rot) f = el < 450 ? (st.photo + Math.floor(el / 150)) % 6 : st.photo % 6; else if (!st.cut) f = Math.floor(t * 3) % 6;
+    // cut-out: the background drops away, only the find stays; then it is measured
+    if (st.cut) { g.fillStyle = 'rgba(10,10,15,.66)'; g.fillRect(0, 0, w, h); }
     jugCtx.clearRect(0, 0, 14, 10);
     drawJug(jugCtx, 3, 0, f, !!st.crack && Math.floor(t * 4) % 2 === 0);
     g.drawImage(jugCv, cx - 14, ty - 21, 28, 20);
+    if (st.cut && el > 300) sizeMarks(g, cx - 8, ty - 21, cx + 11, ty - 4, 3);
     // DeepCrack: a detection box, like the artifact card in the app
     if (st.crack || st.cube || st.pass || st.saved) {
       g.fillStyle = '#00F5A0';
@@ -1211,8 +1358,9 @@
   const fmt = d => (d < 0.05 ? '0.0' : '−' + d.toFixed(1)) + ' m';
   // links that point at a section, so the current one can be marked (aria-current)
   const navLinks = $$('#menu a[href^="#"], .depth-col a, #chipMenu a');
-  const sections = [...new Set(navLinks.map(a => a.getAttribute('href').slice(1)))].map(id => document.getElementById(id)).filter(Boolean);
-  let lastD = -1, lastCur = null;
+  const sections = [...new Set(navLinks.map(a => a.getAttribute('href').slice(1)))].map(id => document.getElementById(id)).filter(Boolean)
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));   // page order: the deepest one passed wins
+  let lastD = -1, lastName = '', lastCur = null;
   function onScroll() {
     const y = window.scrollY, vh = window.innerHeight;
     topbar.classList.toggle('solid', y > 40);
@@ -1237,8 +1385,8 @@
       navLinks.forEach(a => { if (cur && a.getAttribute('href') === '#' + cur.id) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
     }
     d = Math.round(d * 10) / 10;
-    if (d === lastD) return;
-    lastD = d;
+    if (d === lastD && name === lastName) return;   // −2.2 m is both the sand's floor and the clay's top: the name must still change
+    lastD = d; lastName = name;
     depthEl.style.setProperty('--depth', d);
     depthVal.textContent = chipVal.textContent = fmt(d);
     chipName.textContent = name;
@@ -1310,6 +1458,7 @@
 
   function paintDirt() {
     const w = pit.clientWidth, h = pit.clientHeight;
+    if (w < 16 || h < 16) return;                    // not laid out (hidden, printing): keep the soil as it is
     dw = Math.ceil(w / DPX); dh = Math.ceil(h / DPX);
     dirt.width = dw; dirt.height = dh;
     dirt.style.width = dw * DPX + 'px'; dirt.style.height = dh * DPX + 'px';
@@ -1394,7 +1543,7 @@
     if (!revealed && cleared / total > NEED) finish();
   }
   function finish() {
-    if (revealed) return;
+    if (revealed || !mask) return;
     revealed = true; pressing = false; last = null;
     pit.classList.add('brushing', 'revealed');
     allBtn.setAttribute('aria-disabled', 'true');
@@ -1429,7 +1578,7 @@
     return { x: e.clientX - b.left, y: e.clientY - b.top };
   }
   function stroke(e) {
-    if (revealed) return;
+    if (revealed || !mask) return;
     const p = pos(e);
     pit.classList.add('brushing');
     const gx = Math.floor(p.x / DPX), gy = Math.floor(p.y / DPX);
@@ -1464,6 +1613,7 @@
   paintDirt();
   let pitW = pit.clientWidth, pitH = pit.clientHeight;
   new ResizeObserver(() => {
+    if (pit.clientWidth < 16 || pit.clientHeight < 16) return;
     if ((Math.abs(pit.clientWidth - pitW) > 2 || Math.abs(pit.clientHeight - pitH) > 2) && !revealed) {
       pitW = pit.clientWidth; pitH = pit.clientHeight; paintDirt(); progress();
     }

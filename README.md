@@ -47,7 +47,7 @@ The project is divided into four main components:
 
 ##  Website
 
-The project website lives in [`docs/`](docs/): `index.html`, `css/style.css`, `js/main.js` and `assets/` (self-hosted fonts and images). It is plain HTML, CSS and JavaScript with no build step and no requests to other servers, so it also works offline at the competition stand. `docs/evidence/` (measured results and test logs) sits next to it and is not part of the site.
+The project website lives in [`docs/`](docs/): `index.html`, `css/style.css`, `js/main.js` and `assets/` (self-hosted fonts and images). It is plain HTML, CSS and JavaScript with no build step; fonts and images are self-hosted, so the page loads nothing from other servers. `docs/evidence/` (measured results and test logs) sits next to it and is not part of the site.
 
 - **Live:** https://archoai.vercel.app (Vercel project `archoai`, Output Directory `docs`). Pushes to `main` deploy it to production once `main` contains `docs/index.html`; commits without it are skipped (Ignored Build Step `test ! -f docs/index.html`).
 - **Preview locally:** `python3 -m http.server 8000 -d docs`, then open http://localhost:8000.
