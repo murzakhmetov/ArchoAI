@@ -28,7 +28,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   final ImagePicker _picker = ImagePicker();
   
   Future<void> _launchMaps() async {
-    final Uri url = Uri.parse('https://www.google.com/maps/search/?api=1&query=Nazarbayev+Intellectual+School+Almaty+Zhamakaeva+145');
+    final Uri url = Uri.parse('https://www.google.com/maps/search/?api=1&query=Nazarbayev+Intellectual+School+Uralsk');
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

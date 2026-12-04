@@ -108,7 +108,7 @@ class RuStrings extends AppStrings {
   @override String get condition => 'Состояние';
   @override String get cracks => 'Трещины';
   @override String get location => 'Местоположение';
-  @override String get schoolName => 'НИШ ФМН г. Алматы';
+  @override String get schoolName => 'НИШ ЕМН г. Уральск';
 
   @override String get average => 'СРЕДНЕЕ';
   @override String get peak => 'ПИК';
@@ -209,7 +209,7 @@ class EnStrings extends AppStrings {
   @override String get condition => 'Condition';
   @override String get cracks => 'Cracks';
   @override String get location => 'Location';
-  @override String get schoolName => 'NIS PMN Almaty';
+  @override String get schoolName => 'NIS Uralsk';
 
   @override String get average => 'AVERAGE';
   @override String get peak => 'PEAK';
