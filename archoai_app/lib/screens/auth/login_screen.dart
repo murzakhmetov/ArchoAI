@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
+import '../../services/auth_failover.dart' show AuthAction;
 import '../../services/supabase_service.dart';
 import '../../widgets/neon_button.dart';
 import '../../widgets/server_picker.dart';
+import '../../widgets/server_notices.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -56,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login failed: ${e.toString()}'),
+            content: Text(authErrorText(e, AuthAction.signIn)),
             backgroundColor: AppColors.red.withValues(alpha: 0.9),
           ),
         );

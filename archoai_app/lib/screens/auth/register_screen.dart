@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
+import '../../services/auth_failover.dart' show AuthAction;
 import '../../services/supabase_service.dart';
 import '../../widgets/neon_button.dart';
+import '../../widgets/server_notices.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -54,7 +56,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Registration failed: ${e.toString()}'),
+            content: Text(authErrorText(e, AuthAction.signUp)),
             backgroundColor: AppColors.red.withValues(alpha: 0.9),
           ),
         );

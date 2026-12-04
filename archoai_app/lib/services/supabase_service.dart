@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/sensor_data.dart';
 import '../models/artifact_model.dart';
+import 'auth_failover.dart';
+import 'backend_config.dart';
 import 'backend_service.dart';
 import 'local_storage_service.dart';
 import 'model_storage.dart';
@@ -44,23 +46,63 @@ class SupabaseService {
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
 
   /// Signs in on the server in use. With a second server configured, the
-  /// same account is signed in there in the background (BackendService).
-  Future<AuthResponse> signIn(String email, String password) async {
-    final response = await _client.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
-    unawaited(BackendService.instance.mirrorAccount(email, password));
+  /// same account is signed in there in the background (BackendService), and
+  /// when the server in use cannot be reached the other one takes over
+  /// (auth_failover.dart). Errors are worded for the user by authErrorText.
+  Future<AuthResponse> signIn(String email, String password) =>
+      _authenticate(AuthAction.signIn, email, password);
+
+  Future<AuthResponse> signUp(String email, String password) =>
+      _authenticate(AuthAction.signUp, email, password);
+
+  Future<AuthResponse> _authenticate(AuthAction action, String email, String password) async {
+    Future<AuthResponse> run(GoTrueClient auth) => switch (action) {
+          AuthAction.signIn => auth.signInWithPassword(email: email, password: password),
+          AuthAction.signUp => auth.signUp(email: email, password: password),
+        };
+    final backend = BackendService.instance;
+    final active = backend.active;
+    final AuthResponse response;
+    try {
+      response = active == null
+          ? await run(_client.auth)
+          : await runWithFailover(
+              action: action,
+              active: active,
+              other: backend.config?.otherThan(active),
+              isReachable: backend.isReachable,
+              onActive: () => run(_client.auth),
+              onOther: (target) => _onOtherServer(target, run),
+              moveTo: (target, session, notice) =>
+                  backend.failOverTo(target, session: session, notice: notice),
+            );
+    } catch (e) {
+      debugPrint('${action.name} failed: $e');
+      rethrow;
+    }
+    unawaited(backend.mirrorAccount(email, password));
     return response;
   }
 
-  Future<AuthResponse> signUp(String email, String password) async {
-    final response = await _client.auth.signUp(
-      email: email,
-      password: password,
+  /// Runs [run] on [target] with a client of its own: the app's client stays
+  /// on the server in use until BackendService moves the app.
+  static Future<AuthResponse> _onOtherServer(
+    BackendEndpoint target,
+    Future<AuthResponse> Function(GoTrueClient auth) run,
+  ) async {
+    final client = SupabaseClient(
+      target.url,
+      target.publishableKey,
+      // As in AccountMirror: the implicit flow needs no code-verifier storage.
+      authOptions: const AuthClientOptions(autoRefreshToken: false, authFlowType: AuthFlowType.implicit),
     );
-    unawaited(BackendService.instance.mirrorAccount(email, password));
-    return response;
+    try {
+      return await run(client.auth);
+    } finally {
+      try {
+        await client.dispose();
+      } catch (_) {}
+    }
   }
 
   /// Signs out of the server in use and drops the sessions kept for the other.

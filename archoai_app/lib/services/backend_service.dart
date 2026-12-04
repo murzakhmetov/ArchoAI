@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'account_mirror.dart';
+import 'auth_failover.dart';
 import 'backend_config.dart';
 import 'session_store.dart';
 
@@ -14,12 +16,28 @@ import 'session_store.dart';
 /// switch between them. Listeners are told after every switch; the app then
 /// rebuilds its whole tree so every screen and realtime stream uses the new
 /// client.
-class BackendService extends ChangeNotifier {
+///
+/// With two servers the app also moves to the other one when the server in
+/// use stops answering: at sign-in and registration (auth_failover.dart), and
+/// in Auto when the app comes back to the foreground. Such a move lasts until
+/// the next start and never changes the user's choice.
+class BackendService extends ChangeNotifier with WidgetsBindingObserver {
   BackendService._();
   static final BackendService instance = BackendService._();
 
   static const String choicePreferenceKey = 'archoai.server_choice';
+
+  /// How long the Raspberry Pi (or any plain-HTTP server) may take to answer
+  /// [isReachable]. On its local network it answers at once or not at all.
   static const Duration probeTimeout = Duration(milliseconds: 2500);
+
+  /// The same for an https server (the cloud). It is reached over the
+  /// internet, often mobile data, where the first request alone (DNS, TLS)
+  /// can take seconds.
+  static const Duration httpsProbeTimeout = Duration(seconds: 6);
+
+  static Duration probeTimeoutFor(BackendEndpoint endpoint) =>
+      endpoint.uri.scheme == 'https' ? httpsProbeTimeout : probeTimeout;
 
   /// Turned off by tests that must not create accounts on the other server.
   static bool mirrorAccounts = true;
@@ -32,6 +50,9 @@ class BackendService extends ChangeNotifier {
   int _authEpoch = 0;
   bool _busy = false;
   bool _switching = false;
+  bool _observing = false;
+  bool _checking = false;
+  ServerNotice? _notice;
 
   BackendConfig? get config => _config;
 
@@ -45,6 +66,22 @@ class BackendService extends ChangeNotifier {
   int get generation => _generation;
 
   bool get hasFallback => _config?.hasFallback ?? false;
+
+  /// Why the app moved to another server by itself, until [takeNotice].
+  bool get hasNotice => _notice != null;
+
+  /// Returns the pending notice once; the app shows it (ServerNotices).
+  ServerNotice? takeNotice() {
+    final notice = _notice;
+    _notice = null;
+    return notice;
+  }
+
+  @visibleForTesting
+  void postNotice(ServerNotice notice) {
+    _notice = notice;
+    notifyListeners();
+  }
 
   /// Reads the servers from [env], picks one and connects. Returns a readable
   /// error, or null when the app can start.
@@ -63,6 +100,7 @@ class BackendService extends ChangeNotifier {
       await _migrateLegacySession(endpoint);
     }
     _choice = await _savedChoice() ?? _config!.defaultChoice;
+    _observeLifecycle();
     return _connect(await selectEndpoint(_config!, _choice, isReachable));
   }
 
@@ -81,25 +119,107 @@ class BackendService extends ChangeNotifier {
         notifyListeners();
         return null;
       }
-      // Let the app replace its screens with the "connecting" screen before
-      // the old client is closed, so no screen keeps using it.
-      _switching = true;
-      notifyListeners();
-      await SchedulerBinding.instance.endOfFrame;
-      final error = await _disconnect() ?? await _connect(endpoint);
+      final error = await _reconnect(endpoint);
       if (error == null) await _keepChoice(choice, remember);
       return error;
     } finally {
-      _busy = false;
-      if (_switching) {
-        _switching = false;
-        notifyListeners();
+      _endSwitch();
+    }
+  }
+
+  /// Moves the app to [target] until the next start, without changing the
+  /// user's choice: the server in use stopped answering (auth_failover.dart).
+  /// [session], when given, was just created on [target] and is kept for it
+  /// first, so the app starts there signed in. [notice] is shown once the app
+  /// runs on [target]. Returns a readable error, or null.
+  Future<String?> failOverTo(BackendEndpoint target, {Session? session, ServerNotice? notice}) async {
+    final config = _config;
+    if (config == null) return 'The server configuration is not loaded.';
+    if (!config.endpoints.contains(target)) return 'Unknown server: ${target.url}';
+    if (_busy) return 'The server is already being switched.';
+    _busy = true;
+    try {
+      if (session != null) {
+        _authEpoch++; // an account mirror still running must not replace it
+        await (await SessionStore.open()).save(target, jsonEncode(session.toJson()));
       }
+      if (target == _active && _initError == null) return null;
+      _notice = notice;
+      final error = await _reconnect(target);
+      if (error != null) _notice = null;
+      return error;
+    } catch (e) {
+      debugPrint('Could not move to ${target.url}: $e');
+      return 'Could not move to the other server.\n\n$e';
+    } finally {
+      _endSwitch();
+    }
+  }
+
+  /// Lets the app replace its screens with the "connecting" screen before the
+  /// old client is closed, so no screen keeps using it; then connects.
+  Future<String?> _reconnect(BackendEndpoint endpoint) async {
+    _switching = true;
+    notifyListeners();
+    await SchedulerBinding.instance.endOfFrame;
+    return await _disconnect() ?? await _connect(endpoint);
+  }
+
+  void _endSwitch() {
+    _busy = false;
+    if (_switching) {
+      _switching = false;
+      notifyListeners();
+    }
+  }
+
+  void _observeLifecycle() {
+    if (_observing) return;
+    try {
+      WidgetsBinding.instance.addObserver(this);
+      _observing = true;
+    } catch (e) {
+      debugPrint('Server check on resume is off: $e'); // no Flutter binding
+    }
+  }
+
+  /// Back in the foreground, Auto checks the server in use again: the phone
+  /// may have left the Pi's Wi-Fi meanwhile (see [endpointToLeaveFor]).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(checkServerAfterResume());
+  }
+
+  /// Moves to the other server when the one in use stopped answering and the
+  /// other answers (Auto only). Never leaves a server that answers.
+  @visibleForTesting
+  Future<void> checkServerAfterResume() async {
+    final config = _config;
+    final active = _active;
+    if (_checking || _busy || config == null || active == null || _initError != null) return;
+    _checking = true;
+    try {
+      final target = await endpointToLeaveFor(
+        choice: _choice,
+        active: active,
+        other: config.otherThan(active),
+        isReachable: isReachable,
+      );
+      // Meanwhile the user may have switched, or turned off Auto.
+      if (target == null || !identical(_active, active) || _choice != ServerChoice.auto) return;
+      debugPrint('Server: ${active.url} stopped answering, moving to ${target.url}');
+      await failOverTo(target, notice: ServerNotice(ServerNoticeKind.movedAway, from: active, to: target));
+    } catch (e) {
+      debugPrint('Server check after resume failed: $e');
+    } finally {
+      _checking = false;
     }
   }
 
   /// True when [endpoint] answers an authenticated request in time. A TCP
-  /// connect alone is not enough: a wrong key or a stopped API must count as down.
+  /// connect alone is not enough: a wrong key or a stopped API must count as down,
+  /// and so must a Wi-Fi login page that answers every address: the answer
+  /// must be the JSON list a Supabase server returns.
   /// Same headers as supabase_flutter's own requests and the ESP32, which the
   /// Pi's gateway is known to accept (the cloud accepts them too).
   Future<bool> isReachable(BackendEndpoint endpoint) async {
@@ -112,8 +232,8 @@ class BackendService extends ChangeNotifier {
               'Authorization': 'Bearer ${endpoint.publishableKey}',
             },
           )
-          .timeout(probeTimeout);
-      return response.statusCode == 200;
+          .timeout(probeTimeoutFor(endpoint));
+      return response.statusCode == 200 && response.body.trimLeft().startsWith('[');
     } catch (_) {
       return false;
     }
