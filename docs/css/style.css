@@ -30,7 +30,8 @@
   --nav-h: 64px;
   --hero-pad: clamp(96px, 8.4vw, 136px);
   /* the type rule: Tiny5 at 16 px only for short UPPERCASE labels, letter-spacing 0 (whole pixels);
-     Tiny5 in mixed case only from 24 px (short names, headings, nav, big buttons); reading text is Rubik */
+     Tiny5 in mixed case only from 24 px (short names, headings, nav, big buttons); reading text is Rubik;
+     words in Press Start 2P from 24 px (16 px only for the field-log title on the narrowest phones) */
   --ui: 'Tiny5', monospace;
   --px: 'Press Start 2P', monospace;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -527,7 +528,7 @@ b, strong { font-weight: 700; }
 .pit-meter b { font: 700 15px/1 var(--mono); min-width: 5ch; white-space: nowrap; }
 .pit-btns { display: flex; flex-wrap: wrap; gap: 16px 20px; }
 .pit-done { grid-area: done; margin-top: 52px; padding: 16px 18px 18px; --drop: #120A06; }
-.pit-done-title { margin: 8px 0; font: 400 16px/1.5 var(--px); color: var(--terra-d); }
+.pit-done-title { margin: 8px 0; font: 400 24px/1.4 var(--px); color: var(--terra-d); }   /* two lines where the card is narrow */
 .pit-done p:not(.find-no):not(.pit-done-title) { font-size: 16px; line-height: 1.5; margin-bottom: 16px; }
 
 .pit {
@@ -826,8 +827,8 @@ kbd {
 .node-note { margin-top: 14px; padding-top: 12px; border-top: 2px dashed #D8C49C; font-size: 16px; color: #5E4030; }
 
 .zone { padding: 26px 28px 28px; }
-.zone-title { margin-top: 8px; font: 400 24px/1.25 var(--ui); }
-.zone-title b { font-weight: 400; color: #3E6B38; }
+.zone-title { margin-top: 8px; font: 700 20px/1.3 var(--body); text-wrap: balance; }   /* a six-word sentence: the reading face */
+.zone-title b { color: #3E6B38; }
 .gauge { margin-top: 52px; }
 .gauge-bar {
   position: relative; height: 24px;
@@ -910,7 +911,6 @@ kbd {
 .mode-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font: 500 16px/1.3 var(--body); color: #6B4A33; }
 .mode-name b { padding: 5px 8px 6px; font: 400 16px/1 var(--ui); text-transform: uppercase; color: var(--paper); background: var(--ink); }
 .mode-auto .mode-name b { color: #22E3A0; }
-.mode-manual .mode-name b { color: #FFB547; }
 .ladder { margin-top: 12px; display: grid; gap: 10px; max-width: 580px; }
 .ladder li { display: grid; grid-template-columns: minmax(0, 1fr) 88px 10ch; align-items: center; gap: 16px; font-size: 15px; line-height: 1.35; }
 .rung-bar { height: 12px;
@@ -919,7 +919,6 @@ kbd {
     linear-gradient(90deg, #3E6B38 0 calc(var(--p) * 1%), #D8CDB4 calc(var(--p) * 1%));
   box-shadow: 0 0 0 2px var(--ink); }
 .rung-fan { font: 700 13px/1 var(--mono); color: var(--ink); white-space: nowrap; }
-.mode-txt { margin-top: 10px; font-size: 15px; line-height: 1.45; }
 
 /* ==========================================================
    5 · LIMESTONE — phones set into the rock like fossils
@@ -1080,7 +1079,7 @@ html:not(.js) .app-hint { display: none; }
 .team-members span { display: block; font: 700 12px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: #6B4A33; }   /* a quiet caption, on its own line under the name */
 .wro-card { padding: 22px 24px 28px; --bg: var(--gold); }
 .wro-card .find-no { color: #6E3414; }
-.wro-title { margin: 10px 0 14px; font: 400 16px/1.5 var(--px); }
+.wro-title { margin: 10px 0 14px; font: 400 24px/1.4 var(--px); }   /* "Future Innovators" takes two lines where the card is narrow */
 .wro-title span { display: block; }
 .wro-card p:not(.find-no) { font-size: 16px; margin-bottom: 22px; }
 
@@ -1223,7 +1222,6 @@ html.still .fan-b, html.still .air { display: none; }
   .team { grid-template-columns: 1fr; gap: 48px; }
   .collection { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-@media (min-width: 641px) and (max-width: 1100px) { .wro-title { font-size: 24px; } }   /* the full-width card: "Future Innovators" stays on one line */
 
 @media (max-width: 1023px) {
   :root { --nav-h: 56px; --gutter: 24px; }
@@ -1332,7 +1330,6 @@ html.still .fan-b, html.still .air { display: none; }
   .collection { gap: 16px; }
   .fossil-pit { height: 200px; padding: 16px 10px; }
   .team-card { grid-template-columns: 220px minmax(0, 1fr); }
-  .pit-done-title { font-size: 24px; }   /* "A T. rex skull!" fits on one line only here */
 }
 
 @media (max-width: 640px) {
@@ -1451,6 +1448,7 @@ html.still .fan-b, html.still .air { display: none; }
   .oled-rows dd { font-size: 20px; }
   .node-parts { margin-top: 36px; }
   .zone { padding: 20px 18px 22px; }
+  .zone-title { font-size: 18px; }
   .gauge { margin-top: 48px; }
   .trend { gap: 8px; }
   .trend div { padding: 8px 8px 10px; }
@@ -1492,7 +1490,6 @@ html.still .fan-b, html.still .air { display: none; }
   .hero-cta { column-gap: 12px; }
   .hero-cta .btn { flex-basis: auto; padding-inline: 8px; }
 }
-@media (max-width: 367px) { .pit-title { font-size: 16px; } }   /* "Brush it clean" at 24 px needs 336 px */
 @media (max-width: 359px) {                /* 320 px phones and 400 % zoom: nothing clips */
   .trend { grid-template-columns: 1fr; }
   .trend div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
