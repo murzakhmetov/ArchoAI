@@ -7,3 +7,10 @@ pytest==9.2.0
 # test_server_api, test_scan_pipeline, test_backup and test_crack_api import it; they skip without a
 # live Pi server (or without torch, see requirements-deepcrack.txt).
 requests
+# test_check_all_camera and test_live_test_cleanup run the scanner's camera and scan code (on the Pi
+# from scripts/scripts/venv); they skip without these. Keep OpenCV equal to opencv-python in
+# scripts/scripts/requirements.txt, as in requirements-scanner.txt.
+numpy
+pyserial
+python-dotenv
+opencv-python-headless==4.13.0.90
