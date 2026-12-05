@@ -1,0 +1,750 @@
+{
+ "tool": "scripts/scripts/crack_accuracy.py",
+ "date": "2026-12-05",
+ "weights": {
+  "file": "scripts/scripts/pretrained_net_G.pth",
+  "sha256": "b50786e07e87c836513016ee9af6423e048e6a84c29dc8605f697d8d485f24ba",
+  "bytes": 58927272,
+  "norm": "instance",
+  "checkpoint_tensors": 84,
+  "loaded_tensors": 19,
+  "skipped_tensors": 65,
+  "skipped_kinds": [
+   "bias",
+   "num_batches_tracked",
+   "running_mean",
+   "running_var",
+   "weight"
+  ],
+  "model_parameters": 14711941
+ },
+ "production": {
+  "input_size": [
+   512,
+   512
+  ],
+  "threshold_u8": 90,
+  "threshold_probability": 0.3529,
+  "output_used": "fused (sigmoid); the five side outputs are not used",
+  "tolerance_px": 2,
+  "tolerance": "Euclidean distance <= 2 px (13-pixel disk)"
+ },
+ "libraries": {
+  "python": "3.11.18",
+  "numpy": "2.4.2",
+  "torch": "2.10.0+cu128",
+  "torchvision": "0.25.0+cu128",
+  "cv2": "4.13.0",
+  "scipy": "1.17.0"
+ },
+ "runs": {
+  "deepcrack": {
+   "images": 237,
+   "pixels": 49508352,
+   "gt_crack_pixels": 2142263,
+   "gt_crack_fraction": 0.0433,
+   "all_background_accuracy": 0.9567,
+   "predicted_crack_pixels": 2088262,
+   "images_without_prediction": 0,
+   "counts": {
+    "tp": 1804286,
+    "fp": 283976,
+    "fn": 337977,
+    "tn": 47082113,
+    "pred": 2088262,
+    "pred_matched": 1981485,
+    "gt": 2142263,
+    "gt_matched": 1983616
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.864,
+     "recall": 0.8422,
+     "f1": 0.853,
+     "iou": 0.7437,
+     "pixel_accuracy": 0.9874
+    },
+    "tolerant_2px": {
+     "precision": 0.9489,
+     "recall": 0.9259,
+     "f1": 0.9373,
+     "iou_from_f1": 0.8819,
+     "pixel_accuracy": 0.9946
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.8201,
+    "precision_images": 237,
+    "recall": 0.8455,
+    "recall_images": 237,
+    "f1": 0.8213,
+    "f1_images": 237,
+    "iou": 0.7095,
+    "iou_images": 237,
+    "pixel_accuracy": 0.9874,
+    "pixel_accuracy_images": 237,
+    "precision_tol": 0.9328,
+    "precision_tol_images": 237,
+    "recall_tol": 0.936,
+    "recall_tol_images": 237,
+    "f1_tol": 0.9299,
+    "f1_tol_images": 237,
+    "pixel_accuracy_tol": 0.9946,
+    "pixel_accuracy_tol_images": 237
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.8532,
+     "ods_threshold": 84,
+     "ods_threshold_probability": 0.3294,
+     "ods_precision": 0.8548,
+     "ods_recall": 0.8516,
+     "ois_f1": 0.8462
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.9375,
+     "ods_threshold": 82,
+     "ods_threshold_probability": 0.3216,
+     "ods_precision": 0.9432,
+     "ods_recall": 0.9318,
+     "ois_f1": 0.9474
+    }
+   },
+   "seconds_per_image_mean": 0.6562,
+   "inputs": {
+    "file": "inputs_deepcrack.sha256",
+    "files": 474,
+    "sha256": "7d3d4156894daac2fe5b8ad45731476139db186c77628c8d5ca562d95c63888c"
+   },
+   "dataset": {
+    "name": "DeepCrack dataset (Liu et al., Neurocomputing 2019), test split",
+    "source": "https://github.com/yhlleo/DeepCrack, dataset/DeepCrack.zip: test_img/, test_lab/",
+    "licence": "no licence file; the README restricts use to non-commercial research and educational purposes (the authors own part of the photos and all annotations)"
+   },
+   "examples": [
+    {
+     "file": "example_deepcrack_worst_IMG24-2.jpg",
+     "image": "IMG24-2.jpg",
+     "f1": 0.4288,
+     "rank": "worst"
+    },
+    {
+     "file": "example_deepcrack_p10_11267-1.jpg",
+     "image": "11267-1.jpg",
+     "f1": 0.6936,
+     "rank": "p10"
+    },
+    {
+     "file": "example_deepcrack_median_11142-1.jpg",
+     "image": "11142-1.jpg",
+     "f1": 0.8432,
+     "rank": "median"
+    },
+    {
+     "file": "example_deepcrack_p90_11286-1.jpg",
+     "image": "11286-1.jpg",
+     "f1": 0.9297,
+     "rank": "p90"
+    }
+   ],
+   "input_size": [
+    512,
+    512
+   ]
+  },
+  "cfd": {
+   "images": 118,
+   "pixels": 18124800,
+   "gt_crack_pixels": 294237,
+   "gt_crack_fraction": 0.0162,
+   "all_background_accuracy": 0.9838,
+   "predicted_crack_pixels": 202366,
+   "images_without_prediction": 0,
+   "counts": {
+    "tp": 135845,
+    "fp": 66521,
+    "fn": 158392,
+    "tn": 17764042,
+    "pred": 202366,
+    "pred_matched": 176322,
+    "gt": 294237,
+    "gt_matched": 202827
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.6713,
+     "recall": 0.4617,
+     "f1": 0.5471,
+     "iou": 0.3766,
+     "pixel_accuracy": 0.9876
+    },
+    "tolerant_2px": {
+     "precision": 0.8713,
+     "recall": 0.6893,
+     "f1": 0.7697,
+     "iou_from_f1": 0.6256,
+     "pixel_accuracy": 0.9935
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.6794,
+    "precision_images": 118,
+    "recall": 0.477,
+    "recall_images": 118,
+    "f1": 0.54,
+    "f1_images": 118,
+    "iou": 0.3902,
+    "iou_images": 118,
+    "pixel_accuracy": 0.9876,
+    "pixel_accuracy_images": 118,
+    "precision_tol": 0.8826,
+    "precision_tol_images": 118,
+    "recall_tol": 0.7074,
+    "recall_tol_images": 118,
+    "f1_tol": 0.7721,
+    "f1_tol_images": 118,
+    "pixel_accuracy_tol": 0.9935,
+    "pixel_accuracy_tol_images": 118
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.6052,
+     "ods_threshold": 48,
+     "ods_threshold_probability": 0.1882,
+     "ods_precision": 0.5602,
+     "ods_recall": 0.6579,
+     "ois_f1": 0.6196
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.8171,
+     "ods_threshold": 42,
+     "ods_threshold_probability": 0.1647,
+     "ods_precision": 0.8107,
+     "ods_recall": 0.8236,
+     "ois_f1": 0.8374
+    }
+   },
+   "seconds_per_image_mean": 0.6708,
+   "inputs": {
+    "file": "inputs_cfd.sha256",
+    "files": 236,
+    "sha256": "553d47401032c90f6ecd5e0a129cfb7714b8d7103c0b6e107786d887954e88cb"
+   },
+   "dataset": {
+    "name": "CrackForest dataset CFD (Shi et al., IEEE T-ITS 2016)",
+    "source": "https://github.com/cuilimeng/CrackForest-dataset: image/*.jpg, groundTruth/*.mat",
+    "licence": "README: 'made available for non-commercial research purposes only'"
+   },
+   "examples": [
+    {
+     "file": "example_cfd_worst_042.jpg",
+     "image": "042.jpg",
+     "f1": 0.0074,
+     "rank": "worst"
+    },
+    {
+     "file": "example_cfd_p10_060.jpg",
+     "image": "060.jpg",
+     "f1": 0.2656,
+     "rank": "p10"
+    },
+    {
+     "file": "example_cfd_median_092.jpg",
+     "image": "092.jpg",
+     "f1": 0.5693,
+     "rank": "median"
+    },
+    {
+     "file": "example_cfd_p90_065.jpg",
+     "image": "065.jpg",
+     "f1": 0.7469,
+     "rank": "p90"
+    }
+   ],
+   "input_size": [
+    512,
+    512
+   ],
+   "crack_labels": [
+    2,
+    4
+   ],
+   "label_sensitivity": {
+    "2": {
+     "gt_crack_pixels": 292885,
+     "strict": {
+      "precision": 0.6713,
+      "recall": 0.4638,
+      "f1": 0.5486,
+      "iou": 0.378,
+      "pixel_accuracy": 0.9877
+     },
+     "tolerant_2px": {
+      "precision": 0.8713,
+      "recall": 0.6925,
+      "f1": 0.7717,
+      "iou_from_f1": 0.6283,
+      "pixel_accuracy": 0.9936
+     },
+     "ods_f1": 0.6064,
+     "ods_f1_tolerant_2px": 0.819
+    },
+    "2,3,4": {
+     "gt_crack_pixels": 414438,
+     "strict": {
+      "precision": 0.678,
+      "recall": 0.3311,
+      "f1": 0.4449,
+      "iou": 0.2861,
+      "pixel_accuracy": 0.9811
+     },
+     "tolerant_2px": {
+      "precision": 0.8715,
+      "recall": 0.5101,
+      "f1": 0.6435,
+      "iou_from_f1": 0.4744,
+      "pixel_accuracy": 0.9874
+     },
+     "ods_f1": 0.5242,
+     "ods_f1_tolerant_2px": 0.7072
+    }
+   }
+  }
+ },
+ "timing_this_computer": {
+  "inference_call": {
+   "median_s": 0.5983,
+   "min_s": 0.5596,
+   "max_s": 0.8406
+  },
+  "network_only": {
+   "median_s": 0.6264,
+   "min_s": 0.5321,
+   "max_s": 0.7969
+  },
+  "runs": 20,
+  "warmup_runs": 3,
+  "image": "docs/evidence/2026-12-03-oak-turntable/scan_pot/crack_input.jpg",
+  "input_size": [
+   512,
+   512
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "logical_cpus": 4,
+  "torch_threads": 4,
+  "torch": "2.10.0+cu128",
+  "python": "3.11.18",
+  "machine": "x86_64"
+ },
+ "artifact_check": {
+  "scan_dir": "docs/evidence/2026-12-03-oak-turntable/scan_pot",
+  "real_size_mm": [
+   146.8,
+   146.8
+  ],
+  "photos": {
+   "crack_input": {
+    "file": "artifact_crack_input.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/crack_input.jpg",
+    "deepcrack_input_in_scanner": true,
+    "marked_percent": 0.301,
+    "marked_regions": 17,
+    "max_probability": 0.7601
+   },
+   "angle_000": {
+    "file": "artifact_angle_000.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_000.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.164,
+    "marked_regions": 29,
+    "max_probability": 0.6228
+   },
+   "angle_060": {
+    "file": "artifact_angle_060.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_060.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.2102,
+    "marked_regions": 32,
+    "max_probability": 0.6549
+   },
+   "angle_120": {
+    "file": "artifact_angle_120.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_120.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.1778,
+    "marked_regions": 43,
+    "max_probability": 0.6362
+   },
+   "angle_180": {
+    "file": "artifact_angle_180.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_180.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.1488,
+    "marked_regions": 31,
+    "max_probability": 0.587
+   },
+   "angle_240": {
+    "file": "artifact_angle_240.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_240.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.1488,
+    "marked_regions": 26,
+    "max_probability": 0.6016
+   },
+   "angle_300": {
+    "file": "artifact_angle_300.jpg",
+    "source": "docs/evidence/2026-12-03-oak-turntable/scan_pot/photos/angle_300.jpg",
+    "deepcrack_input_in_scanner": false,
+    "marked_percent": 0.0946,
+    "marked_regions": 32,
+    "max_probability": 0.6166
+   }
+  },
+  "same_as_raspberry_pi": {
+   "file": "docs/evidence/2026-12-03-oak-turntable/scan_pot/crack_marked_deepcrack.jpg",
+   "mean_abs_difference_0_255": 0.2264,
+   "green": "pixels of the green crack outlines and the green label line",
+   "green_pixels_pi": 514,
+   "green_pixels_here": 514,
+   "green_pixels_iou": 0.947
+  }
+ },
+ "other_callers_256": {
+  "deepcrack_256": {
+   "images": 237,
+   "pixels": 49508352,
+   "gt_crack_pixels": 2142263,
+   "gt_crack_fraction": 0.0433,
+   "all_background_accuracy": 0.9567,
+   "predicted_crack_pixels": 1950953,
+   "images_without_prediction": 0,
+   "counts": {
+    "tp": 1682381,
+    "fp": 268572,
+    "fn": 459882,
+    "tn": 47097517,
+    "pred": 1950953,
+    "pred_matched": 1895656,
+    "gt": 2142263,
+    "gt_matched": 1871218
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.8623,
+     "recall": 0.7853,
+     "f1": 0.822,
+     "iou": 0.6978,
+     "pixel_accuracy": 0.9853
+    },
+    "tolerant_2px": {
+     "precision": 0.9717,
+     "recall": 0.8735,
+     "f1": 0.92,
+     "iou_from_f1": 0.8518,
+     "pixel_accuracy": 0.9934
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.8169,
+    "precision_images": 237,
+    "recall": 0.8033,
+    "recall_images": 237,
+    "f1": 0.797,
+    "f1_images": 237,
+    "iou": 0.6743,
+    "iou_images": 237,
+    "pixel_accuracy": 0.9853,
+    "pixel_accuracy_images": 237,
+    "precision_tol": 0.9595,
+    "precision_tol_images": 237,
+    "recall_tol": 0.8973,
+    "recall_tol_images": 237,
+    "f1_tol": 0.9223,
+    "f1_tol_images": 237,
+    "pixel_accuracy_tol": 0.9934,
+    "pixel_accuracy_tol_images": 237
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.8269,
+     "ods_threshold": 72,
+     "ods_threshold_probability": 0.2824,
+     "ods_precision": 0.8217,
+     "ods_recall": 0.8323,
+     "ois_f1": 0.8279
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.928,
+     "ods_threshold": 65,
+     "ods_threshold_probability": 0.2549,
+     "ods_precision": 0.9458,
+     "ods_recall": 0.9108,
+     "ois_f1": 0.9454
+    }
+   },
+   "seconds_per_image_mean": 0.1485,
+   "input_size": [
+    256,
+    256
+   ]
+  },
+  "cfd_256": {
+   "images": 118,
+   "pixels": 18124800,
+   "gt_crack_pixels": 294237,
+   "gt_crack_fraction": 0.0162,
+   "all_background_accuracy": 0.9838,
+   "predicted_crack_pixels": 164223,
+   "images_without_prediction": 0,
+   "counts": {
+    "tp": 115428,
+    "fp": 48795,
+    "fn": 178809,
+    "tn": 17781768,
+    "pred": 164223,
+    "pred_matched": 156873,
+    "gt": 294237,
+    "gt_matched": 168275
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.7029,
+     "recall": 0.3923,
+     "f1": 0.5035,
+     "iou": 0.3365,
+     "pixel_accuracy": 0.9874
+    },
+    "tolerant_2px": {
+     "precision": 0.9552,
+     "recall": 0.5719,
+     "f1": 0.7155,
+     "iou_from_f1": 0.557,
+     "pixel_accuracy": 0.9926
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.6919,
+    "precision_images": 118,
+    "recall": 0.431,
+    "recall_images": 118,
+    "f1": 0.5016,
+    "f1_images": 118,
+    "iou": 0.3547,
+    "iou_images": 118,
+    "pixel_accuracy": 0.9874,
+    "pixel_accuracy_images": 118,
+    "precision_tol": 0.9458,
+    "precision_tol_images": 118,
+    "recall_tol": 0.6178,
+    "recall_tol_images": 118,
+    "f1_tol": 0.7196,
+    "f1_tol_images": 118,
+    "pixel_accuracy_tol": 0.9926,
+    "pixel_accuracy_tol_images": 118
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.5931,
+     "ods_threshold": 52,
+     "ods_threshold_probability": 0.2039,
+     "ods_precision": 0.5565,
+     "ods_recall": 0.6349,
+     "ois_f1": 0.614
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.8207,
+     "ods_threshold": 38,
+     "ods_threshold_probability": 0.149,
+     "ods_precision": 0.8503,
+     "ods_recall": 0.793,
+     "ois_f1": 0.8478
+    }
+   },
+   "seconds_per_image_mean": 0.1796,
+   "input_size": [
+    256,
+    256
+   ]
+  }
+ },
+ "diagnostic_batchnorm": {
+  "deepcrack_batchnorm": {
+   "images": 237,
+   "pixels": 49508352,
+   "gt_crack_pixels": 2142263,
+   "gt_crack_fraction": 0.0433,
+   "all_background_accuracy": 0.9567,
+   "predicted_crack_pixels": 1076260,
+   "images_without_prediction": 4,
+   "counts": {
+    "tp": 933262,
+    "fp": 142998,
+    "fn": 1209001,
+    "tn": 47223091,
+    "pred": 1076260,
+    "pred_matched": 974457,
+    "gt": 2142263,
+    "gt_matched": 1268621
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.8671,
+     "recall": 0.4356,
+     "f1": 0.5799,
+     "iou": 0.4084,
+     "pixel_accuracy": 0.9727
+    },
+    "tolerant_2px": {
+     "precision": 0.9054,
+     "recall": 0.5922,
+     "f1": 0.716,
+     "iou_from_f1": 0.5577,
+     "pixel_accuracy": 0.9803
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.9085,
+    "precision_images": 233,
+    "recall": 0.4944,
+    "recall_images": 237,
+    "f1": 0.5885,
+    "f1_images": 237,
+    "iou": 0.4559,
+    "iou_images": 237,
+    "pixel_accuracy": 0.9727,
+    "pixel_accuracy_images": 237,
+    "precision_tol": 0.9515,
+    "precision_tol_images": 233,
+    "recall_tol": 0.6591,
+    "recall_tol_images": 237,
+    "f1_tol": 0.7286,
+    "f1_tol_images": 237,
+    "pixel_accuracy_tol": 0.9803,
+    "pixel_accuracy_tol_images": 237
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.6928,
+     "ods_threshold": 32,
+     "ods_threshold_probability": 0.1255,
+     "ods_precision": 0.6787,
+     "ods_recall": 0.7076,
+     "ois_f1": 0.7719
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.7825,
+     "ods_threshold": 37,
+     "ods_threshold_probability": 0.1451,
+     "ods_precision": 0.7793,
+     "ods_recall": 0.7857,
+     "ois_f1": 0.8785
+    }
+   },
+   "seconds_per_image_mean": 0.9715,
+   "input_size": [
+    512,
+    512
+   ],
+   "weights_loaded": {
+    "norm": "batch",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 84,
+    "skipped_tensors": 0,
+    "skipped_kinds": [],
+    "model_parameters": 14720389
+   }
+  },
+  "cfd_batchnorm": {
+   "images": 118,
+   "pixels": 18124800,
+   "gt_crack_pixels": 294237,
+   "gt_crack_fraction": 0.0162,
+   "all_background_accuracy": 0.9838,
+   "predicted_crack_pixels": 24161,
+   "images_without_prediction": 60,
+   "counts": {
+    "tp": 20667,
+    "fp": 3494,
+    "fn": 273570,
+    "tn": 17827069,
+    "pred": 24161,
+    "pred_matched": 24049,
+    "gt": 294237,
+    "gt_matched": 36371
+   },
+   "dataset_level": {
+    "strict": {
+     "precision": 0.8554,
+     "recall": 0.0702,
+     "f1": 0.1298,
+     "iou": 0.0694,
+     "pixel_accuracy": 0.9847
+    },
+    "tolerant_2px": {
+     "precision": 0.9954,
+     "recall": 0.1236,
+     "f1": 0.2199,
+     "iou_from_f1": 0.1235,
+     "pixel_accuracy": 0.9858
+    }
+   },
+   "per_image_mean": {
+    "precision": 0.8809,
+    "precision_images": 58,
+    "recall": 0.0805,
+    "recall_images": 118,
+    "f1": 0.1147,
+    "f1_images": 118,
+    "iou": 0.0758,
+    "iou_images": 118,
+    "pixel_accuracy": 0.9847,
+    "pixel_accuracy_images": 118,
+    "precision_tol": 0.9967,
+    "precision_tol_images": 58,
+    "recall_tol": 0.1376,
+    "recall_tol_images": 118,
+    "f1_tol": 0.1835,
+    "f1_tol_images": 118,
+    "pixel_accuracy_tol": 0.9858,
+    "pixel_accuracy_tol_images": 118
+   },
+   "threshold_sweep": {
+    "levels": "1..255 (crack = map >= t; p >= t/255)",
+    "strict": {
+     "ods_f1": 0.417,
+     "ods_threshold": 8,
+     "ods_threshold_probability": 0.0314,
+     "ods_precision": 0.5028,
+     "ods_recall": 0.3562,
+     "ois_f1": 0.3983
+    },
+    "tolerant_2px": {
+     "ods_f1": 0.5712,
+     "ods_threshold": 8,
+     "ods_threshold_probability": 0.0314,
+     "ods_precision": 0.8303,
+     "ods_recall": 0.4354,
+     "ois_f1": 0.5706
+    }
+   },
+   "seconds_per_image_mean": 0.647,
+   "input_size": [
+    512,
+    512
+   ],
+   "weights_loaded": {
+    "norm": "batch",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 84,
+    "skipped_tensors": 0,
+    "skipped_kinds": [],
+    "model_parameters": 14720389
+   }
+  }
+ }
+}
