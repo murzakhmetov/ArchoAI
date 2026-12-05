@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'dart:convert';
 
+import '../config/localization.dart';
 import 'groq_client.dart';
 import 'redact.dart';
 
@@ -12,6 +15,16 @@ typedef GeminiText = Future<String?> Function(String prompt);
 /// Gemini JSON answer about an image (tests replace it).
 typedef GeminiImageJson = Future<String?> Function(String prompt, Uint8List imageBytes, String mimeType);
 
+/// A Gemini request got no answer in time. The message is shown to the user
+/// (Russian by default) and ends the wait, so the chat and the analysis can be
+/// started again.
+class AiTimeoutException implements Exception {
+  const AiTimeoutException();
+
+  @override
+  String toString() => S.current.aiNoAnswer;
+}
+
 /// Gemini first; when a Gemini call fails, the same request goes to Groq
 /// (GROQ_API_KEY in .env). Without a Groq key the Gemini error stays.
 class AiService {
@@ -20,6 +33,7 @@ class AiService {
     GeminiText? geminiText,
     GeminiImageJson? geminiImageJson,
     this.geminiTimeout = const Duration(seconds: 25),
+    this.geminiTimeoutWithoutBackup = const Duration(seconds: 90),
   })  : _groqOverride = groq,
         _geminiTextOverride = geminiText,
         _geminiImageOverride = geminiImageJson;
@@ -33,6 +47,10 @@ class AiService {
 
   /// A Gemini call that hangs this long counts as failed, so Groq answers.
   final Duration geminiTimeout;
+
+  /// Without Groq there is nobody to take over, so the wait is longer, but
+  /// it still ends: google_generative_ai has no request timeout of its own.
+  final Duration geminiTimeoutWithoutBackup;
 
   static String _env(String name) =>
       ((dotenv.isInitialized ? dotenv.env[name] : null) ?? '').trim();
@@ -107,6 +125,9 @@ Return ONLY the JSON object.
       );
     } catch (e) {
       debugPrint('AI Analysis Error: $e');
+      // The timeout message is complete and readable; the screen puts its own
+      // prefix before it.
+      if (e is AiTimeoutException) rethrow;
       throw Exception('Failed to analyze artifact: $e');
     }
   }
@@ -190,6 +211,8 @@ Instruction:
 
     try {
       return await _text(prompt, emptyMessage: 'Analysis unavailable.');
+    } on AiTimeoutException catch (e) {
+      return e.toString();
     } catch (e) {
       return 'AI Error: ${redactSecrets(e)}';
     }
@@ -217,6 +240,8 @@ Be professional, analytical, and concise.
 
     try {
       return await _text(prompt, emptyMessage: 'Global analysis unavailable.');
+    } on AiTimeoutException catch (e) {
+      return e.toString();
     } catch (e) {
       return 'AI Error: ${redactSecrets(e)}';
     }
@@ -226,6 +251,8 @@ Be professional, analytical, and concise.
     final prompt = 'Context: $context\n\nQuestion: $question\n\nProvide professional archaeological advice based on the context above. Be concise and helpful.';
     try {
       return await _text(prompt, emptyMessage: 'I could not process that question.');
+    } on AiTimeoutException catch (e) {
+      return e.toString();
     } catch (e) {
       return 'Error connecting to AI advisor: ${redactSecrets(e)}';
     }
@@ -233,8 +260,12 @@ Be professional, analytical, and concise.
 
   bool get _hasBackup => _groq?.isConfigured ?? false;
 
-  /// A hanging Gemini call is cut off only when Groq can answer instead.
-  Future<T> _limited<T>(Future<T> call) => _hasBackup ? call.timeout(geminiTimeout) : call;
+  /// Every Gemini call has a limit: short when Groq can answer instead,
+  /// longer when it cannot.
+  Future<T> _limited<T>(Future<T> call) => call.timeout(
+        _hasBackup ? geminiTimeout : geminiTimeoutWithoutBackup,
+        onTimeout: () => throw const AiTimeoutException(),
+      );
 
   /// Text answer: Gemini, else Groq. Throws when both fail. An empty Gemini
   /// answer without a backup gives [emptyMessage], as before Groq existed.

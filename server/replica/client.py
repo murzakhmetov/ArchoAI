@@ -1,4 +1,5 @@
 """HTTP transport and a small PostgREST / Storage client. The transport is injectable (tests)."""
+import datetime as dt
 import email.utils
 import http.client
 import io
@@ -14,6 +15,7 @@ from .util import log as default_log
 FATAL = ("unreachable", "auth", "config")  # these end the run; every other error only skips one item
 NETWORK_STREAK = 3               # consecutive network failures that end the artifacts phase
 TABLES = ("artifacts", "sensor_data")
+CLOCK_WARN_SECONDS = 30          # clocks of the two servers further apart than this get a warning
 
 
 class ServerError(Exception):
@@ -44,6 +46,14 @@ def _http_date(value):
         return email.utils.parsedate_to_datetime(value) if value else None
     except (TypeError, ValueError):
         return None
+
+
+def _server_date(headers):
+    """The Date header of an answer as an aware datetime, None when absent or unreadable."""
+    moment = _http_date(headers.get("date"))
+    if moment is None:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=dt.timezone.utc)
 
 
 class Response(NamedTuple):
@@ -117,6 +127,7 @@ class Server:
         self.tolerant = False    # True: a network failure is an item error until NETWORK_STREAK in a row
         self.streak = 0
         self.net_skips = 0       # item errors caused by network failures (this run)
+        self.date = None         # the Date header of the latest answer: this server's own clock
 
     def request(self, method, path, *, params=None, headers=None, body=None):
         url = self.base + path + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
@@ -133,6 +144,7 @@ class Server:
             self.net_skips += 1
             raise ServerError("item", str(err)) from err
         self.streak = 0
+        self.date = _server_date(response.headers) or self.date
         if response.status == 401:
             raise ServerError("auth", f"{self.name}: the server refused the key (HTTP 401)")
         return response
@@ -286,3 +298,20 @@ class Server:
         self.log(f"{self.name}: upload {bucket}/{path} refused: HTTP {response.status} "
                  f"{response.body[:120].decode('utf-8', 'replace')}")
         return "refused"
+
+
+def warn_clock_skew(local, remote, log=default_log):
+    """Logs one warning when the two servers' clocks (their Date headers, read back to back in check())
+    differ by more than CLOCK_WARN_SECONDS. Each server stamps updated_at with its own clock and the
+    newer one wins, so an edit on the server whose clock is behind can lose against an older version.
+    Returns the difference in seconds (remote minus local), None when a server sent no Date header."""
+    if local.date is None or remote.date is None:
+        return None
+    seconds = (remote.date - local.date).total_seconds()
+    if abs(seconds) > CLOCK_WARN_SECONDS:
+        behind = local.name if seconds > 0 else remote.name
+        minutes, rest = divmod(round(abs(seconds)), 60)
+        log(f"WARNING: the clocks of {local.name} and {remote.name} differ by {minutes} min {rest} s "
+            f"({behind} is behind). When an artifact is changed on both servers the newer updated_at wins, so an "
+            f"edit made on {behind} can be replaced by an older version. Set the clock right (NTP) on that server.")
+    return seconds

@@ -31,6 +31,18 @@ def find_port():
     raise RuntimeError("Turntable not found: connect the Arduino by USB or set TURNTABLE_PORT")
 
 
+def turn_moves(steps_per_turn, parts):
+    """Degrees of each of ``parts`` equal moves of one full turn, in whole motor steps that add up to
+    exactly steps_per_turn.
+
+    The firmware rounds every ROT move to whole steps on its own (6 x 'ROT 60' is 6 x 33 = 198 of 200
+    steps), so equal moves leave the table short of its start and the error grows from scan to scan.
+    Here the cumulative step target is rounded instead and each move gets the difference; the angles
+    are sent with enough digits for the firmware to round back to exactly these step counts."""
+    targets = [int(i * steps_per_turn / parts + 0.5) for i in range(parts + 1)]
+    return [(targets[i + 1] - targets[i]) * 360.0 / steps_per_turn for i in range(parts)]
+
+
 class Turntable:
     """One open connection to the turntable. Opening it resets the Uno, which takes about 2 seconds."""
 
@@ -81,7 +93,7 @@ class Turntable:
 
     def rotate(self, degrees):
         """Turns the table and returns when the move is finished."""
-        return self.command(f"ROT {degrees:g}")
+        return self.command(f"ROT {degrees:.8g}")
 
     def set_steps_per_turn(self, steps):
         return self.command(f"STEPS {int(steps)}")

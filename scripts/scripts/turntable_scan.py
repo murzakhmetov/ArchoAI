@@ -72,7 +72,7 @@ from glb_scale import scale_glb_to_height
 from oak_camera import OakCamera, oak_available
 import scan_views
 import scan_button
-from turntable import Turntable
+from turntable import Turntable, turn_moves as turn_moves_in_steps
 
 SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
 STEP_DEGREES = 360.0 / SCAN_STEPS
@@ -123,6 +123,16 @@ def open_camera():
     return cap
 
 
+def turn_moves(table):
+    """Degrees of each move of one turn. With the table's steps per turn known the moves are whole
+    steps that add up to exactly one turn (turntable.turn_moves); else SCAN_STEPS equal moves."""
+    try:
+        steps_per_turn = table.steps_per_turn
+    except (AttributeError, RuntimeError, ValueError, IndexError):
+        return [STEP_DEGREES] * SCAN_STEPS
+    return turn_moves_in_steps(steps_per_turn, SCAN_STEPS)
+
+
 def capture_turn(table, view, camera=None):
     """One full turn: photo, turn by one step, ... The table ends where it started. With the OAK-D
     (camera has shot()) every photo is a 13 MP Shot with depth, taken with focus, exposure and white
@@ -134,6 +144,7 @@ def capture_turn(table, view, camera=None):
         lens = camera.lock_exposure()
         print(f"  Focus, exposure and white balance locked (lens {lens}).")
     photos = []
+    moves = turn_moves(table)
     try:
         for i in range(SCAN_STEPS):
             angle = f"{i * STEP_DEGREES:g}°"
@@ -142,7 +153,7 @@ def capture_turn(table, view, camera=None):
             photos.append(camera.shot() if oak else view.photo(after=time.monotonic()))
             print(f"  Photo {i + 1}/{SCAN_STEPS} ({angle}) taken. Turning {STEP_DEGREES:g}°...")
             view.set_status(f"Photo {i + 1}/{SCAN_STEPS} taken, turning {STEP_DEGREES:g}°...")
-            table.rotate(STEP_DEGREES)
+            table.rotate(moves[i])
     finally:
         if oak:
             camera.unlock()

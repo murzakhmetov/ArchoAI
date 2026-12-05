@@ -163,6 +163,16 @@ class CutoutTests(unittest.TestCase):
         self.assertEqual(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2, 3], 255, "the artifact is opaque")
         self.assertEqual(rgba[2, 2, 3], 0, "the corner is transparent")
 
+    def test_square_box_of_a_mask_off_the_sampling_grid(self):
+        # prop-8: no pixel of the mask on the 4-pixel grid used to raise ValueError (zero-size minimum)
+        for y, x in ((1, 1), (3, 5), (479, 639), (2, 2)):
+            with self.subTest(pixel=(y, x)):
+                mask = np.zeros((480, 640), bool)
+                mask[y, x] = True
+                x0, y0, x1, y1 = ds.square_box([mask], mask.shape)
+                self.assertEqual(x1 - x0, y1 - y0)
+                self.assertTrue(0 <= x0 <= x <= x1 <= 640 and 0 <= y0 <= y <= y1 <= 480)
+
     def test_flatten_background(self):
         image = scene(640, 480)
         mask = np.zeros((480, 640), bool)

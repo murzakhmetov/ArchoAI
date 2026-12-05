@@ -13,6 +13,8 @@
 /// Raspberry Pi copies the data between the two (see server/README.md).
 library;
 
+import 'dart:convert';
+
 /// What kind of server an address points at.
 enum BackendKind { cloud, selfHosted }
 
@@ -25,6 +27,39 @@ class BackendConfigException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// A server did not pass the probe (a captive portal, a router page, another
+/// device at the address). Counts as "no answer" for the sign-in failover and
+/// is thrown BEFORE a password is sent anywhere.
+class ServerCheckException implements Exception {
+  const ServerCheckException(this.host);
+  final String host;
+
+  @override
+  String toString() => 'The server $host did not give a genuine Supabase answer.';
+}
+
+/// True when a response to `GET /rest/v1/sensor_data?select=id&limit=1` came
+/// from a real Supabase API (Kong in front of PostgREST on the Pi, the same
+/// gateway in the cloud): status 200, a JSON content type and a JSON array
+/// whose rows are objects. A captive portal or router page answers 200 with
+/// HTML, a redirect or plain text, and fails this.
+bool isGenuineSupabaseAnswer({
+  required int status,
+  required Map<String, String> headers,
+  required String body,
+}) {
+  if (status != 200) return false;
+  // Dart's http package gives header names in lower case.
+  final type = (headers['content-type'] ?? '').toLowerCase();
+  if (!type.startsWith('application/json')) return false;
+  try {
+    final decoded = jsonDecode(body);
+    return decoded is List && decoded.every((row) => row is Map);
+  } catch (_) {
+    return false;
+  }
 }
 
 /// One Supabase server: the cloud project or the stack on the Raspberry Pi.

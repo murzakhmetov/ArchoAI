@@ -11,15 +11,39 @@ OTHER = {"local": "remote", "remote": "local"}
 MAX_POISON = 1000  # readings remembered per server as refused for good
 
 
+def _timestamp_ok(text):
+    try:
+        parse_ts(text)
+        return True
+    except ValueError:
+        return False
+
+
+def _watermarks(value):
+    """The watermarks that are timestamp text; a damaged one is dropped (that direction rescans everything)."""
+    if not isinstance(value, dict):
+        return {}
+    return {key: mark for key, mark in value.items() if isinstance(mark, str) and _timestamp_ok(mark)}
+
+
+def _reading_keys(value):
+    """{side: set of reading keys} from a state file; anything that is not a list of 'timestamp|...' text is dropped."""
+    value = value if isinstance(value, dict) else {}
+    result = {}
+    for side in OTHER:
+        keys = value.get(side)
+        keys = keys if isinstance(keys, (list, tuple, set)) else ()
+        result[side] = {key for key in keys if isinstance(key, str) and _timestamp_ok(key.split("|", 1)[0])}
+    return result
+
+
 class State:
     def __init__(self, path, data=None):
         self.path = pathlib.Path(path)
         data = data if isinstance(data, dict) else {}
-        self.watermark = dict(data.get("watermark") or {})
-        copied = data.get("copied_into") or {}
-        self.copied_into = {side: set(copied.get(side) or ()) for side in OTHER}
-        poison = data.get("poison") or {}
-        self.poison = {side: set(poison.get(side) or ()) for side in OTHER}  # readings a server refused for good
+        self.watermark = _watermarks(data.get("watermark"))
+        self.copied_into = _reading_keys(data.get("copied_into"))
+        self.poison = _reading_keys(data.get("poison"))  # readings a server refused for good
         self._saved = None
 
     @classmethod
@@ -29,7 +53,7 @@ class State:
             return cls(path)
         try:
             state = cls(path, json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError, TypeError) as err:
+        except (OSError, ValueError, TypeError, AttributeError) as err:
             log(f"state file {path} unreadable ({err}); starting with an empty state")
             return cls(path)
         state._saved = state._text()

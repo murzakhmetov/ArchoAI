@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -149,25 +150,62 @@ class BackendService extends ChangeNotifier {
     }
   }
 
-  /// True when [endpoint] answers an authenticated request in time. A TCP
-  /// connect alone is not enough: a wrong key or a stopped API must count as down.
+  /// Most bytes of a probe answer that are read; a real answer is a few bytes.
+  static const int _maxProbeBytes = 64 * 1024;
+
+  /// True when [endpoint] gives a genuine Supabase answer to an authenticated
+  /// request in time. A TCP connect alone is not enough: a wrong key or a
+  /// stopped API must count as down, and so must any other web server at the
+  /// address (a captive portal answers 200 with its login page). Redirects
+  /// are not followed and the body must be a JSON array from PostgREST, see
+  /// [isGenuineSupabaseAnswer].
   /// Same headers as supabase_flutter's own requests and the ESP32, which the
   /// Pi's gateway is known to accept (the cloud accepts them too).
   Future<bool> isReachable(BackendEndpoint endpoint, {Duration timeout = probeTimeout}) async {
+    final client = http.Client();
     try {
-      final response = await http
-          .get(
-            Uri.parse('${endpoint.url}/rest/v1/sensor_data?select=id&limit=1'),
-            headers: {
-              'apikey': endpoint.publishableKey,
-              'Authorization': 'Bearer ${endpoint.publishableKey}',
-            },
-          )
-          .timeout(timeout);
-      return response.statusCode == 200;
+      return await _probe(client, endpoint).timeout(timeout);
     } catch (_) {
       return false;
+    } finally {
+      client.close();
     }
+  }
+
+  Future<bool> _probe(http.Client client, BackendEndpoint endpoint) async {
+    final request = http.Request('GET', Uri.parse('${endpoint.url}/rest/v1/sensor_data?select=id&limit=1'))
+      ..followRedirects = false
+      ..headers.addAll({
+        'apikey': endpoint.publishableKey,
+        'Authorization': 'Bearer ${endpoint.publishableKey}',
+      });
+    final response = await client.send(request);
+    // Cheap checks first: no body is read for a redirect or an HTML page.
+    if (response.statusCode != 200 ||
+        !(response.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+      return false;
+    }
+    final bytes = <int>[];
+    await for (final chunk in response.stream) {
+      bytes.addAll(chunk);
+      if (bytes.length > _maxProbeBytes) return false;
+    }
+    return isGenuineSupabaseAnswer(
+      status: response.statusCode,
+      headers: response.headers,
+      body: utf8.decode(bytes, allowMalformed: true),
+    );
+  }
+
+  /// Throws [ServerCheckException] unless the active server passes the probe
+  /// right now. Called before a password is sent to it: the answer at a
+  /// plain-HTTP LAN address can change with the network the phone is on
+  /// (venue Wi-Fi with a captive portal), so the check at start-up is not enough.
+  Future<void> requireGenuineActive() async {
+    final active = _active;
+    if (active == null) return;
+    final timeout = active.url == _config?.fallback?.url ? fallbackProbeTimeout : probeTimeout;
+    if (!await isReachable(active, timeout: timeout)) throw ServerCheckException(active.host);
   }
 
   /// After a sign-in on the active server, signs in (or registers) on the
@@ -178,6 +216,8 @@ class BackendService extends ChangeNotifier {
     final other = active == null ? null : _config?.otherThan(active);
     if (other == null || !mirrorAccounts) return;
     final epoch = ++_authEpoch;
+    // The password goes only to a server that gave a genuine answer.
+    if (AccountMirror.mayReceivePassword(other) && !await isReachable(other, timeout: fallbackProbeTimeout)) return;
     await AccountMirror.mirror(
       target: other,
       email: email,

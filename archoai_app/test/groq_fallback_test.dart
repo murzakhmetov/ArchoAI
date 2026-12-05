@@ -202,12 +202,36 @@ void main() {
       );
     });
 
-    test('a slow Gemini call is not cut off', () async {
+    test('a slow Gemini call within the limit is not cut off', () async {
       final ai = AiService(
         geminiText: (_) => Future.delayed(const Duration(milliseconds: 60), () => 'late answer'),
         geminiTimeout: const Duration(milliseconds: 10),
       );
       expect(await ai.askAiQuestion('q', 'c'), 'late answer');
+    });
+
+    // app-10: without Groq a stalled request never ended, so the chat stayed in
+    // "typing" and the analysis overlay never went away.
+    test('a Gemini call that never answers ends with a Russian message', () async {
+      final ai = AiService(
+        geminiText: (_) => Completer<String?>().future,
+        geminiImageJson: (_, _, _) => Completer<String?>().future,
+        geminiTimeoutWithoutBackup: const Duration(milliseconds: 20),
+      );
+      expect(await ai.askAiQuestion('q', 'c'), 'ИИ не ответил вовремя. Проверьте интернет и повторите запрос.');
+      expect(
+        await ai.getComprehensiveInsight(targetMetric: 'T', allMetricsSummary: const {}),
+        contains('не ответил'),
+      );
+      expect(
+        await ai.getGlobalAnalysis(environmentSummary: const {}, artifactsSummary: const []),
+        contains('не ответил'),
+      );
+      await expectLater(ai.analyzeArtifact(image), throwsA(isA<AiTimeoutException>()));
+    });
+
+    test('the limit without Groq is 90 s by default', () {
+      expect(AiService().geminiTimeoutWithoutBackup, const Duration(seconds: 90));
     });
   });
 }

@@ -187,11 +187,12 @@ def silhouette(verts, faces, r, t, k, shape, points=None):
 def capture(out_dir, settle=0.8):
     """One turn with the OAK-D on the turntable; saves and returns the shots, and the depth noise."""
     from oak_camera import OakCamera
-    from turntable import Turntable
+    from turntable import Turntable, turn_moves
     raw = os.path.join(out_dir, "raw")
     os.makedirs(raw, exist_ok=True)
     noise = None
     with Turntable() as table:
+        moves = turn_moves(table.steps_per_turn, STEPS)  # whole steps that add up to one turn
         cam = OakCamera()
         try:
             start = time.monotonic()
@@ -207,7 +208,7 @@ def capture(out_dir, settle=0.8):
                 open(os.path.join(raw, f"view_{i}.jpg"), "wb").write(shot.jpeg)
                 np.savez_compressed(os.path.join(raw, f"view_{i}.npz"), depth=shot.depth, K=shot.intrinsics, up=shot.up)
                 print(f"  view {i + 1}/{STEPS} taken")
-                table.rotate(360.0 / STEPS)
+                table.rotate(moves[i])
             cam.unlock()
         finally:
             cam.release()

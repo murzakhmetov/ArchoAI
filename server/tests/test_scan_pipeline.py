@@ -66,8 +66,14 @@ class ScanPipelineTests(ServerTestCase):
         scan_harness.py reported (a scan saved without Gemini is named "Scan <time> (not analyzed)",
         like the real scans of the collection, so only its id tells it apart). Their rows, files and
         raw folders are removed after the test; nothing else is touched."""
-        for scan_dir in re.findall(r"Raw photos and depth: scans/(\S+)/raw", output):
+        scan_ids = re.findall(r"Raw photos and depth: scans/(\S+)/raw", output)
+        for scan_dir in scan_ids:
             self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / scan_dir, True)
+        # A scan no server took stays in scans/outbox/<scan id> for the next start of the real scanner:
+        # a test scan must not be sent to the real servers later.
+        for scan_id in set(scan_ids) | set(re.findall(r"scans/outbox/([0-9A-Za-z_-]+)", output)):
+            self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / "outbox" / scan_id, True)
+            self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / "outbox" / (scan_id + ".part"), True)
         found = {row["id"]: row for row in self.admin_select(f"artifacts?name=eq.{requests.utils.quote(name)}&select=*")}
         for art_id in re.findall(r"HARNESS_ARTIFACT ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", output):
             if art_id not in found:

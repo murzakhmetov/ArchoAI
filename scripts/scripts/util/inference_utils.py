@@ -8,7 +8,6 @@ from io import BytesIO
 import torchvision.transforms as transforms
 from scipy.spatial import distance as dist
 from imutils import perspective
-from imutils import contours
 import imutils
 
 from .models.deepcrack_model import DeepCrackModel

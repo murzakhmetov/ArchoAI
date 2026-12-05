@@ -1,5 +1,6 @@
 """Regression tests for the defects an independent audit found in the replicator (see replicate_fakes.py)."""
 import datetime as dt
+import email.utils
 import http.server
 import json
 import os
@@ -214,6 +215,67 @@ class GuardTests(ReplicateCase):
         with mock.patch("os.replace", side_effect=AssertionError("rewritten")):
             self.assertEqual(self.run_main()[0], 0)
         self.assertEqual(path.stat().st_mtime_ns, before)
+
+    def test_a_damaged_state_file_starts_with_an_empty_state(self):
+        # prop-9: copied_into / poison that are not dicts of lists, or a watermark that is not a
+        # timestamp, used to stop every run (AttributeError, ValueError) until someone deleted the file
+        self.net.local.sensors.append({"id": 1, **reading("2026-11-26T10:00:00Z")})
+        path = self.repo / "server" / ".replica_state.json"
+        damaged = [
+            {"copied_into": ["2026-11-27T10:00:00.000000Z|21.0|40.0|500.0"]},
+            {"copied_into": "text"}, {"copied_into": 5}, {"poison": ["x"]}, {"poison": {"local": 7}},
+            {"copied_into": {"remote": "2026-11-27T10:00:00.000000Z|1"}},
+            {"copied_into": {"remote": [None, 3, "not a time|1"]}},
+            {"watermark": {"local->remote": "yesterday"}}, {"watermark": {"local->remote": 7}},
+            {"watermark": ["local->remote"]}, ["a list"],
+        ]
+        for data in damaged:
+            with self.subTest(data=data):
+                self.net.remote.sensors.clear()
+                path.write_text(json.dumps(data))
+                code, out = self.run_main()
+                self.assertEqual(code, 0, out)
+                self.assertEqual(len(self.net.remote.sensors), 1, out)  # replicated as with an empty state
+                state = self.state()
+                self.assertEqual(state["watermark"].get("local->remote"), "2026-11-26T10:00:00.000000Z")
+
+    def test_valid_entries_of_a_partly_damaged_state_are_kept(self):
+        from replica.state import State
+        key = "2026-11-26T10:00:00.000000Z|21.0|40.0|500.0"
+        state = State(self.repo / "s.json", {"watermark": {"local->remote": "2026-11-26T10:00:00Z", "remote->local": "x"},
+                                             "copied_into": {"remote": [key, 5], "local": 3}})
+        self.assertEqual(state.watermark, {"local->remote": "2026-11-26T10:00:00Z"})
+        self.assertEqual(state.copied_into, {"local": set(), "remote": {key}})
+
+
+class ClockWarningTests(ReplicateCase):
+    """prop-10: updated_at is stamped by each server's own clock, so clocks that differ are logged."""
+
+    def with_dates(self, local_offset, remote_offset):
+        net = self.net
+
+        class Dated:
+            def __call__(self_, method, url, headers, body):
+                response = net(method, url, headers, body)
+                offset = remote_offset if url.startswith("https://cloud") else local_offset
+                moment = NOW + dt.timedelta(seconds=offset)
+                return response._replace(headers={**response.headers, "date": email.utils.format_datetime(moment, usegmt=True)})
+
+        self.net = Dated()
+        self.net.local, self.net.remote = net.local, net.remote
+
+    def test_clocks_more_than_30_seconds_apart_are_warned_about(self):
+        self.with_dates(local_offset=-3600, remote_offset=0)  # the Pi is an hour behind
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("WARNING: the clocks of local and remote differ by 60 min 0 s (local is behind)"), 1, out)
+
+    def test_clocks_that_agree_are_not_warned_about(self):
+        self.with_dates(local_offset=0, remote_offset=20)
+        self.assertNotIn("clocks", self.run_main()[1])
+
+    def test_servers_that_send_no_date_header_are_not_warned_about(self):
+        self.assertNotIn("clocks", self.run_main()[1])  # the fakes send no Date header
 
 
 class RaceTests(ReplicateCase):

@@ -54,7 +54,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       // artifacts, must reach the AI as measurements.
       final latest = await _supabaseService.getLatestSensorData();
       final artifacts =
-          await _supabaseService.getArtifacts(seedIfEmpty: false);
+          await _supabaseService.getArtifacts();
       
       String env = latest != null &&
               DateTime.now().difference(latest.createdAt) <= const Duration(hours: 24)

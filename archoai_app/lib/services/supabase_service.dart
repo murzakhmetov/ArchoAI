@@ -30,8 +30,6 @@ class SupabaseService {
   int _generation = 0;
 
   /// Another server holds other data: the once-per-connection work runs again.
-  /// A seeding run of the previous server is left alone: it uses that
-  /// server's (now closed) client, and [_seedIfStillEmpty] starts a new one.
   void _onServerChanged() {
     final generation = BackendService.instance.generation;
     if (generation == _generation) return;
@@ -55,6 +53,8 @@ class SupabaseService {
   Future<AuthResponse> signIn(String email, String password) async {
     final AuthResponse response;
     try {
+      // The password goes only to a server that passed the probe just now.
+      await BackendService.instance.requireGenuineActive();
       response = await _client.auth
           .signInWithPassword(
             email: email,
@@ -73,6 +73,7 @@ class SupabaseService {
   Future<AuthResponse> signUp(String email, String password) async {
     final AuthResponse response;
     try {
+      await BackendService.instance.requireGenuineActive();
       response = await _client.auth
           .signUp(
             email: email,
@@ -233,29 +234,16 @@ class SupabaseService {
 
   //  Artifacts 
 
-  /// With [seedIfEmpty] an empty collection is filled with the demo artifacts.
-  /// Only the artifacts screen should do that: several screens load the list at
-  /// startup and each of them would otherwise seed on its own.
-  Future<List<ArtifactModel>> getArtifacts({bool seedIfEmpty = true}) async {
+  /// The artifacts on the server in use, newest first. Real rows only: an
+  /// empty table gives an empty list (the screen says so), nothing is ever
+  /// written here. A row that cannot be shown is skipped (and logged).
+  Future<List<ArtifactModel>> getArtifacts() async {
     _linkModelFilesOnce();
     final response = await _client
         .from('artifacts')
         .select()
         .order('created_at', ascending: false);
-    var list = (response as List).map((json) => ArtifactModel.fromJson(json)).toList();
-    
-    // Auto-seed if empty. Not with two servers: each empty server would get
-    // its own demo rows and the replicator would then copy both sets.
-    if (list.isEmpty && isLoggedIn && seedIfEmpty && !BackendService.instance.hasFallback) {
-      await _seedIfStillEmpty();
-      final seeded = await _client
-          .from('artifacts')
-          .select()
-          .order('created_at', ascending: false);
-      list = (seeded as List).map((json) => ArtifactModel.fromJson(json)).toList();
-    }
-
-    return _withLocalModelState(list);
+    return _withLocalModelState(ArtifactModel.parseRows(response as List));
   }
 
   /// Realtime list of artifacts, with the same per-device model state as
@@ -265,31 +253,7 @@ class SupabaseService {
         .from('artifacts')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: false)
-        .asyncMap((data) => _withLocalModelState(
-              data.map((json) => ArtifactModel.fromJson(json)).toList(),
-            ));
-  }
-
-  Future<void>? _seeding;
-  int _seedingGeneration = -1;
-
-  // Concurrent callers share one seeding run, and the table is checked again
-  // right before inserting, so the demo rows are never inserted twice. A run
-  // belongs to one server: it keeps that server's client from start to end.
-  Future<void> _seedIfStillEmpty() {
-    final generation = BackendService.instance.generation;
-    final running = _seeding;
-    if (running != null && _seedingGeneration == generation) return running;
-    final client = _client;
-    final run = () async {
-      final existing = await client.from('artifacts').select('id').limit(1);
-      if ((existing as List).isEmpty) await seedArtifacts(client);
-    }();
-    _seeding = run;
-    _seedingGeneration = generation;
-    return run.whenComplete(() {
-      if (identical(_seeding, run)) _seeding = null;
-    });
+        .asyncMap((data) => _withLocalModelState(ArtifactModel.parseRows(data)));
   }
 
   /// Sets [ArtifactModel.localModelPath] from what is actually on this device.
@@ -572,54 +536,4 @@ class SupabaseService {
   // Models live in the Supabase batches (see uploadArtifactModel). Only their
   // permanent public URL (model_url) is written to artifacts, never the
   // temporary Tripo link and never the device-specific local file path.
-
-  Future<void> seedArtifacts([SupabaseClient? client]) async {
-    final samples = [
-      {
-        'name': 'Керамический сосуд #17',
-        'image_path': '',
-        'type': 'Керамика',
-        'material': 'Глина обожжённая',
-        'era': 'VI век до н.э.',
-        'purpose': 'Хранение жидкостей',
-        'condition': 'Хорошее',
-        'crack_percentage': 2.3,
-        'status': 'cataloged',
-      },
-      {
-        'name': 'Бронзовый наконечник копья',
-        'image_path': '',
-        'type': 'Оружие',
-        'material': 'Бронза',
-        'era': 'VIII век до н.э.',
-        'purpose': 'Боевое применение',
-        'condition': 'Удовлетворительное',
-        'crack_percentage': 12.7,
-        'status': 'cataloged',
-      },
-      {
-        'name': 'Глиняная табличка с клинописью',
-        'image_path': '',
-        'type': 'Табличка',
-        'material': 'Глина необожжённая',
-        'era': 'III тыс. до н.э.',
-        'purpose': 'Учётная запись',
-        'condition': 'Критическое',
-        'crack_percentage': 34.5,
-        'status': 'restoration',
-      },
-      {
-        'name': 'Золотая фибула',
-        'image_path': '',
-        'type': 'Украшение',
-        'material': 'Золото',
-        'era': 'V век н.э.',
-        'purpose': 'Застёжка для одежды',
-        'condition': 'Отличное',
-        'crack_percentage': 0.0,
-        'status': 'cataloged',
-      },
-    ];
-    await (client ?? _client).from('artifacts').insert(samples);
-  }
 }

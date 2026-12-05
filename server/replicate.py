@@ -33,7 +33,7 @@ from typing import NamedTuple, Optional
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from replica import artifacts, sensors  # noqa: E402
-from replica.client import Server, ServerError, urllib_transport  # noqa: E402
+from replica.client import Server, ServerError, urllib_transport, warn_clock_skew  # noqa: E402
 from replica.state import State  # noqa: E402
 from replica.util import UTC, log  # noqa: E402
 
@@ -125,6 +125,7 @@ def run(config, transport, *, dry_run, full, now, log=log):
     remote = Server("remote", config.remote_url, config.remote_key, transport, dry_run=dry_run, log=log)
     local.check()
     remote.check()
+    warn_clock_skew(local, remote, log)
     state = State.load(config.state_file, log)
     if full:
         log("--full: readings that were deleted on their origin before the guard horizon (the watermark minus 1 hour) "

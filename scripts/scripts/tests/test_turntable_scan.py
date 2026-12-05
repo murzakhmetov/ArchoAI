@@ -11,7 +11,9 @@ import contextlib
 import importlib
 import io
 import json
+import math
 import os
+import struct
 import sys
 import types
 import unittest
@@ -241,6 +243,58 @@ class TripoViewTests(unittest.TestCase):
 
     def test_a_list_of_views_is_named_in_order(self):
         self.assertEqual(self.sent([b"a0", b"a90", b"a180"]), {"front": "a0", "left": "a90", "back": "a180"})
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class CaptureTurnTests(unittest.TestCase):
+    """prop-7: after one scan turn the table must be back at its start, in motor steps."""
+
+    class Table:
+        def __init__(self, steps_per_turn):
+            self.steps_per_turn, self.sent = steps_per_turn, []
+
+        def rotate(self, degrees):
+            self.sent.append(f"{degrees:.8g}")
+
+    class View:
+        def set_status(self, *args):
+            pass
+
+        def photo(self, after=None):
+            return b"jpeg"
+
+    def firmware_steps(self, text, steps_per_turn):
+        # turntable.ino: the argument is a 32-bit float, every move is lround(degrees * steps / 360.0)
+        def f32(value):
+            return struct.unpack("f", struct.pack("f", value))[0]
+        value = f32(f32(float(text)) * steps_per_turn) / 360.0
+        return int(math.floor(abs(value) + 0.5))
+
+    def turn(self, table, scan_steps=6):
+        with mock.patch.object(ts, "SCAN_STEPS", scan_steps), \
+                mock.patch.object(ts, "STEP_DEGREES", 360.0 / scan_steps), \
+                mock.patch.object(ts, "SETTLE_SECONDS", 0), contextlib.redirect_stdout(io.StringIO()):
+            return ts.capture_turn(table, self.View())
+
+    def test_six_photos_turn_the_table_exactly_once_round(self):
+        for steps_per_turn, scan_steps in ((200, 6), (200, 7), (3200, 6), (6400, 5), (200, 4)):
+            with self.subTest(steps_per_turn=steps_per_turn, scan_steps=scan_steps):
+                table = self.Table(steps_per_turn)
+                photos = self.turn(table, scan_steps)
+                self.assertEqual(len(photos), scan_steps)
+                self.assertEqual(sum(self.firmware_steps(t, steps_per_turn) for t in table.sent), steps_per_turn)
+
+    def test_a_table_that_does_not_report_its_steps_gets_equal_moves(self):
+        class Plain:
+            def __init__(self):
+                self.sent = []
+
+            def rotate(self, degrees):
+                self.sent.append(degrees)
+
+        table = Plain()
+        self.turn(table)
+        self.assertEqual(table.sent, [60.0] * 6)
 
 
 if __name__ == "__main__":

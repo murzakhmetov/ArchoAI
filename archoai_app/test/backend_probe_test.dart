@@ -23,7 +23,7 @@ void main() {
     final servers = MockClient((request) async {
       if ('${request.url.scheme}://${request.url.host}' == _cloud) {
         await Future<void>.delayed(const Duration(seconds: 3));
-        return http.Response('[]', 200, request: request);
+        return http.Response('[]', 200, headers: {'content-type': 'application/json; charset=utf-8'}, request: request);
       }
       return Completer<http.Response>().future; // the Pi: no answer at all
     });

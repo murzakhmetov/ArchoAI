@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class ArtifactModel {
   final String id;
   final String name;
@@ -63,7 +65,7 @@ class ArtifactModel {
       localModelPath: json['local_model_path'] as String? ?? json['localModelPath'] as String?,
       photoUrls: _stringList(json['photo_urls'] ?? json['photoUrls']),
       tripoTaskId: json['tripo_task_id'] as String?,
-      createdAt: DateTime.parse(json['created_at'] as String? ?? json['createdAt'] as String),
+      createdAt: _date(json['created_at'] ?? json['createdAt']),
       status: json['status'] as String? ?? 'pending',
       type: json['type'] as String? ?? 'Unknown',
       material: json['material'] as String? ?? 'Unknown',
@@ -75,6 +77,29 @@ class ArtifactModel {
       widthMm: _mm(json['width_mm']),
       heightMm: _mm(json['height_mm']),
     );
+  }
+
+  /// The rows that can be shown, in their order. One bad row (an empty id or
+  /// name, a wrong type) is logged and left out; it must not fail the whole
+  /// collection or the realtime stream.
+  static List<ArtifactModel> parseRows(Iterable<Object?> rows) {
+    final result = <ArtifactModel>[];
+    for (final row in rows) {
+      try {
+        result.add(ArtifactModel.fromJson(Map<String, dynamic>.from(row as Map)));
+      } catch (e) {
+        debugPrint('Artifact row skipped (cannot be shown): $e');
+      }
+    }
+    return result;
+  }
+
+  /// artifacts.created_at has no NOT NULL. A missing or unreadable date is
+  /// the epoch: the row is kept, sorts after every dated one, and the date
+  /// is not shown anywhere.
+  static DateTime _date(Object? value) {
+    final parsed = value is String ? DateTime.tryParse(value) : null;
+    return parsed ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   }
 
   Map<String, dynamic> toJson() {

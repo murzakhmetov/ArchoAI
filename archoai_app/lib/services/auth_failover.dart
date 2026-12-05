@@ -12,7 +12,10 @@ import 'session_store.dart';
 /// e.g. the Raspberry Pi's local address while the phone is on mobile data.
 /// A refused sign-in (wrong password) is not one.
 bool isConnectionError(Object error) =>
-    error is AuthRetryableFetchException || error is http.ClientException || error is TimeoutException;
+    error is AuthRetryableFetchException ||
+    error is http.ClientException ||
+    error is TimeoutException ||
+    error is ServerCheckException;
 
 /// Sign-in (or registration) on a server the app is not connected to yet,
 /// used when the active server cannot be reached. The session is kept under

@@ -483,8 +483,13 @@ def square_box(masks, shape, margin=0.12):
     if not union.any():
         side = min(h, w)
         return (w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2
-    ys, xs = np.nonzero(union[:: 4, :: 4])
-    x0, x1, y0, y1 = xs.min() * 4, xs.max() * 4 + 4, ys.min() * 4, ys.max() * 4 + 4
+    step = 4
+    ys, xs = np.nonzero(union[:: step, :: step])
+    if not xs.size:
+        # a tiny mask that misses the sampling grid: look at every pixel
+        step = 1
+        ys, xs = np.nonzero(union)
+    x0, x1, y0, y1 = xs.min() * step, xs.max() * step + step, ys.min() * step, ys.max() * step + step
     side = int(max(x1 - x0, y1 - y0) * (1 + 2 * margin))
     side = min(side, h, w)
     cx, cy = (x0 + x1) // 2, (y0 + y1) // 2

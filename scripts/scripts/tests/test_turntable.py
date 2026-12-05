@@ -3,7 +3,9 @@ answers on a pseudo-terminal exactly like turntable/turntable.ino does.
 
 Run from scripts/scripts:  python -m unittest discover -s tests -v
 """
+import math
 import os
+import struct
 import sys
 import threading
 import time
@@ -18,6 +20,16 @@ try:
 except ImportError as exc:  # pyserial missing: skip instead of failing the whole suite
     turntable = None
     IMPORT_ERROR = exc
+
+
+def firmware_steps(text, steps_per_turn):
+    """The motor steps turntable.ino makes for 'ROT <text>': the argument is parsed as a 32-bit float
+    and moveSteps(lround(degrees * stepsPerTurn / 360.0)) rounds every move on its own."""
+    def f32(value):
+        return struct.unpack("f", struct.pack("f", value))[0]
+    degrees = f32(float(text))
+    value = f32(degrees * steps_per_turn) / 360.0
+    return int(math.copysign(math.floor(abs(value) + 0.5), value))
 
 
 class FakeFirmware(threading.Thread):
@@ -108,6 +120,30 @@ class TurntableProtocolTests(unittest.TestCase):
             table.rotate(360 / 6)
         turned = sum(float(c.split()[1]) for c in firmware.received if c.startswith("ROT"))
         self.assertEqual(turned, 360)
+
+    def test_a_turn_in_parts_is_exactly_one_turn_of_steps(self):
+        # prop-7: 6 x 'ROT 60' was 6 x 33 = 198 of 200 steps, and the error added up from scan to scan
+        class Recorder(turntable.Turntable):
+            def __init__(self):
+                self.sent = []
+
+            def command(self, text, wait=120.0):
+                self.sent.append(text)
+                return "OK " + text
+
+        for steps_per_turn in list(range(50, 420)) + [3200, 6400, 12800, 200000]:
+            for parts in range(1, 25):
+                table = Recorder()
+                for degrees in turntable.turn_moves(steps_per_turn, parts):
+                    table.rotate(degrees)
+                moved = [firmware_steps(text.split()[1], steps_per_turn) for text in table.sent]
+                self.assertEqual(sum(moved), steps_per_turn, (steps_per_turn, parts, table.sent))
+                # the moves are as equal as whole steps allow
+                self.assertLessEqual(max(moved) - min(moved), 1, (steps_per_turn, parts))
+
+    def test_equal_moves_still_lose_steps_in_the_firmware(self):
+        # why turn_moves exists: the firmware's own rounding of 6 x 60 degrees
+        self.assertEqual(6 * firmware_steps("60", 200), 198)
 
     def test_settings_commands(self):
         _, table = self.connect()

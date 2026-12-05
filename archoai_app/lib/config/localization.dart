@@ -89,6 +89,9 @@ abstract class AppStrings {
   String get addArtifact;
   String get analyzing;
   String get analysisError;
+
+  /// A Gemini request that took too long; shown instead of an endless wait.
+  String get aiNoAnswer;
   String get saveArtifact;
 
   String get server;
@@ -207,6 +210,7 @@ class RuStrings extends AppStrings {
   @override String get addArtifact => 'Новый артефакт';
   @override String get analyzing => 'ИИ анализирует артефакт...';
   @override String get analysisError => 'Ошибка ИИ при анализе';
+  @override String get aiNoAnswer => 'ИИ не ответил вовремя. Проверьте интернет и повторите запрос.';
   @override String get saveArtifact => 'Сохранить артефакт';
 
   @override String get server => 'Сервер';
@@ -339,6 +343,7 @@ class EnStrings extends AppStrings {
   @override String get addArtifact => 'New Artifact';
   @override String get analyzing => 'AI analyzing artifact...';
   @override String get analysisError => 'AI analysis error';
+  @override String get aiNoAnswer => 'The AI did not answer in time. Check the internet connection and try again.';
   @override String get saveArtifact => 'Save Artifact';
 
   @override String get server => 'Server';

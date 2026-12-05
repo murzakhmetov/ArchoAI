@@ -87,8 +87,13 @@ if [ ! -f /etc/udev/rules.d/80-movidius.rules ]; then
 fi
 
 echo "== 4/4 archoai_app/.env"
-LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')"
-LAN_IP="${LAN_IP:-$(hostname -I | awk '{print $1}')}"
+# "|| true": without a route (no Wi-Fi or cable yet) ip fails, and set -e would end the script silently here
+LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}' || true)"
+LAN_IP="${LAN_IP:-$(hostname -I 2>/dev/null | awk '{print $1}' || true)}"
+if [ -z "$LAN_IP" ]; then
+  echo "setup.sh: cannot find this Pi's address on the network. Connect it (Wi-Fi or cable) and run bash server/setup.sh again." >&2
+  exit 1
+fi
 python3 -I - "$REPO" "http://$LAN_IP:$API_PORT" <<'EOF'
 import os, re, sys
 repo, url = sys.argv[1], sys.argv[2]

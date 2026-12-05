@@ -655,11 +655,17 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                     child: Center(child: CircularProgressIndicator(color: AppColors.mint)),
                   )
                 else if (_artifacts.isEmpty)
+                  // Real data only: an empty server shows an empty list, never invented artifacts.
                   const SliverFillRemaining(
                     child: Center(
-                      child: Text(
-                        'Артефакты не найдены',
-                        style: TextStyle(color: AppColors.textSecondary),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(
+                          'На этом сервере пока нет артефактов.\n'
+                          'Отсканируйте находку сканером или нажмите кнопку с камерой, чтобы добавить первую.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
                       ),
                     ),
                   )
