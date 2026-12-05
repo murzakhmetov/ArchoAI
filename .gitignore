@@ -25,6 +25,8 @@ server/replica.env
 server/.replica_state.json
 server/.replica_state.json.tmp
 server/.replica_state.json.lock
+# ESP32 firmware: Wi-Fi name and password (copy secrets.example.h to secrets.h)
+secrets.h
 
 # Archives
 *.zip

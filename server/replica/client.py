@@ -160,6 +160,21 @@ class Server:
         else:  # PGRST125 (invalid path) or an answer that is not PostgREST's: the address is wrong
             raise ServerError("config", f"{self.name}: {table} answered 404 without a table error: check REPLICA_URL ({text[:80]})")
 
+    def columns(self, table, names):
+        """Which of `names` the table has here (a server may lack the columns of a newer migration).
+        A select that names a missing column is refused with HTTP 400; reads only, also in a dry run."""
+        names = sorted(names)
+        if self._selectable(table, names):
+            return set(names)
+        return {name for name in names if self._selectable(table, [name])}
+
+    def _selectable(self, table, names):
+        response = self.request("GET", f"/rest/v1/{table}", params={"select": ",".join(names), "limit": "1"})
+        if response.status == 400:
+            return False
+        self._ok(self._transient(response, f"read {table}"), f"read {table}")
+        return True
+
     def fetch(self, table, params):
         """One GET (no paging)."""
         response = self.request("GET", f"/rest/v1/{table}", params=params, headers={"Accept": "application/json"})

@@ -144,7 +144,7 @@ The board measures five values; the app shows each of them with a 24 h chart (Da
 2. Ensure you have the `Adafruit_SSD1306`, `DHT`, `OneWire`, `DallasTemperature` and `WiFi` libraries installed.
 3. Calibrate once with the serial monitor (115200 baud): `SOIL_RAW_DRY` / `SOIL_RAW_WET` (raw value in dry air and in water) and `MQ135_R0_KOHM` (the "R0 for 420 ppm" value printed outdoors after the sensor has warmed up). A sensor that is not connected is sent as `null` and the app shows `--`.
 4. Apply migration `supabase/migrations/20261128000003_soil_and_air_ppm.sql` on every server first (`supabase migration up` on the Pi); until then the server refuses the new fields.
-5. `SUPABASE_URL` and `SUPABASE_KEY` in the source point at the Pi server. Set `WIFI_SSID` / `WIFI_PASSWORD` to the Wi-Fi network the Pi is on.
+5. `SUPABASE_URL` and `SUPABASE_KEY` in the source point at the Pi server. The Wi-Fi name and password of the network the Pi is on go into `secrets.h` next to `monitoring.cpp` (`cp secrets.example.h secrets.h`, then fill in `WIFI_SSID` / `WIFI_PASSWORD`). `secrets.h` is git-ignored; never put the password into a committed file.
 
 ---
 

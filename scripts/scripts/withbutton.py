@@ -295,7 +295,8 @@ def analyze_artifact_with_gemini(original_bytes, note=None):
         config=types.GenerateContentConfig(response_mime_type="application/json"),
     )
     print(tr("Ответ от Gemini получен.", "Gemini answered."))
-    return gemini_call.parse_json_object(response.text)
+    # Only the artifacts columns, with a name: an extra key would make the database refuse the row
+    return gemini_call.normalize_analysis(gemini_call.parse_json_object(response.text))
 
 
 def save_all_to_supabase(gemini_data, image_url, model_url=None):

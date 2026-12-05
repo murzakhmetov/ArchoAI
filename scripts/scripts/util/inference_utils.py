@@ -27,7 +27,7 @@ def extract_bboxes(fused):
     mask = cv2.cvtColor(fused, cv2.COLOR_BGR2GRAY)
     mask[mask < 40] = 0
     mask[mask >= 40] = 1
-    mask = mask.reshape(256, 256, 1)
+    mask = mask[:, :, np.newaxis]  # the map's own size: 256, or 512 for the turntable (scan_views.CRACK_SIZE)
     boxes = np.zeros([mask.shape[-1], 4], dtype=np.int32)
     for i in range(mask.shape[-1]):
         m = mask[:, :, i]

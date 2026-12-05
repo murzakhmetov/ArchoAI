@@ -1,9 +1,14 @@
-"""Unit tests for gemini_call.py: a busy Gemini (503) must not lose a scan. No network.
+"""Unit tests for gemini_call.py: a busy Gemini (503) or an unexpected answer must not lose a scan.
+No network.
 
 Run from scripts/scripts:  python -m unittest discover -s tests -v
 """
+import contextlib
+import importlib
+import io
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -102,6 +107,77 @@ class ParseTests(unittest.TestCase):
     def test_no_json_raises(self):
         with self.assertRaises(ValueError):
             gemini_call.parse_json_object("sorry, I cannot help")
+
+
+APP_DEFAULTS = {"name": "Unnamed artifact", "type": "Unknown", "material": "Unknown", "era": "Unknown",
+                "purpose": "Unknown", "condition": "Stable", "crack_percentage": 0.0}
+
+
+class NormalizeAnalysisTests(unittest.TestCase):
+    """static-1: only the artifacts columns of an analysis, like the app's AiService.normalizeAnalysis.
+    An extra key or a missing name makes the database refuse the whole artifact row."""
+
+    def test_extra_keys_are_dropped(self):
+        answer = {"name": " Bronze arrowhead ", "type": "Military", "material": "Bronze", "era": "Bronze Age",
+                  "purpose": "Hunting", "condition": "Corroded tip", "crack_percentage": 7.5,
+                  "notes": "patina", "dimensions": "40 x 12 mm", "model_url": "https://example.org/made-up.glb"}
+        self.assertEqual(gemini_call.normalize_analysis(answer),
+                         {"name": "Bronze arrowhead", "type": "Military", "material": "Bronze", "era": "Bronze Age",
+                          "purpose": "Hunting", "condition": "Corroded tip", "crack_percentage": 7.5})
+
+    def test_missing_null_or_blank_values_get_the_app_defaults(self):
+        for answer in ({}, {"name": None, "type": "", "material": "   ", "crack_percentage": None}):
+            with self.subTest(answer=answer):
+                self.assertEqual(gemini_call.normalize_analysis(answer), APP_DEFAULTS)
+
+    def test_values_become_text_and_the_crack_percentage_stays_within_0_100(self):
+        fields = gemini_call.normalize_analysis({"name": "Coin", "era": 1200, "crack_percentage": "250"})
+        self.assertEqual((fields["name"], fields["era"], fields["crack_percentage"]), ("Coin", "1200", 100.0))
+
+
+def stub(name, **attributes):
+    module = types.ModuleType(name)
+    module.__dict__.update(attributes)
+    return module
+
+
+def load_pipeline(name, answer):
+    """withbutton.py or withbutton_manual.py, imported with stand-ins for torch, the DeepCrack model,
+    python-dotenv and google-genai (whose client answers `answer`) and a single server in the
+    environment: no network, no keys, no GPU. sys.modules is restored afterwards."""
+    genai_types = stub("google.genai.types", GenerateContentConfig=lambda **options: options,
+                       Part=types.SimpleNamespace(from_bytes=lambda data, mime_type: ("photo", mime_type)))
+    genai = stub("google.genai", types=genai_types, Client=lambda api_key=None: FakeClient([answer]))
+    stubs = {"torch": stub("torch"), "google": stub("google", genai=genai), "google.genai": genai,
+             "google.genai.types": genai_types, "dotenv": stub("dotenv", load_dotenv=lambda *args, **kwargs: False),
+             "util.inference_utils": stub("util.inference_utils", create_model=lambda params: None, inference=None),
+             "main": stub("main", Parameters=types.SimpleNamespace)}
+    saved = {module: sys.modules.get(module) for module in [*stubs, name]}
+    sys.modules.update(stubs)
+    sys.modules.pop(name, None)
+    env = {"SUPABASE_URL": "http://pi.lan:54321", "SUPABASE_KEY": "sb_publishable_test"}
+    try:
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
+            return importlib.import_module(name)
+    finally:
+        for module, previous in saved.items():
+            if previous is None:
+                sys.modules.pop(module, None)
+            else:
+                sys.modules[module] = previous
+
+
+class PipelineAnswerTests(unittest.TestCase):
+    """The scanner scripts hand only the artifacts columns of Gemini's answer on (static-1)."""
+
+    def test_extra_keys_and_a_missing_name_do_not_reach_the_row(self):
+        answer = '{"type": "Domestic", "material": "Clay", "crack_percentage": 4, "notes": "soot", "dimensions": "x"}'
+        for name in ("withbutton", "withbutton_manual"):
+            with self.subTest(name):
+                pipeline = load_pipeline(name, answer)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    fields = pipeline.analyze_artifact_with_gemini(b"\xff\xd8\xff")
+                self.assertEqual(fields, dict(APP_DEFAULTS, type="Domestic", material="Clay", crack_percentage=4.0))
 
 
 if __name__ == "__main__":

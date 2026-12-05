@@ -12,7 +12,8 @@ nothing leaves the Pi.
 
 Settings come from the environment (the test sets them): SUPABASE_URL, SUPABASE_KEY and
 HARNESS_ARTIFACT_NAME (the name the fake Gemini gives the artifact). Prints one line
-"HARNESS_RESULT {json}" at the end.
+"HARNESS_ARTIFACT <id>" for every artifact row the script inserts with its own id (the test
+deletes exactly those) and one line "HARNESS_RESULT {json}" at the end.
 """
 import builtins
 import json
@@ -119,6 +120,9 @@ original_request = requests.sessions.Session.request
 def local_only(self, method, url, *args, **kwargs):
     if urlsplit(url).hostname not in allowed_hosts:
         raise RuntimeError(f"scan harness: blocked a request to {urlsplit(url).hostname}")
+    row = kwargs.get("json")
+    if method.upper() == "POST" and urlsplit(url).path.endswith("/rest/v1/artifacts") and isinstance(row, dict) and row.get("id"):
+        print(f"HARNESS_ARTIFACT {row['id']}", flush=True)  # test_scan_pipeline.py removes exactly these rows
     return original_request(self, method, url, *args, **kwargs)
 
 

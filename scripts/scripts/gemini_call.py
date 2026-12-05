@@ -13,6 +13,7 @@ import os
 import time
 
 from lang import tr
+from supabase_models import clamp_crack_percentage
 
 DEFAULT_FALLBACK_MODELS = "gemini-2.5-flash-lite,gemini-2.5-flash"
 RETRIES = 3
@@ -66,3 +67,24 @@ def parse_json_object(text):
     if start < 0 or end <= start:
         raise ValueError(tr(f"в ответе Gemini нет JSON: {text[:120]!r}", f"no JSON in the Gemini answer: {text[:120]!r}"))
     return json.loads(text[start:end + 1])
+
+
+# The artifacts columns an analysis fills and the text used when Gemini leaves one out or empty: the
+# same as the app's AiService.normalizeAnalysis (artifacts.name is NOT NULL and has no default).
+ANALYSIS_DEFAULTS = {"name": "Unnamed artifact", "type": "Unknown", "material": "Unknown", "era": "Unknown",
+                     "purpose": "Unknown", "condition": "Stable"}
+
+
+def normalize_analysis(answer):
+    """Only the artifacts columns of a Gemini analysis, as text, and crack_percentage within 0..100.
+
+    Gemini may add keys ("notes", "dimensions", ...) or leave out the name. The database refuses a
+    row with an unknown column (PostgREST PGRST204) or without a name (23502), and the whole scan
+    would be lost on every server, after its photos and the paid 3D model were uploaded."""
+    fields = {}
+    for key, fallback in ANALYSIS_DEFAULTS.items():
+        value = answer.get(key)
+        text = "" if value is None else str(value).strip()
+        fields[key] = text or fallback
+    fields["crack_percentage"] = clamp_crack_percentage(answer.get("crack_percentage"))
+    return fields

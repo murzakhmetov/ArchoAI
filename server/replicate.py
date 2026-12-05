@@ -16,7 +16,10 @@ Copied both ways, additively (nothing is ever deleted, no schema change):
   * artifacts the other server lacks, with their photos and 3D models; a changed artifact is
     overwritten by its newer version (updated_at); identical content is never rewritten.
 --dry-run prints the planned writes and writes nothing. --full ignores the watermarks (rescans all).
-Exit code 2 when a server is unreachable or refuses the key; one failing item is only logged.
+Exit code 2 when a server is unreachable or refuses the key. Exit code 1 when a server refused artifacts
+(HTTP 4xx other than 409: they do not heal by themselves); everything else of that run is still replicated.
+A passing failure (5xx, timeout, one network error, a 409 duplicate key) only skips that item until the next run.
+A column that one server lacks (a migration applied to the other one only) is left out and logged.
 """
 import argparse
 import contextlib
@@ -116,7 +119,8 @@ def sync_sensors(local, remote, state, *, now, full, dry_run, log):
 
 
 def run(config, transport, *, dry_run, full, now, log=log):
-    """One replication pass. Raises ServerError (unreachable / auth) when a server cannot be used."""
+    """One replication pass. Raises ServerError (unreachable / auth) when a server cannot be used.
+    Returns the number of artifacts a server refused (HTTP 4xx): they stay uncopied until the cause is fixed."""
     local = Server("local", config.local_url, config.local_key, transport, dry_run=dry_run, log=log)
     remote = Server("remote", config.remote_url, config.remote_key, transport, dry_run=dry_run, log=log)
     local.check()
@@ -126,15 +130,16 @@ def run(config, transport, *, dry_run, full, now, log=log):
         log("--full: readings that were deleted on their origin before the guard horizon (the watermark minus 1 hour) "
             "can come back")
     failed = sync_sensors(local, remote, state, now=now, full=full, dry_run=dry_run, log=log)
-    art_failed = 0
+    art_failed = refused = 0
     if {"artifacts"} & (local.missing | remote.missing):
         log("artifacts: skipped, a server has no such table")
     else:
-        art_failed = artifacts.sync_artifacts(local, remote, local_url=config.local_url, local_public=config.local_public,
-                                              remote_url=config.remote_url, log=log)[1]
+        _, art_failed, refused = artifacts.sync_artifacts(local, remote, local_url=config.local_url,
+                                                          local_public=config.local_public,
+                                                          remote_url=config.remote_url, log=log)
     verb = "planned" if dry_run else "done"
     log(f"replication {verb}: {local.writes} writes on local, {remote.writes} on remote, {failed + art_failed} items skipped")
-    return local.writes + remote.writes
+    return refused
 
 
 class Terminated(Exception):
@@ -193,8 +198,12 @@ def main(argv=None, *, repo=REPO, environ=None, transport=None, now=None):
             if not free:
                 log("another replication run is active; this one is skipped")
                 return 0
-            run(config, transport or urllib_transport, dry_run=args.dry_run, full=args.full,
-                now=now or dt.datetime.now(UTC))
+            refused = run(config, transport or urllib_transport, dry_run=args.dry_run, full=args.full,
+                          now=now or dt.datetime.now(UTC))
+        if refused:
+            log(f"replication incomplete: {refused} artifact(s) refused by a server (see 'skipped' above); "
+                "they are tried again in every run, but need the cause fixed (a missing migration, a policy, a constraint)")
+            return 1
     except Terminated as err:
         log(f"replication {err}")
         return 143

@@ -1,6 +1,8 @@
 """Tests of server/backup.py: a backup holds every row and file of the Pi, and its data.sql rebuilds
 the rows. The restore check runs inside ONE transaction that is always rolled back (it empties the
-tables, loads data.sql and compares the counts), so the live data is never changed.
+tables, loads data.sql and compares the counts), so the live data is never changed. The setval lines
+of data.sql are left out of that check: a sequence is not reset by a rollback, so they would set the
+live sensor_data ids back (test_live_test_cleanup.py checks this without a server).
 
     scripts/scripts/venv/bin/python -m unittest discover -s server/tests -p test_backup.py -v
 """
@@ -24,6 +26,23 @@ def psql(sql):
     if done.returncode != 0:
         raise AssertionError(done.stderr[-1500:])
     return done.stdout
+
+
+def restore_check_script(data_sql):
+    """SQL of the restore check: empty the tables, load data.sql, read the counts, roll back. Without the
+    setval lines of pg_dump: they would move the live id sequences back (setval survives the rollback),
+    and the next ESP32 readings would get ids that are already taken."""
+    rows = "".join(line for line in data_sql.splitlines(keepends=True) if not line.startswith("SELECT pg_catalog.setval("))
+    return ("begin;\n"
+            "set local session_replication_role = replica;\n"
+            "delete from auth.identities; delete from auth.users; delete from public.model_files;\n"
+            "delete from public.artifacts; delete from public.sensor_data;\n"
+            + rows
+            + "\nselect row_to_json(c) from (select (select count(*) from public.artifacts) as artifacts, "
+              "(select count(*) from public.sensor_data) as sensor_data, "
+              "(select count(*) from public.model_files) as model_files, "
+              "(select count(*) from auth.users) as users) c;\n"
+            "rollback;\n")
 
 
 class BackupTests(ServerTestCase):
@@ -57,18 +76,10 @@ class BackupTests(ServerTestCase):
 
     def test_data_sql_rebuilds_every_row(self):
         expected = json.loads((self.dest / "counts.json").read_text())
-        script = (
-            "begin;\n"
-            "set local session_replication_role = replica;\n"
-            "delete from auth.identities; delete from auth.users; delete from public.model_files;\n"
-            "delete from public.artifacts; delete from public.sensor_data;\n"
-            + (self.dest / "data.sql").read_text()
-            + "\nselect row_to_json(c) from (select (select count(*) from public.artifacts) as artifacts, "
-              "(select count(*) from public.sensor_data) as sensor_data, "
-              "(select count(*) from public.model_files) as model_files, "
-              "(select count(*) from auth.users) as users) c;\n"
-            "rollback;\n")
-        restored = json.loads(psql(script).strip().splitlines()[-1])
+        data_sql = (self.dest / "data.sql").read_text()
+        # A real restore must move the id sequence past the restored readings, else new readings collide.
+        self.assertIn("SELECT pg_catalog.setval('public.sensor_data_id_seq'", data_sql)
+        restored = json.loads(psql(restore_check_script(data_sql)).strip().splitlines()[-1])
         self.assertEqual(restored, expected)
 
     def test_restore_refuses_a_server_that_has_data(self):

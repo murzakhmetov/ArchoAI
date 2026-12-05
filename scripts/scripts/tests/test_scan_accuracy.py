@@ -3,11 +3,15 @@ cylinder whose true size is known. No camera or turntable.
 
 Run from scripts/scripts:  python -m unittest discover -s tests -v
 """
+import contextlib
+import io
 import json
 import os
 import struct
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -110,6 +114,47 @@ class AlignTests(unittest.TestCase):
         # the centre is 250 mm away, the outline is seen at about 215-250 mm: 130-152 px
         self.assertTrue(125 < width_px < 160, width_px)
         self.assertTrue(mask[int(np.mean(ys)), int(np.mean(xs))])
+
+
+class RulerTests(unittest.TestCase):
+    """static-5: --ruler needs length, width and height. With fewer values the comparison used to
+    fail with KeyError at the very end, after the turntable turned and every view was aligned."""
+
+    def test_three_ruler_sizes_are_compared(self):
+        with tempfile.TemporaryDirectory() as out:
+            summary = sa.evaluate(glb_of(*cylinder()), [], out, ruler=(70.0, 70.0, 75.0))
+        self.assertAlmostEqual(summary["ruler_size_error"]["height"]["error_mm"], 0.0, delta=0.2)
+        self.assertEqual(summary["ruler_size_mm"], {"length": 70.0, "width": 70.0, "height": 75.0})
+
+    def test_other_rulers_are_refused_before_any_work(self):
+        for ruler in ((70.0, 70.0), (70.0, 70.0, 75.0, 10.0), (70.0, 0.0, 75.0)):
+            with self.subTest(ruler=ruler), tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(sa, "load_mesh", side_effect=AssertionError("the model was loaded")), \
+                    self.assertRaises(ValueError):
+                sa.evaluate(glb_of(*cylinder()), [], out, ruler=ruler)
+
+    def test_parse_ruler(self):
+        self.assertEqual(sa.parse_ruler("120,80,95"), (120.0, 80.0, 95.0))
+        self.assertEqual(sa.parse_ruler(" 120.5 , 80 , 95 "), (120.5, 80.0, 95.0))
+        for text in ("120,80", "120,80,95,10", "120;80;95", "a,b,c", "120,0,95", "120,-1,95", "nan,80,95", ""):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                sa.parse_ruler(text)
+
+    def test_command_line_refuses_a_bad_ruler_before_the_turntable_turns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = os.path.join(tmp, "model.glb")
+            with open(model, "wb") as f:
+                f.write(glb_of(*cylinder()))
+            out = os.path.join(tmp, "report")
+            argv = ["scan_accuracy.py", "--model", model, "--out", out, "--ruler", "120,80"]
+            errors = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(errors), \
+                    mock.patch.object(sa, "capture", side_effect=AssertionError("the turntable turned")), \
+                    self.assertRaises(SystemExit) as stop:
+                sa.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("--ruler needs length,width,height", errors.getvalue())
+            self.assertFalse(os.path.exists(out))
 
 
 if __name__ == "__main__":

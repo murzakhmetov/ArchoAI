@@ -1,0 +1,210 @@
+"""Unit tests for turntable_scan.py without hardware, network or AI: saving a scan on one server
+(save_to_server) and the photos sent to Tripo (tripo_views, make_3d_model).
+
+withbutton.py loads torch, the DeepCrack weights and the Gemini client when it is imported, so a
+stand-in with the names turntable_scan.py reads takes its place. The fake server answers like
+PostgREST does for the artifacts table of supabase/migrations.
+
+Run from scripts/scripts:  python -m unittest discover -s tests -v
+"""
+import contextlib
+import importlib
+import io
+import json
+import os
+import sys
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    import serial  # turntable_scan imports turntable.py, which needs pyserial
+except ImportError:  # pyserial missing: skip instead of failing the whole suite
+    serial = None
+
+
+def load_turntable_scan():
+    """turntable_scan with a stand-in for withbutton.py. sys.modules and the environment (the module
+    sets ARCHOAI_LANG=en) are restored afterwards; the returned module keeps working."""
+    pipeline = types.ModuleType("withbutton")
+    pipeline.__dict__.update(
+        SUPABASE_URL="http://pi.lan:54321", SUPABASE_KEY="sb_publishable_test", BUCKET_NAME="artifact-images",
+        MODEL_BUCKET_NAME="3d1", CAMERA_INDEX=0, TRIPO_API_KEY="tsk_test",
+        TRIPO_VIEW_ORDER=("front", "left", "back", "right"), TRIPO_NO_FALLBACK_CODES=(2, 1002, 2010),
+        TRIPO_WAIT_TIMEOUT_SECONDS=5, print_tripo_progress=lambda progress, status: None)
+    saved = {name: sys.modules.get(name) for name in ("withbutton", "turntable_scan")}
+    sys.modules["withbutton"] = pipeline
+    sys.modules.pop("turntable_scan", None)
+    try:
+        with mock.patch.dict(os.environ, {"SCAN_STEPS": "6"}):
+            return importlib.import_module("turntable_scan")
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+
+ts = load_turntable_scan() if serial is not None else None
+
+# public.artifacts after every migration in supabase/migrations
+ARTIFACT_COLUMNS = {
+    "id", "name", "image_path", "model_url", "local_model_path", "created_at", "status", "type", "material",
+    "era", "purpose", "condition", "crack_percentage", "updated_at", "tripo_task_id", "model_file_id",
+    "photo_urls", "length_mm", "width_mm", "height_mm",
+}
+SIZES = {"length_mm": 120.0, "width_mm": 80.0, "height_mm": 95.0}
+GEMINI_OK = {"name": "Terracotta vessel fragment", "type": "Domestic", "material": "Terracotta",
+             "era": "Iron Age", "purpose": "Storage", "condition": "Fragmentary surface wear",
+             "crack_percentage": 12.5}
+
+
+class FakeResponse:
+    def __init__(self, status, payload=None):
+        self.status_code = status
+        self.text = "" if payload is None else json.dumps(payload)
+
+
+def refused(code, message):
+    return FakeResponse(400, {"code": code, "details": None, "hint": None, "message": message})
+
+
+class FakeServer:
+    """Storage uploads succeed; an insert into artifacts is refused like PostgREST refuses it: an
+    unknown column (PGRST204), no name (artifacts.name is NOT NULL, no default: 23502) or a size
+    outside artifacts_dimensions_range_check (23514)."""
+
+    def __init__(self):
+        self.rows, self.uploads = [], []
+
+    def post(self, url, headers=None, data=None, json=None, timeout=None):  # json: the name requests uses
+        if "/storage/v1/object/" in url:
+            self.uploads.append(url)
+            return FakeResponse(200, {"Key": url.rsplit("/object/", 1)[1]})
+        assert url.endswith("/rest/v1/artifacts"), url
+        row = json
+        unknown = sorted(set(row) - ARTIFACT_COLUMNS)
+        if unknown:
+            return refused("PGRST204", f"Could not find the '{unknown[0]}' column of 'artifacts' in the schema cache")
+        if row.get("name") is None:
+            return refused("23502", 'null value in column "name" of relation "artifacts" violates not-null constraint')
+        if not all(row.get(column) is None or 0 < row[column] < 5000 for column in SIZES):
+            return refused("23514", 'new row for relation "artifacts" violates check constraint '
+                                    '"artifacts_dimensions_range_check"')
+        self.rows.append(dict(row))
+        return FakeResponse(201)
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class SaveToServerTests(unittest.TestCase):
+    """One unexpected value in the row must not lose the scan: the photos (and a paid 3D model) are
+    uploaded before the row is written, and the same row goes to both servers."""
+
+    def setUp(self):
+        self.server = FakeServer()
+        patcher = mock.patch.object(ts.requests, "post", self.server.post)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def save(self, info, sizes=SIZES):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ts.save_to_server("Raspberry Pi", "http://pi.lan:54321", "sb_publishable_test", "20261204-120000",
+                                     "6f1c2d3e-0000-4000-8000-000000000001", b"JPEG-analyzed", [b"J0", b"J1"],
+                                     None, None, info, dict(sizes))
+
+    def test_analysed_scan_is_saved(self):
+        line = self.save(dict(GEMINI_OK))
+        self.assertIn("2 photos and size", line)
+        self.assertEqual(len(self.server.rows), 1)
+        row = self.server.rows[0]
+        self.assertEqual({k: row[k] for k in GEMINI_OK}, GEMINI_OK)
+        self.assertEqual((row["height_mm"], row["status"], len(row["photo_urls"])), (95.0, "pending", 2))
+
+    def test_extra_keys_in_the_gemini_answer_do_not_lose_the_scan(self):
+        # static-1: Gemini's JSON mode has no schema, any key can come back
+        for extra in ({"dimensions": "120 x 80 x 95 mm"}, {"notes": "glazed rim"}, {"confidence": 0.8},
+                      {"model_url": "https://example.org/made-up.glb"}):
+            with self.subTest(extra=extra):
+                self.server.rows.clear()
+                self.save(dict(GEMINI_OK, **extra))
+                self.assertEqual(len(self.server.rows), 1)
+                row = self.server.rows[0]
+                self.assertEqual((row["name"], row["height_mm"]), (GEMINI_OK["name"], 95.0))
+                self.assertFalse(set(extra) & set(row), "Gemini's extra key must not reach the row")
+
+    def test_answer_without_a_name_is_saved_with_a_default_name(self):
+        nameless = {k: v for k, v in GEMINI_OK.items() if k != "name"}
+        for label, info in (("null name", dict(GEMINI_OK, name=None)), ("no name", nameless),
+                            ("blank name", dict(GEMINI_OK, name="  "))):
+            with self.subTest(label):
+                self.server.rows.clear()
+                self.save(info)
+                self.assertEqual(len(self.server.rows), 1)
+                self.assertEqual(self.server.rows[0]["name"], "Unnamed artifact")
+
+    def test_size_the_database_refuses_is_left_out_and_the_row_is_saved(self):
+        # supabase-4: a flat sherd's height rounded to 0.0 mm is outside artifacts_dimensions_range_check
+        views = ts.scan_views.ScanViews(photos=[], tripo=[], crack_input=b"", dimensions=(81.2, 60.4, 0.0))
+        line = self.save(dict(GEMINI_OK), views.row_fields())
+        self.assertEqual(len(self.server.rows), 1)
+        row = self.server.rows[0]
+        self.assertEqual((row["length_mm"], row["width_mm"], row.get("height_mm")), (81.2, 60.4, None))
+        self.assertEqual(row["name"], GEMINI_OK["name"])
+        self.assertNotIn("and size", line)
+
+
+class RecordingTripo:
+    """Stands in for TripoClient. The token of an uploaded photo is its content, e.g. "a240"."""
+
+    def __init__(self):
+        self.sent = None
+
+    def upload_image(self, data, name, mime):
+        return data.decode()
+
+    def create_multiview_to_model(self, views):
+        self.sent = dict(views)
+        return "task-1"
+
+    def wait_for_task(self, task_id, timeout=None, on_progress=None):
+        return types.SimpleNamespace(model_url="https://tripo.example/model.glb")
+
+    def download(self, url):
+        return b"glTF" + b"\0" * 16
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class TripoViewTests(unittest.TestCase):
+    """static-6: every photo must reach Tripo under the name of the view it was picked for."""
+
+    def sent(self, views):
+        """What make_3d_model hands to Tripo's multiview call: {view name: token}."""
+        tripo = RecordingTripo()
+        with mock.patch.object(ts, "TripoClient", types.SimpleNamespace(from_env=lambda: tripo)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            glb, task_id = ts.make_3d_model(views)
+        self.assertEqual(task_id, "task-1")
+        self.assertIsNotNone(glb)
+        return tripo.sent
+
+    def test_photos_of_one_turn_are_named_after_their_nearest_view(self):
+        # SCAN_STEPS is a setting (default 6); with 2 or 3 photos two views pick the same photo
+        for steps, expected in ((6, {"front": "a0", "left": "a60", "back": "a180", "right": "a240"}),
+                                (4, {"front": "a0", "left": "a90", "back": "a180", "right": "a270"}),
+                                (3, {"front": "a0", "left": "a120", "right": "a240"}),
+                                (2, {"front": "a0", "back": "a180"})):
+            with self.subTest(steps=steps):
+                photos = [f"a{round(i * 360 / steps)}".encode() for i in range(steps)]
+                with mock.patch.object(ts, "STEP_DEGREES", 360 / steps):
+                    views = ts.tripo_views(photos)
+                self.assertEqual(self.sent(views), expected)
+
+    def test_a_list_of_views_is_named_in_order(self):
+        self.assertEqual(self.sent([b"a0", b"a90", b"a180"]), {"front": "a0", "left": "a90", "back": "a180"})
+
+
+if __name__ == "__main__":
+    unittest.main()

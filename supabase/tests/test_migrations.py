@@ -1,0 +1,322 @@
+"""Applies supabase/migrations to a throwaway PostgreSQL server and checks the result.
+
+No Supabase stack, no network and no keys: fake_supabase.sql stands in for what a new Supabase database
+already has (the API roles, auth.role(), the storage tables, the realtime publication). Checked here:
+
+* every file applies in name order on a new database: on the Pi, and on a Free-plan cloud project
+  without the Pi-only files;
+* the Supabase CLI matches applied migrations by version number only. A database whose history used a
+  version number for an older file still gets the size columns and, on the Pi, the 200 MiB model limit
+  (20261205000001); the cloud keeps its 50 MiB limit;
+* the new files change nothing when they run again, nor do the two moved files when they run late
+  (`supabase migration up --include-all`), and the drift check (migration_drift.py) passes;
+* signed-in users cannot delete stored files, and uploading and replacing files still work
+  (20261205000002);
+* no version number is given to two files (in the folder, and in the git history when it is there).
+
+    python3 -m unittest discover -s supabase/tests -p 'test_migrations.py' -v
+
+Needs PostgreSQL's server programs (Raspberry Pi OS, Debian, Ubuntu: sudo apt install postgresql), or
+PG_BIN=<folder with initdb, pg_ctl, postgres and psql>. The database tests skip without them, and as
+root because PostgreSQL refuses to run as root. The server runs in a temporary folder on a free port of
+127.0.0.1 and is removed at the end. Standard library only.
+"""
+import glob
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+MIGRATIONS = HERE.parent / "migrations"
+FILES = sorted(MIGRATIONS.glob("*.sql"))
+
+sys.path.insert(0, str(HERE))
+import migration_drift  # noqa: E402  (its FINGERPRINT and build_sql: the facts the drift check compares)
+
+# Only for the Raspberry Pi (supabase/README.md, "Apply"): a Free-plan cloud project skips them.
+PI_ONLY = {"20261126000001_pi_local_server.sql", "20261128000002_pi_large_models.sql"}
+# The last version of the files that databases had applied when the reused numbers were found. Every
+# later file is new to all of those histories.
+LAST_OLD_VERSION = "20261203000003"
+# Version numbers that were given to a second file before 20261205000001 repaired the damage.
+REUSED_BEFORE = {"20261128000002", "20261203000001"}
+# The older files that got those new numbers. A history that recorded a newer file but not their new
+# number runs them late, after newer files (`supabase migration up --include-all`).
+MOVED = ["20261128000003_soil_and_air_ppm.sql", "20261203000003_box_data.sql"]
+
+
+def version(path):
+    return path.name.split("_", 1)[0]
+
+
+OLD = [f for f in FILES if version(f) <= LAST_OLD_VERSION]
+NEW = [f for f in FILES if version(f) > LAST_OLD_VERSION]
+WITHOUT = {name: [f for f in OLD if f.name != name] for name in (
+    "20261203000001_artifact_dimensions.sql", "20261128000002_pi_large_models.sql")}
+CLOUD_OLD = [f for f in OLD if f.name not in PI_ONLY]
+
+# What the Storage API does for an upload with upsert (the app replaces models and photos this way).
+UPSERT = 'on conflict (bucket_id, name collate "C") where (archived_at is null) do update set metadata = excluded.metadata'
+
+
+class SqlError(Exception):
+    pass
+
+
+def pg_programs():
+    """{name: path} of initdb, pg_ctl, postgres and psql, or None when PostgreSQL is not installed."""
+    folders = [pathlib.Path(os.environ["PG_BIN"])] if os.environ.get("PG_BIN") else []
+    numbered = [pathlib.Path(p) for p in glob.glob("/usr/lib/postgresql/*/bin")]
+    folders += sorted(numbered, key=lambda p: int(p.parent.name) if p.parent.name.isdigit() else 0, reverse=True)
+    if shutil.which("initdb"):
+        folders.append(pathlib.Path(shutil.which("initdb")).parent)
+    for folder in folders:
+        found = {name: folder / name for name in ("initdb", "pg_ctl", "postgres", "psql")}
+        if not found["psql"].exists() and shutil.which("psql"):
+            found["psql"] = pathlib.Path(shutil.which("psql"))
+        if all(path.exists() for path in found.values()):
+            return found
+    return None
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class MigrationsOnPostgres(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        programs = pg_programs()
+        if programs is None:
+            raise unittest.SkipTest("PostgreSQL's server programs were not found (apt install postgresql, or set PG_BIN)")
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            raise unittest.SkipTest("PostgreSQL refuses to run as root: run this test as a normal user")
+        cls.programs = programs
+        cls.tmp = tempfile.mkdtemp(prefix="archoai-migrations-")
+        cls.data = os.path.join(cls.tmp, "data")
+        cls.port = free_port()
+        cls.count = 0
+        options = (f"-p {cls.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories= "
+                   "-c fsync=off -c max_connections=20")
+        try:
+            cls.run_program(["initdb", "-D", cls.data, "-U", "postgres", "--auth=trust", "-E", "UTF8", "--no-locale"])
+            cls.run_program(["pg_ctl", "-D", cls.data, "-l", os.path.join(cls.tmp, "server.log"), "-w",
+                             "-o", options, "start"])
+            cls.sql("postgres", "create database supabase_template")
+            cls.sql("supabase_template", path=HERE / "fake_supabase.sql")
+        except Exception:
+            cls.tearDownClass()  # unittest does not call it when setUpClass fails
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run([str(cls.programs["pg_ctl"]), "-D", cls.data, "-m", "immediate", "stop"],
+                       capture_output=True, check=False)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def run_program(cls, command):
+        done = subprocess.run([str(cls.programs[command[0]])] + command[1:], capture_output=True, text=True)
+        if done.returncode != 0:
+            log = pathlib.Path(cls.tmp, "server.log")
+            raise RuntimeError(f"{command[0]} failed: {done.stdout}{done.stderr}"
+                               + (log.read_text(errors="replace")[-2000:] if log.exists() else ""))
+
+    @classmethod
+    def sql(cls, db, text=None, path=None):
+        """Runs SQL text or a file with psql; returns the rows (unaligned, one per line). Raises SqlError."""
+        command = [str(cls.programs["psql"]), "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                   "-p", str(cls.port), "-U", "postgres", "-d", db, "-f", str(path) if path else "-"]
+        done = subprocess.run(command, input=None if path else text, capture_output=True, text=True,
+                              env={**os.environ, "PGOPTIONS": "-c client_min_messages=warning"})
+        if done.returncode != 0:
+            raise SqlError(done.stderr.strip() or done.stdout.strip())
+        return done.stdout.strip()
+
+    # ---- helpers
+
+    def new_db(self):
+        type(self).count += 1
+        name = f"t{type(self).count}"
+        self.sql("postgres", f"create database {name} template supabase_template")
+        return name
+
+    def apply(self, db, files):
+        for path in files:
+            try:
+                self.sql(db, path=path)
+            except SqlError as err:
+                self.fail(f"{path.name} failed: {err}")
+
+    def migration_up(self, db, history):
+        """What `supabase migration up` runs: every file whose VERSION is not in the history, in name order."""
+        pending = [f for f in FILES if version(f) not in history]
+        self.apply(db, pending)
+        return pending
+
+    def size_columns(self, db):
+        return self.sql(db, "select string_agg(column_name, ',' order by column_name) from information_schema.columns "
+                                 "where table_schema = 'public' and table_name = 'artifacts' and column_name like '%\\_mm'")
+
+    def limit(self, db, key):
+        return int(self.sql(db, f"select value_bigint from public.app_limits where key = '{key}'"))
+
+    def assert_sizes_work(self, db):
+        self.assertEqual(self.size_columns(db), "height_mm,length_mm,width_mm")
+        stored = self.sql(db, "begin; set local role authenticated; insert into public.artifacts "
+                                   "(name, length_mm, width_mm, height_mm) values ('t', 81.2, 60.4, 35.5) "
+                                   "returning height_mm; rollback;")
+        self.assertEqual(stored, "35.5")
+        with self.assertRaisesRegex(SqlError, "artifacts_dimensions_range_check"):
+            self.sql(db, "begin; insert into public.artifacts (name, height_mm) values ('t', 0); rollback;")
+
+    def fingerprint(self, db):
+        return self.sql(db, f"select x from ({migration_drift.FINGERPRINT}) z order by x").splitlines()
+
+    # ---- every file in order
+
+    def test_every_file_applies_in_order_on_a_new_pi_database(self):
+        db = self.new_db()
+        self.apply(db, FILES)
+        self.assert_sizes_work(db)
+        self.assertEqual(self.limit(db, "model_max_file_bytes"), 209715200)
+        self.assertEqual(self.sql(db, "select public.pick_model_bucket(100000000)"), "models-01")
+
+    def test_every_file_except_the_pi_ones_applies_on_a_new_cloud_database(self):
+        db = self.new_db()
+        self.apply(db, [f for f in FILES if f.name not in PI_ONLY])
+        self.assert_sizes_work(db)
+        self.assertEqual(self.limit(db, "model_max_file_bytes"), 52428800)
+        self.assertEqual(self.limit(db, "storage_total_cap_bytes"), 900000000)
+
+    # ---- histories that recorded a reused version for an older file
+
+    def test_box_branch_history_gets_the_size_columns(self):
+        # The Box branch applied box_data as 20261203000001; main gave that number to artifact_dimensions.
+        db = self.new_db()
+        self.apply(db, WITHOUT["20261203000001_artifact_dimensions.sql"])
+        self.assertEqual(self.size_columns(db), "", "the simulated history should lack the size columns")
+        self.migration_up(db, {version(f) for f in OLD})
+        self.assert_sizes_work(db)
+
+    def test_soil_branch_history_gets_the_pi_model_limit(self):
+        # The soil branch applied soil_and_air_ppm as 20261128000002; main gave that number to pi_large_models.
+        db = self.new_db()
+        self.apply(db, WITHOUT["20261128000002_pi_large_models.sql"])
+        self.assertEqual(self.limit(db, "model_max_file_bytes"), 52428800)
+        self.migration_up(db, {version(f) for f in OLD})
+        self.assertEqual(self.limit(db, "model_max_file_bytes"), 209715200)
+        self.assertEqual(self.sql(db, "select public.pick_model_bucket(100000000)"), "models-01")
+
+    def test_cloud_without_the_size_columns_gets_them_and_keeps_its_free_plan_limits(self):
+        # The scanner logs of 2026-12-03 show the cloud without the size columns.
+        db = self.new_db()
+        self.apply(db, [f for f in CLOUD_OLD if f.name != "20261203000001_artifact_dimensions.sql"])
+        self.apply(db, NEW)
+        self.assert_sizes_work(db)
+        self.assertEqual(self.limit(db, "model_max_file_bytes"), 52428800)
+        self.assertEqual(self.limit(db, "storage_total_cap_bytes"), 900000000)
+        with self.assertRaisesRegex(SqlError, "54000|larger than"):
+            self.sql(db, "select public.pick_model_bucket(100000000)")
+
+    # ---- running again
+
+    def test_the_new_files_change_nothing_when_they_run_again(self):
+        for name, files in (("pi", FILES), ("cloud", [f for f in FILES if f.name not in PI_ONLY])):
+            with self.subTest(name):
+                db = self.new_db()
+                self.apply(db, files)
+                before = self.fingerprint(db)
+                self.apply(db, NEW)
+                self.apply(db, NEW)
+                self.assertEqual(self.fingerprint(db), before)
+
+    def test_the_moved_files_change_nothing_when_they_run_late(self):
+        late = [MIGRATIONS / name for name in MOVED] + NEW
+        for name, files in (("pi", FILES), ("cloud", [f for f in FILES if f.name not in PI_ONLY])):
+            with self.subTest(name):
+                db = self.new_db()
+                self.apply(db, files)
+                before = self.fingerprint(db)
+                self.apply(db, late)
+                self.assertEqual(self.fingerprint(db), before)
+
+    def test_the_drift_check_finds_no_drift(self):
+        db = self.new_db()
+        self.apply(db, FILES)
+        # The last line is the drift result; the files' own selects print empty lines before it.
+        result = json.loads(self.sql(db, migration_drift.build_sql(FILES)).splitlines()[-1])
+        self.assertEqual((result["only_before"], result["only_after"]), ([], []))
+
+    # ---- stored files
+
+    def test_signed_in_users_cannot_delete_stored_files(self):
+        db = self.new_db()
+        self.apply(db, FILES)
+        files = ("insert into storage.objects (bucket_id, name, metadata) values "
+                 "('models-01', 'a1.glb', '{\"size\": 24}'), ('artifact-images', 'artifacts/a1.jpg', '{\"size\": 24}'), "
+                 "('artifact-images', 'private/a1.jpg', '{\"size\": 24}');")
+        delete = "with gone as (delete from storage.objects returning 1) select count(*) from gone;"
+        for role in ("authenticated", "anon"):
+            with self.subTest(role):
+                deleted = self.sql(db, f"begin; {files} set local role {role}; {delete} rollback;")
+                self.assertEqual(deleted, "0", f"{role} deleted stored files")
+        # The secret key (service_role, used by server/replicate.py and Studio) still can.
+        self.assertEqual(self.sql(db, f"begin; {files} set local role service_role; {delete} rollback;"), "3")
+
+    def test_signed_in_users_still_upload_and_replace_models_and_photos(self):
+        db = self.new_db()
+        self.apply(db, FILES)
+        rows = []
+        for bucket, name in (("models-01", "a2.glb"), ("artifact-images", "artifacts/a2.jpg")):
+            for size in (1, 2):
+                rows.append(f"insert into storage.objects (bucket_id, name, metadata) values "
+                            f"('{bucket}', '{name}', '{{\"size\": {size}}}') {UPSERT};")
+        sizes = self.sql(db, "begin; set local role authenticated; " + " ".join(rows)
+                              + " select string_agg(metadata->>'size', ',' order by bucket_id) from storage.objects;"
+                              + " rollback;")
+        self.assertEqual(sizes, "2,2")
+
+
+class VersionNumbers(unittest.TestCase):
+    def test_no_two_files_share_a_version(self):
+        versions = [version(f) for f in FILES]
+        self.assertTrue(all(re.fullmatch(r"\d{14}", v) for v in versions), versions)
+        self.assertEqual(sorted(v for v in set(versions) if versions.count(v) > 1), [])
+
+    def test_a_version_number_is_never_given_to_another_file(self):
+        """The CLI matches by version only: a moved or new file needs a new, later version number."""
+        git = shutil.which("git")
+        if not git or not (ROOT / ".git").exists():
+            self.skipTest("not a git checkout")
+        shallow = subprocess.run([git, "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
+                                 capture_output=True, text=True)
+        if shallow.returncode != 0 or shallow.stdout.strip() != "false":
+            self.skipTest("the git history is not available here (shallow clone, or git refused the folder)")
+        log = subprocess.run([git, "-C", str(ROOT), "log", "--all", "--no-renames", "--format=", "--name-only",
+                              "--", "supabase/migrations"], capture_output=True, text=True)
+        self.assertEqual(log.returncode, 0, log.stderr)
+        names = {}
+        for line in log.stdout.splitlines():
+            match = re.fullmatch(r"supabase/migrations/(\d{14})_(.+)\.sql", line.strip())
+            if match:
+                names.setdefault(match.group(1), set()).add(match.group(2))
+        for path in FILES:
+            names.setdefault(version(path), set()).add(path.stem.split("_", 1)[1])
+        reused = {v: sorted(n) for v, n in names.items() if len(n) > 1 and v not in REUSED_BEFORE}
+        self.assertEqual(reused, {}, "a version number was given to another file: give the newer file a new, "
+                                     "later version (the CLI would skip it on databases that applied the older one)")
+
+
+if __name__ == "__main__":
+    unittest.main()

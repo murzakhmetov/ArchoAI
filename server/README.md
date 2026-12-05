@@ -65,9 +65,11 @@ supabase status                                       # addresses (the gateway s
   Phones must be on the same Wi-Fi as the Pi. Plain `http` is already allowed by the app
   (Android `usesCleartextTraffic`, iOS `NSAllowsArbitraryLoads`).
 * **ESP32 (`monitoring.cpp`):** `SUPABASE_URL` and `SUPABASE_KEY` point at the Pi. The board must
-  join the same Wi-Fi network as the Pi (`WIFI_SSID` / `WIFI_PASSWORD`). Flash it from the Pi: plug the
-  board into a USB port and run `bash server/esp32.sh upload` (`build` only compiles, `monitor` shows
-  its serial output). The Arduino IDE on a PC works as before.
+  join the same Wi-Fi network as the Pi: its name and password go into `secrets.h` in the repository
+  root (`cp secrets.example.h secrets.h`; git-ignored, so the password is never committed). Flash it
+  from the Pi: plug the board into a USB port and run `bash server/esp32.sh upload`, which builds with
+  that `secrets.h` (`build` only compiles, `monitor` shows its serial output). The Arduino IDE on a PC
+  works too, with `secrets.h` in the sketch folder.
 * **Scanner scripts:** read `archoai_app/.env`. `SUPABASE_URL` must be the Pi's network address, not
   127.0.0.1: the photo and model links stored in the database must open on the phones.
   `CAMERA_INDEX` selects the webcam (`0` for the single USB camera; `check_camera.py` lists them).
@@ -137,7 +139,10 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
 * `archoai-replicate.timer` runs the replicator 2 minutes after boot and then every 2 minutes. The
   service has `ConditionPathExists=server/replica.env`, so it stays inert until the file exists. If
   the Pi has no internet connection the run fails (exit code 2, visible in `systemctl status`) and
-  the next run tries again.
+  the next run tries again. If a server refuses artifacts for good (HTTP 4xx: a missing migration, a
+  policy, a constraint), the run still copies everything else and ends with exit code 1
+  ("replication incomplete" in `journalctl -u archoai-replicate`); the timer keeps running and every
+  run tries those artifacts again until the cause is fixed.
 * The replicator needs only the Pi's `python3` (standard library); nothing to install.
   The state (watermarks, and the readings copied into each server in the last scan window) is kept
   by the service in `/var/lib/archoai/replica_state.json` (systemd `StateDirectory`; it is written
@@ -169,7 +174,16 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
   other (the Pi wins a tie). Identical content is never rewritten: the database bumps `updated_at`
   on every update, so comparing timestamps alone would make the servers rewrite each other forever.
   `local_model_path` (a path on one device) and `model_file_id` (a row of one server) are not
-  compared and not copied.
+  compared and not copied. The turntable's angle photos (`photo_urls`) are copied like the main
+  photo, and their links are rewritten too. The columns that only the turntable scanner fills
+  (`photo_urls`, `length_mm`, `width_mm`, `height_mm`) are never emptied by an update: when the newer
+  version has them empty and the other one has them filled (a server that got their migration later),
+  the filled values are kept and copied to the other server.
+* **A column on one server only** (a migration applied to one server only, for example the size
+  columns of `20261203000001_artifact_dimensions.sql`) is not compared and not written to the other
+  server; everything else is replicated. Every run logs the column names ("... only on local: not
+  compared and not copied to remote"). Apply the missing migration to that server to replicate the
+  column too.
 * **Models and quota.** The replicator first asks the target's `pick_model_bucket(size)` whether the
   target has room (the secret key bypasses the storage policies, so this is the only check of the
   cap). The model goes to the batch the function names, else to the same bucket. The cloud allows
@@ -190,7 +204,10 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
   Uploads are sent in blocks, so the 120 s timeout applies per block, not to a whole 50 MB file.
   An artifact changed on the target between reading and writing is left for the next run. If more
   than 5 artifacts in one run were skipped because of network failures, the run ends with exit
-  code 2 (visible in `systemctl status`).
+  code 2 (visible in `systemctl status`). An artifact that a server refuses (another 4xx) is logged
+  and skipped; the run copies everything else and ends with exit code 1. A 409 (duplicate key: the
+  scanner saved the same artifact on that server meanwhile) is not a refusal: the next run compares
+  the two rows.
 * **Configuration errors.** A 404 without a table error (a wrong `REPLICA_URL`, path `PGRST125`,
   or something that is not PostgREST) and a server with neither table end the run with exit code 2
   and "check REPLICA_URL". A single missing table only skips that part.
@@ -228,9 +245,16 @@ QUICK=1 bash server/check_all.sh    # without the app end-to-end run, the web bu
 | `server/tests/run_app_e2e.sh` | The real Flutter app (Linux build of the same code) registers, shows a reading live on the dashboard and lists the collection from the Pi |
 | `server/tests/test_crack_api.py` | The crack detection API used by the web UI |
 | `server/tests/test_replicate.py` | The replicator against in-memory fakes of both servers: inert without config, readings and artifacts both ways, no duplicates, a second run writes nothing, deleted readings stay deleted, newer version wins, models refused by a full target are skipped and finished later, changed files, timeouts, races, traversal, `--dry-run` writes nothing |
-| `server/tests/test_backup.py` | A backup holds every row and file, and its SQL rebuilds every row (checked in a rolled-back transaction) |
+| `server/tests/test_replicate_drift.py` | A column on one server only (a migration applied to one of them): everything else is still copied both ways, the column is never emptied and its name is logged; artifacts a server refuses end the run with exit code 1, passing failures do not |
+| `server/tests/test_replicate_photo_urls.py` | The angle photos (`photo_urls`) are copied and linked to the target's storage, also for scans saved on both servers and for copies finished by a later run |
+| `server/tests/test_backup.py` | A backup holds every row and file, and its SQL rebuilds every row (checked in a rolled-back transaction, which leaves the live id sequence alone) |
+| `server/tests/test_live_test_cleanup.py` | Without a server: the live tests delete only what they created (a test scan saved without Gemini is found by the id that `scan_harness.py` reports, never by its name), and the restore check never sets the live `sensor_data` ids back |
+| `server/tests/test_check_all_camera.py` | The camera step of `check_all.sh` reads `CAMERA_INDEX` like the scanner (a number or a device path, default 1) |
+| `server/tests/test_esp32_build.py` | `esp32.sh` and the ESP32 step of `check_all.sh` build with the Wi-Fi settings of `secrets.h`, never with an old copy, and leave no copy in the logs folder |
+| `server/tests/test_firmware_credentials.py` | No real Wi-Fi name, password or Firebase auth value in the committed firmware; `secrets.h` is git-ignored and not tracked |
+| `server/tests/test_ios_info_plist.py` | The iOS `Info.plist` has a usage description for every camera, photo library, microphone and location use in the app code |
 | `server/esp32.sh build` | The ESP32 firmware compiles (PlatformIO, ESP32 DevKit) |
-| `supabase/tests/smoke.sh`, `migration_drift.py` | Database policies (33 checks), and that the migrations describe the database exactly (298 facts) |
+| `supabase/tests/smoke.sh`, `migration_drift.py` | Database policies (42 checks), and that the migrations describe the database exactly (about 370 facts) |
 
 Every test removes what it creates. The live data is never changed.
 

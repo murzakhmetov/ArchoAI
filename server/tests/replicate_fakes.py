@@ -71,6 +71,7 @@ class FakeServer:
         self.modified = {}          # object key -> datetime (Last-Modified); absent: the header is left out
         self.reject_sensor = None   # predicate(row) -> True: a 400 / 23514 CHECK violation, as the real table gives
         self.no_soil_columns = False  # True: a server without migration 20261128000003 (PGRST204 on the new columns)
+        self.lacks = set()          # artifacts columns this server does not have (a migration not applied here)
         self.ticks = 0
         self.next_id = 1
 
@@ -96,9 +97,28 @@ class FakeServer:
         return self.storage(method, path, body)
 
     def rest(self, method, table, query, rows):
+        unknown = self.unknown_column(method, table, query, rows)
+        if unknown:
+            return unknown
         if method != "GET":
             self.writes.append((method, table))
         return getattr(self, f"rest_{method.lower()}")(table, query, rows)
+
+    def unknown_column(self, method, table, query, rows):
+        """What PostgREST answers when a request names an artifacts column this server lacks: a select
+        fails in the database (400 / 42703), a write fails on the schema cache (400 / PGRST204)."""
+        if table != "artifacts" or not self.lacks:
+            return None
+        if method == "GET":
+            named = [] if query.get("select", "*") == "*" else query["select"].split(",")
+            missing = [name for name in named if name in self.lacks]
+            return reply(400, {"code": "42703", "message": f"column artifacts.{missing[0]} does not exist"}) if missing else None
+        for row in as_list(rows):
+            missing = sorted(set(row) & self.lacks)
+            if missing:
+                return reply(400, {"code": "PGRST204",
+                                   "message": f"Could not find the '{missing[0]}' column of 'artifacts' in the schema cache"})
+        return None
 
     def collection(self, table):
         if table == "sensor_data":

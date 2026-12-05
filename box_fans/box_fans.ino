@@ -28,8 +28,19 @@
 #include <DHT.h>
 
 // === Config ===
-#define WIFI_SSID      "YOUR_WIFI"
-#define WIFI_PASSWORD  "YOUR_PASSWORD"
+// The Wi-Fi name and password (and FIREBASE_AUTH, if the database needs one) are in secrets.h next
+// to this file: copy secrets.example.h to secrets.h and put them there. secrets.h is git-ignored, so
+// they never end up in the repository.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#if !defined(WIFI_SSID) || !defined(WIFI_PASSWORD)
+#error "secrets.h must define WIFI_SSID and WIFI_PASSWORD (see secrets.example.h)"
+#endif
+#else
+#error "secrets.h is missing: copy box_fans/secrets.example.h to box_fans/secrets.h and fill in WIFI_SSID and WIFI_PASSWORD"
+#define WIFI_SSID      ""  // only so that the error above is the only one
+#define WIFI_PASSWORD  ""
+#endif
 
 // Supabase server for the readings. Pick ONE (the app shows Box readings from the server
 // it is connected to; server/replicate.py does not copy box_data between servers):
@@ -42,8 +53,11 @@
 
 // Firebase Realtime Database of the fans. No trailing slash.
 #define FIREBASE_URL   "https://wro-final-default-rtdb.asia-southeast1.firebasedatabase.app"
-// Only when the database rules require auth: an ID token or database secret. Empty = none.
+// FIREBASE_AUTH (in secrets.h): only when the database rules require auth, an ID token or database
+// secret. Not defined or empty = none.
+#ifndef FIREBASE_AUTH
 #define FIREBASE_AUTH  ""
+#endif
 
 #define DHT_PIN    26
 #define DHT_TYPE   DHT11          // DHT22 if you use that sensor

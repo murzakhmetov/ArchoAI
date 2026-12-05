@@ -2,26 +2,46 @@
 import collections
 
 from .client import FATAL, ServerError
-from .files import UNCHANGED, Side, carry_image, carry_model
+from .files import UNCHANGED, Side, carry_image, carry_model, carry_photos
 from .util import PUBLIC, Sides, is_loopback, managed, parse_public, parse_ts, ref_text, ts_key
 
 # Not part of the comparison: updated_at is bumped by the database on every write, the other two
 # are specific to one server (a path on a device, a row of this server's model_files).
 EXCLUDED = frozenset({"updated_at", "local_model_path", "model_file_id"})
-LINKS = ("image_path", "model_url")
+LINKS = ("image_path", "model_url")  # links into a server's storage; photo_urls is a list of such links
+# Columns of later migrations that the turntable scanner fills in and nothing ever empties. A server that
+# got their migration later has them empty in all its older rows, so an update never copies an empty
+# value over a filled one: the filled one is copied the other way instead.
+KEEP_FILLED = ("photo_urls", "length_mm", "width_mm", "height_mm")
 
 
-def normalize(row, sides):
-    """Content of an artifact in server independent form (links to own storage become bucket/path)."""
+def _empty(value):
+    return value is None or value == []
+
+
+def _photos(row):
+    urls = row.get("photo_urls")
+    return urls if isinstance(urls, list) else []
+
+
+def _link_text(url, sides):
+    ref = parse_public(url, sides)
+    return ref_text(ref) if ref else url
+
+
+def normalize(row, sides, columns=None):
+    """Content of an artifact in server independent form (links to own storage become bucket/path).
+    columns: only these are compared (the ones both servers have); None: all of them."""
     content = {}
     for name, value in row.items():
-        if name in EXCLUDED:
+        if name in EXCLUDED or columns is not None and name not in columns:
             continue
         if name == "created_at" and value is not None:
             value = ts_key(value)
         elif name in LINKS and value:
-            ref = parse_public(value, sides)
-            value = ref_text(ref) if ref else value
+            value = _link_text(value, sides)
+        elif name == "photo_urls" and isinstance(value, list):
+            value = [_link_text(url, sides) for url in value]
         content[name] = value
     return content
 
@@ -49,6 +69,20 @@ def winner(local_row, remote_row):
     return "local" if _stamp(local_row) >= _stamp(remote_row) else "remote"
 
 
+def _source(local_row, remote_row, contents):
+    """Side whose version overwrites the other: the newer one, unless all it would change is to empty
+    KEEP_FILLED columns that the other one has filled (then the other one fills them in)."""
+    newer = winner(local_row, remote_row)
+    older = "remote" if newer == "local" else "local"
+    changed = [name for name, value in contents[newer].items() if value != contents[older].get(name)]
+    return older if all(name in KEEP_FILLED and _empty(contents[newer][name]) for name in changed) else newer
+
+
+def _known(values, side):
+    """Only the columns the target has: a write that names any other column is refused (HTTP 400 PGRST204)."""
+    return values if side.columns is None else {name: value for name, value in values.items() if name in side.columns}
+
+
 def _guard(row):
     """Match for an update of a row we read: only while nobody changed it since."""
     return {"id": row["id"], **({"updated_at": row["updated_at"]} if row.get("updated_at") else {})}
@@ -62,15 +96,20 @@ def push(row, existing, src, dst, sides, log):
     image = carry_image(row, existing, src, dst, sides, log, defer)
     model = carry_model(row, existing, src, dst, sides, log, defer)
     content.update(image_path=image, model_url=model.url)
+    if "photo_urls" in content:
+        content["photo_urls"] = carry_photos(row, src, dst, sides, log)
     if model.file_id is not UNCHANGED:
         content["model_file_id"] = model.file_id
     if existing is not None:
         content.pop("id")
-        if not dst.server.patch("artifacts", _guard(existing), content):
+        for name in KEEP_FILLED:
+            if _empty(content.get(name)) and not _empty(existing.get(name)):
+                content.pop(name, None)  # the target keeps its value
+        if not dst.server.patch("artifacts", _guard(existing), _known(content, dst)):
             return False
     else:
         stamp = {"updated_at": row["updated_at"]} if row.get("updated_at") else {}
-        dst.server.insert("artifacts", [dict(content, local_model_path=None, **stamp)])
+        dst.server.insert("artifacts", [_known(dict(content, local_model_path=None, **stamp), dst)])
         if model.file_id:
             dst.server.patch("model_files", {"id": model.file_id}, {"artifact_id": row["id"]})
     _replace_files(defer, dst, log)
@@ -89,8 +128,8 @@ def _replace_files(defer, dst, log):
 
 def points_elsewhere(row, side, sides):
     """True when a link of this row names a managed file on the other server's storage."""
-    for name in LINKS:
-        ref = managed(parse_public(row.get(name), sides))
+    for url in [*(row.get(name) for name in LINKS), *_photos(row)]:
+        ref = managed(parse_public(url, sides))
         if ref and ref.side != side:
             return True
     return False
@@ -107,6 +146,9 @@ def repair(row, src, dst, sides):
         changes["image_path"] = image
     if model.url != row.get("model_url"):
         changes.update(model_url=model.url, model_file_id=model.file_id)
+    photos = carry_photos(row, src, dst, sides, quiet)
+    if photos != row.get("photo_urls"):
+        changes["photo_urls"] = photos
     if not changes or not dst.server.patch("artifacts", _guard(row), changes):
         return False
     if changes.get("model_file_id"):
@@ -114,8 +156,9 @@ def repair(row, src, dst, sides):
     return True
 
 
-def _plan(local_rows, remote_rows, sides, log):
-    """Actions ("push", id, source side, row on the target) and ("repair", id, side holding the stale link)."""
+def _plan(local_rows, remote_rows, sides, log, columns=None):
+    """Actions ("push", id, source side, row on the target) and ("repair", id, side holding the stale link).
+    columns: the ones both servers have (only they are compared)."""
     plan = []
     for art_id in sorted(set(local_rows) | set(remote_rows)):
         local_row, remote_row = local_rows.get(art_id), remote_rows.get(art_id)
@@ -124,12 +167,14 @@ def _plan(local_rows, remote_rows, sides, log):
                 plan.append(("push", art_id, "local", None))
             elif local_row is None:
                 plan.append(("push", art_id, "remote", None))
-            elif normalize(local_row, sides) != normalize(remote_row, sides):
-                newer = winner(local_row, remote_row)
-                plan.append(("push", art_id, newer, remote_row if newer == "local" else local_row))
             else:
-                plan += [("repair", art_id, name, None) for name, row in (("local", local_row), ("remote", remote_row))
-                         if points_elsewhere(row, name, sides)]
+                contents = {"local": normalize(local_row, sides, columns), "remote": normalize(remote_row, sides, columns)}
+                if contents["local"] != contents["remote"]:
+                    source = _source(local_row, remote_row, contents)
+                    plan.append(("push", art_id, source, remote_row if source == "local" else local_row))
+                else:
+                    plan += [("repair", art_id, name, None) for name, row in (("local", local_row), ("remote", remote_row))
+                             if points_elsewhere(row, name, sides)]
         except ValueError as err:
             log(f"artifact {art_id} skipped: {err}")
     return plan
@@ -154,29 +199,51 @@ def _run_action(action, rows, sides, refs, log):
 MAX_NETWORK_SKIPS = 5  # more skipped artifacts than this in one run end it with exit 2
 
 
+def _columns(servers, rows):
+    """{side: columns of artifacts there}. select=* names every column in every row; a server without
+    rows is asked which of the other server's columns it has."""
+    found = {name: set(next(iter(rows[name].values()), ())) for name in servers}
+    for name, server in servers.items():
+        other = found["remote" if name == "local" else "local"]
+        if not rows[name] and other:
+            found[name] = server.columns("artifacts", other)
+    return found
+
+
 def sync_artifacts(local, remote, *, local_url, local_public, remote_url, log):
-    """Both directions in one pass. Returns (written, failed)."""
+    """Both directions in one pass. Returns (written, failed, refused): refused counts the artifacts a
+    server refused (HTTP 4xx), which do not heal by themselves; the other failures are retried next run."""
     rows = {name: {row["id"]: row for row in server.select("artifacts", {"select": "*", "order": "id.asc"})}
             for name, server in (("local", local), ("remote", remote))}
+    columns = _columns({"local": local, "remote": remote}, rows)
+    for side, other in (("local", "remote"), ("remote", "local")):
+        only = sorted(columns[side] - columns[other])
+        if only:  # a migration that reached one server only: everything else is still replicated
+            log(f"artifacts: {', '.join(only)} only on {side}: not compared and not copied to {other} "
+                f"(apply the migrations of supabase/migrations there)")
     public = local_public or infer_public(rows["local"].values(), (remote_url,))
     origins = tuple(dict.fromkeys(o for o in (public, local_url) if o))
-    sides = {"local": Side("local", local, origins, public), "remote": Side("remote", remote, (remote_url,), remote_url)}
+    sides = {"local": Side("local", local, origins, public, columns["local"]),
+             "remote": Side("remote", remote, (remote_url,), remote_url, columns["remote"])}
     refs = Sides({name: side.origins for name, side in sides.items()}, fallback="local")
-    written = failed = 0
+    written = failed = refused = 0
     local.tolerant = remote.tolerant = True  # a network failure on one file skips that artifact only
     local.net_skips = remote.net_skips = 0
     try:
-        for action in _plan(rows["local"], rows["remote"], refs, log):
+        for action in _plan(rows["local"], rows["remote"], refs, log, columns["local"] & columns["remote"]):
             try:
                 written += bool(_run_action(action, rows, sides, refs, log))
             except ServerError as err:
                 if err.kind in FATAL:
                     raise
                 failed += 1
+                # Not refusals: the 5xx / 408 / 429 and network kinds ("item"), and a 409 (duplicate key: the
+                # scanner saved the same artifact on the target meanwhile; the next run compares the two).
+                refused += err.kind == "http" and err.status != 409
                 log(f"artifact {action[1]} skipped: {err}")
     finally:
         local.tolerant = remote.tolerant = False
     log(f"artifacts: {len(rows['local'])} local, {len(rows['remote'])} remote, {written} written, {failed} failed")
     if local.net_skips + remote.net_skips > MAX_NETWORK_SKIPS:
         raise ServerError("unreachable", f"{local.net_skips + remote.net_skips} artifacts were skipped because of network failures")
-    return written, failed
+    return written, failed, refused

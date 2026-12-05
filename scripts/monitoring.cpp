@@ -10,9 +10,19 @@
 
 // === Config ===
 // The board must join the same Wi-Fi network as the Raspberry Pi, which is the server now
-// (database and storage on the Pi, see server/README.md).
-#define WIFI_SSID      "HONOR X8d"
-#define WIFI_PASSWORD  "Alikhan12345"
+// (database and storage on the Pi, see server/README.md). The Wi-Fi name and password are in
+// secrets.h next to this file: copy secrets.example.h (repository root) to secrets.h and put them
+// there. secrets.h is git-ignored, so the password never ends up in the repository.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#if !defined(WIFI_SSID) || !defined(WIFI_PASSWORD)
+#error "secrets.h must define WIFI_SSID and WIFI_PASSWORD (see secrets.example.h)"
+#endif
+#else
+#error "secrets.h is missing: copy secrets.example.h (repository root) to secrets.h next to this file and fill in WIFI_SSID and WIFI_PASSWORD"
+#define WIFI_SSID      ""  // only so that the error above is the only one
+#define WIFI_PASSWORD  ""
+#endif
 // ArchoAI server on the Raspberry Pi: http://<pi address>:54321 (server/setup.sh prints it).
 // Give the Pi a fixed address in the router (DHCP reservation), otherwise it can change.
 // Cloud only (no Pi): put "https://<ref>.supabase.co/rest/v1/sensor_data" here and the cloud

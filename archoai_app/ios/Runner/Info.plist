@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ArchoAI saves where an artifact was found.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ArchoAI takes photos of artifacts to analyze them and add them to your collection.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ArchoAI lets you pick a photo of an artifact to analyze it or add it to your collection.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

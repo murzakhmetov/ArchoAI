@@ -15,6 +15,7 @@ class Side(NamedTuple):
     server: object
     origins: tuple          # URL prefixes under which this server's public storage is known
     public: object = None   # origin written into links stored on this server (None: unknown)
+    columns: object = None  # columns of artifacts on this server (None: unknown, nothing is left out)
 
 
 class Carried(NamedTuple):
@@ -170,6 +171,24 @@ def carry_image(row, existing, src, dst, sides, log, defer=None):
     if copy_object(src.server, dst.server, ref.bucket, ref.path, log, defer):
         return existing["image_path"] if kept else public_url(dst.public, ref.bucket, ref.path)
     return existing["image_path"] if kept else url
+
+
+def carry_photos(row, src, dst, sides, log):
+    """photo_urls for the target (the turntable's angle photos): each photo stored on src is copied to the
+    target and linked there. A photo that cannot be copied keeps its old link (finished by a later run)."""
+    urls = row.get("photo_urls")
+    if not isinstance(urls, list):
+        return urls
+    carried = []
+    for url in urls:
+        ref = managed(parse_public(url, sides))
+        if ref is None or ref.side == dst.name:
+            carried.append(url)
+            continue
+        require_public(dst)
+        copied = copy_object(src.server, dst.server, ref.bucket, ref.path, log)
+        carried.append(public_url(dst.public, ref.bucket, ref.path) if copied else url)
+    return carried
 
 
 def carry_model(row, existing, src, dst, sides, log, defer=None):

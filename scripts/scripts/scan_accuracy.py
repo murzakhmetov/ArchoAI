@@ -22,6 +22,7 @@ overlay image per view and the raw shots (photo + depth) into the output folder.
 """
 import argparse
 import json
+import math
 import os
 import struct
 import sys
@@ -247,7 +248,23 @@ def load_shots(out_dir):
 
 # --- evaluation ---------------------------------------------------------------------------------------
 
+def parse_ruler(value):
+    """(length, width, height) in mm from "L,W,H" (or from three numbers). ValueError unless these
+    are exactly three numbers above 0: else the comparison would only fail at the very end, after the
+    turntable has turned and every view was aligned."""
+    parts = value.split(",") if isinstance(value, str) else value
+    try:
+        sizes = tuple(float(part) for part in parts)
+    except (TypeError, ValueError):
+        sizes = ()
+    if len(sizes) != 3 or not all(math.isfinite(size) and size > 0 for size in sizes):
+        raise ValueError(f"--ruler needs length,width,height in mm, three numbers above 0 such as 120,80,95 "
+                         f"(got {value!r})")
+    return sizes
+
+
 def evaluate(glb, shots, out_dir, ruler=None, work_width=1000):
+    ruler = parse_ruler(ruler) if ruler else None
     verts, faces = load_mesh(glb)
     model_points = sample_surface(verts, faces, 150_000)
     outline_points = sample_surface(verts, faces, 400_000, seed=1)
@@ -376,6 +393,10 @@ def main():
     parser.add_argument("--out", default=None)
     parser.add_argument("--ruler", help="length,width,height in mm measured with a ruler")
     args = parser.parse_args()
+    try:  # checked before anything is captured or downloaded
+        ruler = parse_ruler(args.ruler) if args.ruler else None
+    except ValueError as exc:
+        parser.error(str(exc))
     out_dir = args.out or os.path.join("scans", "accuracy_" + time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(out_dir, exist_ok=True)
     if args.model:
@@ -407,7 +428,6 @@ def main():
         shots, noise = load_shots(out_dir)
     else:
         shots, noise = capture(out_dir)
-    ruler = tuple(float(x) for x in args.ruler.split(",")) if args.ruler else None
     summary = evaluate(glb, shots, out_dir, ruler)
     summary["depth_noise_mm"] = noise
     json.dump(summary, open(os.path.join(out_dir, "metrics.json"), "w"), indent=2)

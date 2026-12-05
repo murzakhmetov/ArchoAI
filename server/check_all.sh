@@ -45,7 +45,9 @@ camera() {
   "$PY" - "$REPO" <<'EOF'
 import os, sys, cv2
 from dotenv import dotenv_values
-index = int(dotenv_values(os.path.join(sys.argv[1], "archoai_app", ".env")).get("CAMERA_INDEX") or 0)
+# As the scanner (withbutton.py): a number or a device path (/dev/v4l/by-id/...), from the environment or .env, else 1
+setting = (os.environ.get("CAMERA_INDEX") or dotenv_values(os.path.join(sys.argv[1], "archoai_app", ".env")).get("CAMERA_INDEX") or "").strip()
+index = int(setting) if setting.isdigit() else (setting or 1)
 sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "scripts"))
 try:
     from oak_camera import oak_available
@@ -104,12 +106,15 @@ app_e2e() {
 esp32() {
   [ -n "${QUICK:-}" ] && skip "QUICK=1"
   cmp -s "$REPO/monitoring.cpp" "$REPO/scripts/monitoring.cpp" || { echo "the two copies of monitoring.cpp differ"; return 1; }
+  [ -f "$REPO/secrets.h" ] || skip "no secrets.h with the Wi-Fi name and password (cp secrets.example.h secrets.h)"
   if [ -x "$HOME/.local/opt/platformio-venv/bin/pio" ]; then
     bash "$REPO/server/esp32.sh" build
   elif command -v arduino-cli >/dev/null && arduino-cli core list 2>/dev/null | grep -q '^esp32:esp32'; then
-    local sketch="$LOGS/monitoring"
-    mkdir -p "$sketch" && cp "$REPO/monitoring.cpp" "$sketch/monitoring.ino"
-    arduino-cli compile --fqbn esp32:esp32:esp32 "$sketch"
+    local sketch="$LOGS/monitoring" status=0
+    mkdir -p "$sketch" && cp "$REPO/monitoring.cpp" "$sketch/monitoring.ino" && cp "$REPO/secrets.h" "$sketch/secrets.h"
+    arduino-cli compile --fqbn esp32:esp32:esp32 "$sketch" || status=$?
+    rm -f "$sketch/secrets.h"   # the logs folder stays and may be shared: no Wi-Fi password in it
+    return "$status"
   else
     skip "neither PlatformIO nor the arduino-cli ESP32 core is installed"
   fi

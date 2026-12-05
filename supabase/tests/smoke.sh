@@ -106,6 +106,11 @@ ok_rows   "anon cannot update artifacts" \
   "begin; insert into public.artifacts(name) values ('smoke-keep'); set local role anon; update public.artifacts set name = 'smoke-changed'; reset role; select count(*) as changed from public.artifacts where name = 'smoke-changed'; rollback;" '"changed": *0'
 ok_rows   "authenticated updates artifacts (more than 0 rows)" \
   "begin; insert into public.artifacts(name) values ('smoke'); set local role authenticated; with u as (update public.artifacts set name = name returning 1) select count(*) as updated_rows from u; rollback;" '"updated_rows": *[1-9]'
+# 20261203000001, repeated by 20261205000001 for databases that recorded that version for another file.
+ok_rows   "a measured size is stored (length_mm, width_mm, height_mm)" \
+  "begin; set local role authenticated; insert into public.artifacts(name,length_mm,width_mm,height_mm) values ('smoke',81.2,60.4,35.5) returning height_mm; rollback;" '"height_mm": *35.5'
+must_fail "a size of 0 mm is refused" \
+  "begin; set local role authenticated; insert into public.artifacts(name,height_mm) values ('smoke',0); rollback;" "artifacts_dimensions_range_check"
 
 echo "--- storage policies"
 # No RETURNING here: anon has no SELECT policy on storage.objects, and RETURNING needs one.
@@ -127,6 +132,10 @@ must_fail "the total cap also stops the OLD image bucket" \
   "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('artifact-images','smoke.jpg','{\"size\":24}'); rollback;" "row-level security"
 must_fail "the total cap also stops the legacy 3d1 bucket" \
   "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; set local role anon; $OBJ ('3d1','smoke.glb','{\"size\":24}'); rollback;" "row-level security"
+# 20261205000002. Newer Storage versions refuse any DELETE on storage.objects unless storage.allow_delete_query
+# is set, which the Storage API does before it deletes as the caller; set here too, so only the policies decide.
+ok_rows   "signed-in users cannot delete stored files (models and photos)" \
+  "begin; $OBJ ('models-01','smoke-del.glb','{\"size\":24}'), ('artifact-images','artifacts/smoke-del.jpg','{\"size\":24}'), ('artifact-images','private/smoke-del.jpg','{\"size\":24}'); set local storage.allow_delete_query = 'true'; set local role authenticated; with gone as (delete from storage.objects where name in ('smoke-del.glb','artifacts/smoke-del.jpg','private/smoke-del.jpg') returning 1) select count(*) as deleted from gone; rollback;" '"deleted": *0'
 # Same idea: a constant UPDATE of every object. The model-batch row must change, the legacy 3d1 row must not.
 ok_rows   "signed-in users can update model-batch objects but not objects of the legacy bucket 3d1" \
   "begin; $OBJ ('3d1','smoke-legacy.glb','{\"size\":1}'), ('models-01','smoke-batch.glb','{\"size\":1}'); set local role authenticated; update storage.objects set metadata = '{\"size\":2}'::jsonb; reset role; select (select metadata->>'size' from storage.objects where bucket_id='3d1' and name='smoke-legacy.glb') as legacy_size, (select metadata->>'size' from storage.objects where bucket_id='models-01' and name='smoke-batch.glb') as batch_size; rollback;" '"legacy_size": *"1".*"batch_size": *"2"|"batch_size": *"2".*"legacy_size": *"1"'
@@ -150,6 +159,14 @@ ok_rows   "a full first batch spills over to the second" \
   "begin; update public.model_buckets set capacity_bytes = 0 where bucket_id='models-01'; select public.pick_model_bucket(24) as bucket; rollback;" '"bucket": *"models-02"'
 must_fail "a file over the per-file limit (200 MiB on the Pi) is refused" \
   "select public.pick_model_bucket(250000000);" "54000|larger than"
+# 20261128000002 (Pi only), repeated by 20261205000001 where that version was recorded for another file.
+if [ -z "$REMOTE" ]; then
+  ok_rows "the Pi takes a 100 MB model (200 MiB per file)" \
+    "select public.pick_model_bucket(100000000) as bucket;" '"bucket": *"models-0[1-4]"'
+else
+  must_fail "the cloud refuses a 100 MB model (Free plan: 50 MiB per file)" \
+    "select public.pick_model_bucket(100000000);" "54000|larger than"
+fi
 must_fail "the project cap stops pick_model_bucket" \
   "begin; update public.app_limits set value_bigint = 0 where key='storage_total_cap_bytes'; select public.pick_model_bucket(24); rollback;" "storage_full"
 ok_rows   "a missing cap row falls back to the built-in default everywhere" \

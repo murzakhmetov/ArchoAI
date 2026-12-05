@@ -9,6 +9,7 @@ import os
 import struct
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -199,6 +200,36 @@ class ScanViewsTests(unittest.TestCase):
         self.assertIsNone(views.dimensions)
         self.assertEqual(views.row_fields(), {})
         self.assertIsNone(views.gemini_note())
+
+    def test_sizes_the_database_refuses_are_left_out_of_the_row(self):
+        # supabase-4: artifacts_dimensions_range_check takes null or more than 0 and less than 5000 mm,
+        # and one size outside it makes the database refuse the whole row on every server
+        def fields(dimensions):
+            return scan_views.ScanViews(photos=[], tripo=[], crack_input=b"", dimensions=dimensions).row_fields()
+
+        self.assertEqual(fields((81.2, 60.4, 35.5)), {"length_mm": 81.2, "width_mm": 60.4, "height_mm": 35.5})
+        self.assertEqual(fields((81.2, 60.4, 0.0)), {"length_mm": 81.2, "width_mm": 60.4})  # a flat sherd
+        self.assertEqual(fields((-3.0, 10.0, 10.0)), {"width_mm": 10.0, "height_mm": 10.0})
+        self.assertEqual(fields((float("nan"), 1.0, float("inf"))), {"width_mm": 1.0})
+        self.assertEqual(fields((6000.0, 5000.0, 4999.9)), {"height_mm": 4999.9})
+        self.assertEqual(fields((0.1, 0.0, -0.1)), {"length_mm": 0.1})
+
+    def test_refused_height_does_not_scale_the_model(self):
+        for height in (0.0, -2.0, float("nan"), 5000.0):
+            with self.subTest(height=height):
+                views = scan_views.ScanViews(photos=[], tripo=[], crack_input=b"", dimensions=(81.2, 60.4, height))
+                self.assertIsNone(views.height_m)
+        views = scan_views.ScanViews(photos=[], tripo=[], crack_input=b"", dimensions=(81.2, 60.4, 35.5))
+        self.assertAlmostEqual(views.height_m, 0.0355)
+
+    def test_refused_size_is_logged_once_when_measured(self):
+        lines = []
+        with mock.patch.object(scan_views.ds, "combine", return_value=(81.2, 60.4, 0.0)):
+            views = scan_views.prepare(self.shots(), log=lines.append)
+        refused = [line for line in lines if "Not stored" in line]
+        self.assertEqual(len(refused), 1, lines)
+        self.assertIn("height 0.0 mm", refused[0])
+        self.assertEqual(views.row_fields(), {"length_mm": 81.2, "width_mm": 60.4})
 
     def test_guide_draws_nothing_on_the_picture(self):
         class Cam:

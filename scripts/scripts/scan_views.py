@@ -7,6 +7,7 @@ that holds it in every view. Without it (USB webcam) the photos are used as they
   prepare(shots) -> ScanViews: the photos to store, the inputs for Tripo, DeepCrack and Gemini,
                     and the real size of the artifact.
 """
+import math
 from dataclasses import dataclass, field
 
 import cv2
@@ -16,6 +17,18 @@ import depth_scan as ds
 
 CRACK_SIZE = (512, 512)  # DeepCrack resolution for a square crop of the artifact (3.5 s on the Pi 5)
 TRIPO_MAX_BYTES = 19_000_000  # Tripo accepts up to 20 MB per photo
+SIZE_COLUMNS = ("length_mm", "width_mm", "height_mm")
+
+
+def size_ok(value):
+    """True for a size in mm that the database stores: more than 0 and less than 5000
+    (artifacts_dimensions_range_check, supabase/migrations/20261203000001_artifact_dimensions.sql).
+    One size outside that range would make it refuse the whole artifact row."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(value) and 0 < value < 5000
 
 
 @dataclass
@@ -30,7 +43,11 @@ class ScanViews:
 
     @property
     def height_m(self):
-        return None if not self.dimensions else self.dimensions[2] / 1000.0
+        """The measured height in metres for scaling the 3D model, None when there is none or the
+        database would not store it (size_ok): e.g. 0.0 or NaN for a flat sherd."""
+        if not self.dimensions or not size_ok(self.dimensions[2]):
+            return None
+        return self.dimensions[2] / 1000.0
 
     def gemini_note(self):
         if not self.dimensions:
@@ -40,10 +57,11 @@ class ScanViews:
                 f"smallest horizontal size {width:.0f} mm")
 
     def row_fields(self):
+        """length_mm / width_mm / height_mm for the artifacts row. A size the database would refuse
+        (size_ok) is left out, so that column stays empty and the rest of the row is stored."""
         if not self.dimensions:
             return {}
-        length, width, height = self.dimensions
-        return {"length_mm": length, "width_mm": width, "height_mm": height}
+        return {column: value for column, value in zip(SIZE_COLUMNS, self.dimensions) if size_ok(value)}
 
 
 def from_webcam(photos):
@@ -100,6 +118,9 @@ def prepare(shots, log=print):
     log(f"  Background removed in {cut} of {len(masks)} views; crop {box[2] - box[0]} x {box[3] - box[1]} pixels.")
     if dimensions:
         log(f"  Size: length {dimensions[0]:.0f} mm, width {dimensions[1]:.0f} mm, height {dimensions[2]:.0f} mm.")
+        refused = [f"{column[:-3]} {value} mm" for column, value in zip(SIZE_COLUMNS, dimensions) if not size_ok(value)]
+        if refused:
+            log(f"  Not stored (the database accepts more than 0 and less than 5000 mm): {', '.join(refused)}.")
     for note in notes:
         log("  " + note)
     return ScanViews(photos=photos, tripo=tripo, crack_input=ds.jpeg(crack_image), crack_real_size=crack_real_size,

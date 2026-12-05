@@ -11,6 +11,8 @@ scipy
 Pillow
 # test_turntable (skips without it).
 pyserial
+# util/inference_utils.py imports it (test_inference_utils skips without it).
+imutils
 # The same OpenCV without the GUI libraries, so the runner needs no libGL. Keep the version equal to
 # opencv-python in scripts/scripts/requirements.txt.
 opencv-python-headless==4.13.0.90

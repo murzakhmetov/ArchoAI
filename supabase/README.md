@@ -1,6 +1,6 @@
 # Supabase backend
 
-Runs **on the Raspberry Pi** as a self-hosted Supabase stack (see [`server/README.md`](../server/README.md)): the database and the files live on the Pi. The old cloud project `wvhdhfddtusppjmsgmvn` (Free plan) is no longer used; its data was copied to the Pi on 2026-11-26 (`server/import_from_cloud.py`). Everything here is plain SQL plus one `config.toml`, applied with the Supabase CLI.
+Runs **on the Raspberry Pi** as a self-hosted Supabase stack (see [`server/README.md`](../server/README.md)): the database and the files live on the Pi. The cloud project `wvhdhfddtusppjmsgmvn` (Free plan) is the second server: the turntable scanner saves every scan to both, and `server/replicate.py` on the Pi copies artifacts and readings between them every 2 minutes, so either one can take over ("Cloud, Pi, or both" in `server/README.md`). Both need the files of `migrations/`, the cloud without the Pi-only ones (see "Apply"). Everything here is plain SQL plus one `config.toml`, applied with the Supabase CLI.
 
 ## What is in this folder
 
@@ -16,32 +16,46 @@ Runs **on the Raspberry Pi** as a self-hosted Supabase stack (see [`server/READM
 | `migrations/20261113000007_sensor_data_authenticated_readonly.sql` | Signed-in users can no longer insert into `sensor_data` (a future-dated row locked the ESP32 out), and the device rate limit ignores future-dated rows. |
 | `migrations/20261113000008_replace_in_full_batch.sql` | Replacing a model that lives in a full batch is allowed (an upsert of an existing name), so re-generating a model no longer leaves a second copy in the next batch. A new file is still refused in a full batch. |
 | `migrations/20261126000001_pi_local_server.sql` | On the Pi: the storage cap becomes 20 GB and each model batch 5 GB (the 1 GB Free-plan quota does not apply). Only the shipped cloud values are changed. Not for a Free-plan project. |
+| `migrations/20261128000001_artifact_photo_urls.sql` | `artifacts.photo_urls`: the links of all angle photos of a turntable scan (0, 60, ..., 300 degrees), at most 36; empty for other scans. |
+| `migrations/20261128000002_pi_large_models.sql` | On the Pi: a model file may be up to 200 MiB (Tripo Ultra quality), the same as `file_size_limit` in `config.toml`. Only the shipped 50 MiB value is changed. Not for a Free-plan project (its platform limit is 50 MiB). |
 | `migrations/20261128000003_soil_and_air_ppm.sql` | New nullable readings in `sensor_data`: `soil_moisture` (%), `soil_temperature` (°C) and `air_ppm` (air quality in ppm, CO2 equivalent). `anon` may insert them within their ranges; null is allowed (older firmware, a sensor that is not connected). |
+| `migrations/20261203000001_artifact_dimensions.sql` | `artifacts.length_mm`, `width_mm`, `height_mm`: the real size measured by the OAK-D Lite depth camera on the turntable, in millimetres (above 0 and below 5000); empty for other scans. |
 | `migrations/20261203000002_artifact_locations.sql` | New table `artifact_locations`: the phone's GPS position of an artifact (`latitude`, `longitude`, `accuracy` in metres), one row per artifact, deleted with it. Signed-in users read and upsert; `anon` has no access; `updated_at` is set by the database. A table of its own because `server/replicate.py` copies `artifacts` rows with all their columns; this table is not replicated. |
 | `migrations/20261203000003_box_data.sql` | New table `box_data` for the Box unit (`box_fans/box_fans.ino`): air `temperature` and `humidity`. Everyone reads; `anon` (the ESP32) inserts only those two columns within the sensor ranges, one row per 2 s; signed-in users only read. Not replicated by `server/replicate.py`. The fans are not here: they go through Firebase. |
-| `config.toml` | The stack on the Pi: API gateway on port 54331 of 127.0.0.1 (the network reaches it on 54321 through `server/systemd/archoai-api-lan.service`), its own secrets from `supabase/.env` (`env(...)`), S3 protocol off. Declares the four model buckets `models-01..04` (public, 50 MiB, glTF binary types; the `.glb` name is enforced by the storage policy, not by the bucket) and the two older buckets with limits: `artifact-images` (10 MiB, images) and `3d1` (50 MiB, legacy). |
+| `migrations/20261205000001_converge_renumbered.sql` | Repeats `20261128000002` and `20261203000001` where they were skipped: those version numbers once belonged to other files, and the CLI matches applied migrations by version only. Adds the size columns where they are missing, and sets the 200 MiB model limit only on the Pi (where the storage cap is above the 1 GB Free-plan quota). For both servers; it changes nothing where both files ran. |
+| `migrations/20261205000002_no_storage_delete.sql` | Signed-in users can no longer delete stored files (models and photos); only the secret key can. No client deletes files. |
+| `config.toml` | The stack on the Pi: API gateway on port 54331 of 127.0.0.1 (the network reaches it on 54321 through `server/systemd/archoai-api-lan.service`), its own secrets from `supabase/.env` (`env(...)`), S3 protocol off. Declares the four model buckets `models-01..04` (public, 200 MiB, glTF binary types; the `.glb` name is enforced by the storage policy, not by the bucket) and the two older buckets with limits: `artifact-images` (10 MiB, images) and `3d1` (50 MiB, legacy). |
 | `snapshots/` | The state before the changes (policies, columns, buckets, grants) and the Supabase advisor reports before and after. |
 | `tests/smoke.sh` | Policy and RPC checks that run inside rolled-back transactions. |
 | `tests/local_sql.py` | Runs a multi-statement check on the Pi's database (the CLI cannot send those locally) and prints it like `supabase db query`. |
 | `tests/migration_drift.py` | Checks that the migration files still describe the live database (see "Tests"). |
+| `tests/test_migrations.py`, `tests/fake_supabase.sql` | Applies the migration files to a throwaway PostgreSQL, with a stand-in for what Supabase provides (see "Tests"). |
 
 ## Apply
 
 **On the Pi** nothing is applied by hand: `bash server/setup.sh` (or `sudo systemctl restart archoai-supabase`) starts the
 stack; on a new database it applies every file of `migrations/` in name order and creates the buckets from `config.toml`.
 A new migration file is applied to the running database with `supabase migration up` (the local migration history
-lists every file: `supabase migration list`). Then run the checks:
+lists every file: `supabase migration list`). If it stops because local files would be inserted before the last
+applied migration (the moved `20261128000003` and `20261203000003`), run `supabase migration up --include-all`: both
+files are idempotent and nothing in them is replaced by a later file. Then run the checks:
 
 ```bash
 bash supabase/tests/smoke.sh                 # every line must say PASS
 python3 supabase/tests/migration_drift.py    # PASS: the files describe the database
 ```
 
-**On a Supabase cloud project** (the old setup) apply the files **in name order**, one by one. Each file is idempotent and
+**Never give a version number (the 14 digits) to another file**, also not when a branch file is renamed at a
+merge. The CLI matches applied migrations by version only and silently skips a new file whose number a database
+already recorded for an older one; this happened twice and `20261205000001` repairs it. A file that moves gets a
+new timestamp, later than every existing file. `tests/test_migrations.py` checks the folder and the git history.
+
+**On the Supabase cloud project** apply the files **in name order**, one by one. Each file is idempotent and
 runs in one transaction. Never re-apply one file from the middle on its own: an older file can put back older code. For
 example `000002` re-creates its helper functions in the exposed `public` schema, and `000004` replaces the newer versions
-that `000005` installed. To re-apply, run every file from the one you want through the last one, in order. Skip
-`20261126000001_pi_local_server.sql` on a Free-plan project.
+that `000005` installed. To re-apply, run every file from the one you want through the last one, in order. Skip the Pi-only files
+`20261126000001_pi_local_server.sql` and `20261128000002_pi_large_models.sql` on a Free-plan project. Every other
+file is for both servers, `20261205000001` included: it sets the 200 MiB limit only where the storage cap is above 1 GB (the Pi).
 
 ```bash
 supabase db query --remote=<ref> -f supabase/migrations/<file>.sql
@@ -79,7 +93,7 @@ Batch capacities are only the split between buckets; the cap always wins. If the
 | Role | `artifacts` | `sensor_data` | model buckets | RPCs |
 | --- | --- | --- | --- | --- |
 | `anon` (publishable key, public in the repo) | insert | read; insert `temperature`, `humidity`, `air_quality`, `air_ppm`, `soil_moisture`, `soil_temperature` within ranges, 1 per 2 s | upload `.glb` while there is room (no upsert) | `pick_model_bucket`, `register_model_file` |
-| `authenticated` (app users) | read, insert, update | read | read, upload, replace (upsert, also in a full batch), delete (not in the legacy `3d1`) | the same plus `model_storage_usage`, `link_model_files` |
+| `authenticated` (app users) | read, insert, update | read | read, upload, replace (upsert, also in a full batch); no delete: only the secret key deletes files (`20261205000002`) | the same plus `model_storage_usage`, `link_model_files` |
 
 Ranges for `sensor_data`: temperature -40..125, humidity 0..100, `air_quality` 0..4095 (the raw 12-bit ADC value); optional (null allowed): `air_ppm` 0..10000, `soil_moisture` 0..100, `soil_temperature` -55..125. `anon` cannot set `id` or `created_at`, and the rate limit ignores rows dated in the future, so a bad timestamp cannot lock the device out.
 
@@ -87,7 +101,7 @@ Ranges for `sensor_data`: temperature -40..125, humidity 0..100, `air_quality` 0
 
 These were found like this and are left as they are. Each one is a product choice, not a bug.
 
-* **Anyone can sign up, and a signed-up user can edit everything.** The project's auth settings (`/auth/v1/settings`, checked on 2026-11-14) have `disable_signup: false` and `mailer_autoconfirm: true`, so a new account works at once, with no e-mail confirmation. The app has a register screen, so this is intended, but the `authenticated` policies are `using (true)`: any account can read, insert and update every artifact, and upload, replace and delete files in `models-01..04` and `artifact-images`. Either turn sign-up off in the dashboard (Authentication, "Allow new users to sign up") if the set of users is fixed, or add an owner column to `artifacts` and `model_files` with per-user policies.
+* **Anyone can sign up, and a signed-up user can edit everything.** The project's auth settings (`/auth/v1/settings`, checked on 2026-11-14) have `disable_signup: false` and `mailer_autoconfirm: true`, so a new account works at once, with no e-mail confirmation. The app has a register screen, so this is intended, but the `authenticated` policies are `using (true)`: any account can read, insert and update every artifact, and upload and replace files in `models-01..04` and `artifact-images` (deleting files was removed by `20261205000002`: only the secret key can). Either turn sign-up off in the dashboard (Authentication, "Allow new users to sign up") if the set of users is fixed, or add an owner column to `artifacts` and `model_files` with per-user policies.
 * **`anon` can insert artifact rows and upload to `artifact-images` and `3d1`** ("Allow public insert", "Allow public upload ..."). The Python rig uses the publishable key. The total cap, the size limits in `config.toml` and the policy guards bound the damage, but anyone with the key can fill the quota with images. Require sign-in for the rig, or move it to a secret key kept out of the repository, to close this.
 * **The ESP32 inserts with the publishable key**, which is public (it is in `monitoring.cpp` and inside the app). On the Pi the gateway the CLI generates even lets any other `sb_...` value through as an anonymous request, so the publishable key is no access control at all: the anonymous role's policies are. Range checks, the column-level grant and the rate limit make abuse cheap to ignore but not impossible. A per-device token behind an Edge Function would close it.
 * **Cap versus quota.** The cap counts `storage.objects` metadata sizes. If Supabase counts something else against the 1 GB, lower `storage_total_cap_bytes`.
@@ -95,15 +109,16 @@ These were found like this and are left as they are. Each one is a product choic
 
 ## Tests
 
-* `tests/smoke.sh` checks the policies and RPCs as `anon` and `authenticated` (33 checks), on the Pi by default (`REMOTE=<ref>` for a cloud project, one CLI call per check, several minutes). Do not run other `supabase db query` commands at the same time: the CLI logs in with a temporary role per call and two calls can collide (the script retries a few times). It prints `PASS` or `FAIL` per check and exits non-zero on any failure. It inserts straight into `storage.objects`, so it tests the policies, not the Storage API: resumable (TUS) and S3 uploads are not covered.
-* `tests/migration_drift.py` re-applies all migration files in one rolled-back transaction and compares fingerprints of the schema before and after (298 facts: functions with bodies, grants and settings, columns, table and column grants, RLS flags, policies, constraints, indexes, triggers, realtime membership, seed rows). It also lists objects whose names appear in no file. A clean run means the files describe the live project; a hand edit in the dashboard shows up as a difference. It does not see hand-added columns or auto-named indexes.
+* `tests/smoke.sh` checks the policies and RPCs as `anon` and `authenticated` (42 checks), on the Pi by default (`REMOTE=<ref>` for a cloud project, one CLI call per check, several minutes). Do not run other `supabase db query` commands at the same time: the CLI logs in with a temporary role per call and two calls can collide (the script retries a few times). It prints `PASS` or `FAIL` per check and exits non-zero on any failure. It inserts straight into `storage.objects`, so it tests the policies, not the Storage API: resumable (TUS) and S3 uploads are not covered.
+* `tests/migration_drift.py` re-applies all migration files in one rolled-back transaction and compares fingerprints of the schema before and after (about 370 facts: functions with bodies, grants and settings, columns, table and column grants, RLS flags, policies, constraints, indexes, triggers, realtime membership, seed rows). It also lists objects whose names appear in no file. A clean run means the files describe the live project; a hand edit in the dashboard shows up as a difference. It does not see hand-added columns or auto-named indexes. It re-applies the two Pi-only files too, so on the cloud project (`--ref <ref>`) it always lists their seed rows as differences (`model_max_file_bytes`, `storage_total_cap_bytes` and the capacities of `models-01` to `models-04`); any other difference there is real drift.
 * Verified once on 2026-11-14 in a rolled-back transaction: after dropping every object the migrations create (tables, functions, policies on `storage.objects`, the `private` schema), the nine files rebuilt the schema with all 298 facts identical to the live project (seed rows included). That script is not in the repository on purpose: it drops objects and is only safe because the transaction is rolled back.
 * The baseline was also compared with the pre-change snapshot (`snapshots/2026-11-13_before.json`): same columns, same 14 policies, same grants, identity and realtime.
+* `tests/test_migrations.py` needs no Supabase server and no key: it starts a throwaway PostgreSQL in a temporary folder (on the Pi: `sudo apt install postgresql`), loads `tests/fake_supabase.sql` in place of what Supabase provides (API roles, `auth.role()`, the storage tables, the realtime publication), applies the files and removes everything at the end. It checks a new Pi and a new cloud database, databases whose history recorded a reused version number for an older file (the size columns, the Pi's 200 MiB limit, the cloud's 50 MiB), that the newest files change nothing when they run again, nor the two moved files when they run late, and the drift check passes, that signed-in users cannot delete stored files but still upload and replace them, and that no version number was given to two files (also in the git history). Run it as a normal user (PostgreSQL refuses root): `python3 -m unittest discover -s supabase/tests -p 'test_migrations.py' -v`.
 
 ## Known leftovers
 
 * The Supabase advisor reports 8 warnings (`snapshots/2026-11-13_advisors_after.txt`): "leaked password protection" (a dashboard setting), two permissive INSERT policies on `artifacts` (the older ones above), and six notices that the intended RPCs are `SECURITY DEFINER` and callable by `anon` or signed-in users (`pick_model_bucket`, `register_model_file`, `model_storage_usage`, `link_model_files`). All of them run with `search_path = ''`; `register_model_file` and `link_model_files` also check the caller's role inside, and the others are limited by their grants.
-* The Pi's publishable key and the Wi-Fi credentials are in `monitoring.cpp`. Change the Wi-Fi password if the repository is public.
-* `artifact-images` still carries four redundant "Give users authenticated access to folder ..." policies that the dashboard once generated. They are harmless and are recreated by the baseline so that a fresh project matches.
+* The Pi's publishable key is in `monitoring.cpp` (public by design: the policies of `anon` are the access control). The Wi-Fi name and password are no longer in the repository: they live in the git-ignored `secrets.h` next to `monitoring.cpp` (copy `secrets.example.h`). The old password is still in the git history of this public repository, so change it on the hotspot.
+* `artifact-images` still carries three redundant "Give users authenticated access to folder ..." policies (select, insert, update) that the dashboard once generated; `20261205000002` removed the fourth (delete). They are harmless and are recreated by the baseline so that a fresh project matches.
 * `scripts/scripts/generate_smooth_data.py` seeds past readings with `created_at` and 144 rows at once. The publishable key cannot do that any more, so it needs a secret key: on the Pi it reads `ARCHOAI_SECRET_KEY` from `supabase/.env`, otherwise `SUPABASE_SERVICE_KEY` from the shell environment (never put a secret key in `archoai_app/.env`: that file is bundled into the app).
 * A regenerated model replaces its previous file in the same batch. If that batch refuses (the cap is reached, or the batch was retired), the new file goes to another batch and the old object stays until someone removes it.

@@ -58,7 +58,7 @@ The project is divided into four main components:
 ### IoT Monitoring
 1. Compile and flash `monitoring.cpp` using the Arduino IDE or PlatformIO.
 2. Ensure you have the `Adafruit_SSD1306`, `DHT`, and `WiFi` libraries installed.
-3. Update `WIFI_SSID` and `SUPABASE_KEY` in the source code.
+3. Copy `secrets.example.h` (repository root) to `secrets.h` next to the `monitoring.cpp` you compile and fill in `WIFI_SSID` and `WIFI_PASSWORD` (`secrets.h` is git-ignored). `SUPABASE_URL` and `SUPABASE_KEY` are in the source code.
 
 ---
 

@@ -38,7 +38,7 @@ class ScanPipelineTests(ServerTestCase):
         done = subprocess.run([self.python(), str(HARNESS), str(SCRIPTS / script_name)], env=self.scan_env(name, **extra_env),
                               input=keys, capture_output=True, text=True, encoding="utf-8", timeout=900)
         output = done.stdout + done.stderr
-        rows = self.collect_scan_rows(name, output, done.stdout)
+        rows = self.collect_scan_rows(name, output)
         self.assertEqual(done.returncode, 0, output[-3000:])
         self.assertIn("HARNESS_RESULT", output, output[-3000:])
         self.assertTrue("УСПЕХ" in output or "SUCCESS" in output,
@@ -61,14 +61,18 @@ class ScanPipelineTests(ServerTestCase):
         env.pop("SUPABASE_PROJECT_REF", None)
         return env
 
-    def collect_scan_rows(self, name, output, done_stdout):
-        """The artifact rows of a test scan; their rows, files and raw folders are removed after the test."""
+    def collect_scan_rows(self, name, output):
+        """The artifact rows of a test scan: the ones with its unique name, and the ones whose id
+        scan_harness.py reported (a scan saved without Gemini is named "Scan <time> (not analyzed)",
+        like the real scans of the collection, so only its id tells it apart). Their rows, files and
+        raw folders are removed after the test; nothing else is touched."""
         for scan_dir in re.findall(r"Raw photos and depth: scans/(\S+)/raw", output):
             self.addCleanup(shutil.rmtree, SCRIPTS / "scans" / scan_dir, True)
-        rows = self.admin_select(f"artifacts?name=eq.{requests.utils.quote(name)}&select=*")
-        if not rows and ("без анализа" in done_stdout or "not analyzed" in done_stdout):  # saved without Gemini
-            label = "(not analyzed)" if "not analyzed" in done_stdout else "(без анализа)"
-            rows = self.admin_select("artifacts?name=like.*" + requests.utils.quote(label) + "&select=*")
+        found = {row["id"]: row for row in self.admin_select(f"artifacts?name=eq.{requests.utils.quote(name)}&select=*")}
+        for art_id in re.findall(r"HARNESS_ARTIFACT ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", output):
+            if art_id not in found:
+                found.update((row["id"], row) for row in self.admin_select(f"artifacts?id=eq.{art_id}&select=*"))
+        rows = list(found.values())
         for row in rows:  # clean-ups run in reverse order: artifact, model_files, then the files
             for url in [row.get("image_path"), row.get("model_url"), *(row.get("photo_urls") or [])]:
                 if url and url.startswith(PUBLIC):
@@ -192,7 +196,7 @@ class ScanPipelineTests(ServerTestCase):
             reader.join(timeout=5)
             proc.stdout.close()
         text = output()
-        rows = self.collect_scan_rows(name, text, text)
+        rows = self.collect_scan_rows(name, text)
         self.assertEqual(proc.returncode, 0, text[-3000:])
         self.assertEqual(text.count("SUCCESS"), 2, text[-3000:])
         self.assertEqual(len(rows), 2, "two scans, two artifacts")

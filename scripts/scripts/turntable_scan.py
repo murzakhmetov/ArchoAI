@@ -54,7 +54,8 @@ import requests
 # loads the configuration and the models once.
 import withbutton as pipeline
 from backend_select import load_server_config
-from supabase_models import clamp_crack_percentage, store_model
+from gemini_call import normalize_analysis
+from supabase_models import store_model
 from tripo_client import TripoClient, TripoError, hint_text
 from glb_shrink import model_for_server
 from camera_view import CameraView, preview_wanted
@@ -69,17 +70,19 @@ STEP_DEGREES = 360.0 / SCAN_STEPS
 SETTLE_SECONDS = float(os.getenv("SCAN_SETTLE_SECONDS") or 0.8)
 # Tripo multiview takes up to four views (front, left, back, right): the photos closest to
 # 0, 90, 180 and 270 degrees are used (with 6 steps: 0, 60 or 120, 180, 240 or 300).
-TRIPO_ANGLES = (0, 90, 180, 270)
+TRIPO_ANGLES = {"front": 0, "left": 90, "back": 180, "right": 270}
 
 
 def tripo_views(photos):
-    """The photos nearest to front / left / back / right, in that order (no duplicates)."""
-    chosen = []
-    for target in TRIPO_ANGLES:
+    """{view name: photo}: the photos nearest to front / left / back / right, in that order. A photo
+    that is the nearest for two views (fewer than 4 photos per turn) is sent once, under the first
+    name: with 3 photos 0 -> front, 120 -> left, 240 -> right, and no back."""
+    chosen = {}
+    for name, target in TRIPO_ANGLES.items():
         best = min(range(len(photos)), key=lambda i: abs(((i * STEP_DEGREES - target) + 180) % 360 - 180))
-        if best not in chosen:
-            chosen.append(best)
-    return [photos[i] for i in chosen]
+        if best not in chosen.values():
+            chosen[name] = best
+    return {name: photos[i] for name, i in chosen.items()}
 
 
 SCAN_CAMERA = (os.getenv("SCAN_CAMERA") or "auto").strip().lower()
@@ -173,9 +176,10 @@ def viewer_unsupported_extensions(glb):
 
 
 def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
-    """Tripo multiview model from up to 4 views (JPEG bytes or (bytes, filename, mime), e.g. PNG
-    cut-outs). Returns (glb bytes, task id) or (None, task id or None). timeout: seconds to wait
-    for the model (default TRIPO_WAIT_TIMEOUT_SECONDS); on_task(task_id) is called once it exists."""
+    """Tripo multiview model from up to 4 views: {view name: view} as tripo_views() gives them, or a
+    list, named front, left, back, right in order. A view is JPEG bytes or (bytes, filename, mime),
+    e.g. a PNG cut-out. Returns (glb bytes, task id) or (None, task id or None). timeout: seconds to
+    wait for the model (default TRIPO_WAIT_TIMEOUT_SECONDS); on_task(task_id) is called once it exists."""
     if not pipeline.TRIPO_API_KEY:
         print("\n[3.5/5] TRIPO_API_KEY is not set: no 3D model.")
         return None, None
@@ -183,11 +187,15 @@ def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
     task_id = None
     try:
         client = TripoClient.from_env()
+        # Every photo keeps the name of the view it was picked for: named by position, a short list
+        # (fewer than 4 photos per turn) would send e.g. the 240 degree photo as "back".
+        names = list(views) if isinstance(views, dict) else list(pipeline.TRIPO_VIEW_ORDER)
+        views = list(views.values()) if isinstance(views, dict) else list(views)
         views = [v if isinstance(v, tuple) else (v, f"view_{i + 1}.jpg", "image/jpeg") for i, v in enumerate(views)]
         with ThreadPoolExecutor(max_workers=len(views)) as pool:  # parallel uploads: ~4x faster on Wi-Fi
             tokens = list(pool.map(lambda v: client.upload_image(*v), views))
         try:
-            task_id = client.create_multiview_to_model(dict(zip(pipeline.TRIPO_VIEW_ORDER, tokens)))
+            task_id = client.create_multiview_to_model(dict(zip(names, tokens)))
         except TripoError as exc:
             # Only an explicit refusal (4xx, not 429) is retried with one photo: anything else may have
             # created a paid task already.
@@ -240,9 +248,10 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
         stored = store_model(glb, base_url, key, tripo_task_id=task_id, fallback_bucket=pipeline.MODEL_BUCKET_NAME,
                              log=lambda line: print("  " + line))
         model_url = stored.url if stored else None
-    row = dict(info, **(extra or {}), id=artifact_id, image_path=image_url, photo_urls=photo_urls,
-               status="complete" if model_url else "pending",
-               crack_percentage=clamp_crack_percentage(info.get("crack_percentage")))
+    # Only the analysis columns of info: one extra key or a missing name would make the database
+    # refuse the whole row (gemini_call.normalize_analysis).
+    row = dict(normalize_analysis(info), **(extra or {}), id=artifact_id, image_path=image_url,
+               photo_urls=photo_urls, status="complete" if model_url else "pending")
     if model_url:
         row["model_url"] = model_url
     headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json",
@@ -263,7 +272,7 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
     note = f", without columns {', '.join(missing)} (migration needed)" if missing else ""
     if "photo_urls" in missing:
         note += ", without the list of angle photos"
-    sizes = " and size" if "height_mm" in row else ""
+    sizes = " and size" if all(column in row for column in scan_views.SIZE_COLUMNS) else ""
     return f"{len(photo_urls)} photos{sizes}, 3D model: {'yes' if model_url else 'no'}{note}"
 
 
