@@ -170,7 +170,7 @@ b, strong { font-weight: 700; }
 }
 .find-no {
   font: 700 12px/1.25 var(--mono);
-  letter-spacing: .08em; text-transform: uppercase;
+  letter-spacing: .08em; text-transform: uppercase; text-wrap: balance;
   color: var(--terra-d);
 }
 
@@ -384,6 +384,7 @@ b, strong { font-weight: 700; }
   font: 500 15px/20px var(--body); color: var(--paper);
   background: var(--ink); box-shadow: 0 0 0 2px var(--ink);
 }
+.hero-note span:not(.ico) { text-wrap: balance; }   /* breaks after the colon, not mid-clause */
 .hero-cta { --focus: var(--ink); display: flex; flex-wrap: wrap; gap: 18px 24px; margin-top: 28px; }   /* an ink ring: the pale one vanishes on the orange sky and the sunlit plain */
 .hero-cta .btn { --bd: rgba(42,26,18,.6); }
 
@@ -463,7 +464,7 @@ b, strong { font-weight: 700; }
   box-shadow: 0 0 0 2px var(--ink), 6px 6px 0 2px var(--drop);
 }
 .st-label span { padding: 8px 10px; background: var(--cream); color: var(--ink); }
-.st-label .st-depth { font: 700 13px/1.25 var(--mono); text-transform: none; background: var(--ink); color: var(--orange-hi); }
+.st-label .st-depth { min-width: 68px; text-align: center; font: 700 13px/1.25 var(--mono); text-transform: none; background: var(--ink); color: var(--orange-hi); }   /* a whole-pixel width keeps the pixel label after it crisp */
 .st-title { margin-top: 26px; font-size: 32px; line-height: 1.4; text-wrap: balance; }
 .st-intro {
   margin-top: 22px; max-width: 640px;
@@ -610,7 +611,7 @@ b, strong { font-weight: 700; }
 .sand-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; align-content: start; }
 .sand-intro { padding: 26px 28px 28px; }
 .sand-intro p + p { margin-top: 14px; }
-.sand-lead { font: 500 20px/1.35 var(--body); color: var(--terra-d); }
+.sand-lead { font: 500 20px/1.35 var(--body); color: var(--terra-d); text-wrap: balance; }
 .live-cam {
   margin: 0 8px 0 0; background: #0A0A0F;
   box-shadow: 0 0 0 2px var(--ink), 0 0 0 6px #23232F, 0 0 0 8px var(--ink), 12px 12px 0 8px var(--drop);
@@ -1079,7 +1080,7 @@ html:not(.js) .app-hint { display: none; }
 .team-members span { display: block; font: 700 12px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: #6B4A33; }   /* a quiet caption, on its own line under the name */
 .wro-card { padding: 22px 24px 28px; --bg: var(--gold); }
 .wro-card .find-no { color: #6E3414; }
-.wro-title { margin: 10px 0 14px; font: 400 24px/1.4 var(--px); }   /* "Future Innovators" takes two lines where the card is narrow */
+.wro-title { margin: 10px 0 14px; font: 400 24px/1.15 var(--ui); }   /* same face and size as .team-name: "WRO / Future Innovators" on two lines */
 .wro-title span { display: block; }
 .wro-card p:not(.find-no) { font-size: 16px; margin-bottom: 22px; }
 
@@ -1490,6 +1491,11 @@ html.still .fan-b, html.still .air { display: none; }
   .hero-cta { column-gap: 12px; }
   .hero-cta .btn { flex-basis: auto; padding-inline: 8px; }
 }
+@media (max-width: 355px) {   /* 332-355 px: the uppercase badges and buttons keep one row each */
+  .badge { padding-inline: 4px; }
+  .hero-cta { column-gap: 8px; }
+  .hero-cta .btn { padding-inline: 4px; gap: 4px; }
+}
 @media (max-width: 359px) {                /* 320 px phones and 400 % zoom: nothing clips */
   .trend { grid-template-columns: 1fr; }
   .trend div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -1502,7 +1508,7 @@ html.still .fan-b, html.still .air { display: none; }
   .hero-inner { padding-top: 68px; }
   .hero-copy { max-width: none; display: grid; grid-template-columns: clamp(240px, 82vw - 336px, 328px) minmax(0, 1fr); column-gap: 28px; align-items: start; }
   .hero-badges { margin-bottom: 6px; gap: 8px; }
-  .badge { padding-inline: 5px; }   /* one row of uppercase badges in the column from 800 px (a common 800x360 phone) */
+  .badge { padding-inline: 4px; }   /* one row of uppercase badges in the column from 800 px (a common 800x360 phone) */
   .badge .ico { display: none; }
   .hero-logo { width: 100%; }
   .hero-h1 { font-size: 24px; margin-top: 0; }
@@ -1529,3 +1535,19 @@ html.still .fan-b, html.still .air { display: none; }
   .js .reveal { opacity: 1; transform: none; }
   .fan-b, .air { display: none; }
 }
+/* landscape phones 608-659 px wide: both uppercase hero buttons stay on one row (the buttons end inside the first screen) */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 659px) {
+  .hero-cta { column-gap: 8px; }
+  .hero-cta .btn { padding-inline: 4px; gap: 4px; }
+}
+/* the "done" card spans the bar's row too, so showing it no longer pushes the meter and buttons down */
+@media (min-width: 1024px) { .pit-wrap { grid-template-areas: "text pit" "done pit" "done bar"; } .pit-done { align-self: start; } }
+@media (max-width: 359px) { .log-foot .btn { padding-inline: 7px; gap: 6px; } }   /* "SEE THE MEASUREMENTS" stays on one line at 320 px */
+/* whole-pixel hero padding on laptops (1143-1619 px), so the pixel fonts in the hero stay crisp */
+@supports (width: round(1.5px, 1px)) { :root { --hero-pad: round(clamp(96px, 8.4vw, 136px), 1px); } }
+/* 1024-1100 px: "AI expert chat" fits its tag on one line like the other imprint titles */
+@media (min-width: 1024px) and (max-width: 1100px) { .imprint-tag { padding-inline: 14px; } }
+/* links to the measured proof (shape accuracy) */
+.entry-proof a, .proof-link { font-weight: 700; color: var(--terra-d); text-underline-offset: 3px; }
+.entry-proof a:hover, .proof-link:hover { color: var(--ink); }
+.node-parts sub { position: relative; bottom: -.25em; font-size: .75em; line-height: 0; vertical-align: baseline; }   /* CO2 without stretching the line */

@@ -1149,7 +1149,7 @@
   const STEPS = [
     ...[0, 1, 2, 3, 4, 5].map(i => ({ t: `Photo ${i + 1}/6 · ${i * 60}°`, rot: true, photo: i })),
     { t: 'Cut-out + size: L × W × H', cut: true },
-    { t: 'DeepCrack: cracks in % and mm', crack: true },
+    { t: 'DeepCrack: crack sizes in mm', crack: true },
     { t: 'Tripo: 3D model, real size', cube: true },
     { t: 'Gemini: passport ready', pass: true },
     { t: 'Saved: Raspberry Pi + cloud', saved: true }   // + a pixel tick
