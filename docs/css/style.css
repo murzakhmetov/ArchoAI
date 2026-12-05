@@ -1550,4 +1550,5 @@ html.still .fan-b, html.still .air { display: none; }
 /* links to the measured proof (shape accuracy) */
 .entry-proof a, .proof-link { font-weight: 700; color: var(--terra-d); text-underline-offset: 3px; }
 .entry-proof a:hover, .proof-link:hover { color: var(--ink); }
+.proof-link { white-space: nowrap; }
 .node-parts sub { position: relative; bottom: -.25em; font-size: .75em; line-height: 0; vertical-align: baseline; }   /* CO2 without stretching the line */
