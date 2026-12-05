@@ -1,0 +1,4408 @@
+{
+ "generated_by": "scripts/scripts/crack_training_forensics.py",
+ "arguments": {
+  "weights": "pretrained_net_G.pth",
+  "repo": [
+   "repo",
+   "team-mirror.git"
+  ],
+  "konskyrt": "Concrete-Crack-Detection-Segmentation",
+  "deepsegmentor": "DeepSegmentor.git",
+  "deepcrack": "DeepCrack",
+  "crack500": "crack500",
+  "cfd": "CrackForest-dataset",
+  "seed": 0,
+  "crack500_sample": 400,
+  "resolution_sample": 100,
+  "sims": 2000,
+  "halves_reps": 500,
+  "boot": 2000,
+  "threads": 4,
+  "stages": "file,history,steps,gap,bn",
+  "quick": 0
+ },
+ "arguments_note": "path arguments are shown by their last component",
+ "sources": {
+  "deepsegmentor": {
+   "url": "https://github.com/yhlleo/DeepSegmentor",
+   "commit": "57164e6808019d1ec27100cc69e1b71ea2de8368",
+   "what": "PyTorch DeepCrack training code; deepcrack_networks.py is byte-identical to the team's copy",
+   "also_read_at": {
+    "4b714b84ffe713d128f58c9dfb6b0bf2b784290b": "2019-09-06T21:20:06+02:00, README first links the pretrained DeepCrack model (Google Drive id 1MAwIlWw27feU8EEkP8pgbia7kcuxBwEG, labelled 'Fine-tuned')",
+    "50cdc149bfd5152eb9eb817333f947c493cfc15b": "2019-09-10T10:36:51+02:00, models/base_model.py: update_learning_rate calls scheduler.step() (plateau: step(metric)); before this commit it called scheduler.step(self.metric) with self.metric = 0 for every policy",
+    "f06321b4ebea2c49f0d187216bc7e2edee99b36d": "2019-09-07T01:12:28+02:00, deepcrack_model.py weight decay back to 2e-4",
+    "b66252062b3ead35c7a7dbd12edb2510291159e6": "2019-09-05T22:51:35+02:00, deepcrack_model.py weight decay 2e-4 -> 2e-5",
+    "25b0d73b86ce552c478c8ec28de1377376598ded": "2019-09-06T17:19:16+02:00, train_deepcrack.sh NUM_CLASSES=1 (one output channel, as in the file)"
+   },
+   "history": "all 294 commits of the default branch (a full mirror clone; pull-request refs removed)"
+  },
+  "konskyrt": {
+   "url": "https://github.com/konskyrt/Concrete-Crack-Detection-Segmentation",
+   "commit": "f83722b0123faf41ae950814513149082f7ef055",
+   "weights_added_in": "0063be8447e4d0884ebf651c71f5af4d14eb606b",
+   "other_branch": {
+    "ref": "cursor/swe-and-product-assessment-report-a9bc",
+    "commit": "55593f18abb2212072f13db9cd955ef9b341675b"
+   }
+  },
+  "deepcrack_dataset": {
+   "url": "https://github.com/yhlleo/DeepCrack",
+   "commit": "8202a60701068645c883ed68b95fd3f30914d90c",
+   "file": "dataset/DeepCrack.zip",
+   "bytes": 67708808,
+   "sha256": "ec3fc2bee3b71c2cc3c74739cbc51c97b77f78193d08ce3dda0e16d7d41bf585",
+   "licence": "README: non-commercial research and educational use only"
+  },
+  "crack500_crops": {
+   "url": "https://github.com/guoguolord/CrackDataset",
+   "commit": "e19d7110af25c79ecd0e137cfa1ad3a858a66c8d",
+   "folder": "crack500 (train 1517 + val 379 = 1896 crops of 640 x 360)",
+   "licence": "no licence file; the CRACK500 authors ask for citation (github.com/fyangneil/pavement-crack-detection @ 956083b0816493191d8d5a6739e24d47fe22deaa). No images are copied"
+  },
+  "crackforest": {
+   "url": "https://github.com/cuilimeng/CrackForest-dataset",
+   "commit": "ed57c2d96754e6c7d105805cd29aeeb3a799f267",
+   "licence": "README: non-commercial research purposes only. No images are copied"
+  },
+  "dzdl_crack_detector": {
+   "url": "https://github.com/DZDL/crack-detector",
+   "commit": "2ba5230ee6230c5532a6bcb53415c0bde261e60c",
+   "what": "another public deployment of DeepSegmentor's DeepCrack (test options only, no weights in git)"
+  },
+  "pytorch": {
+   "url": "https://github.com/pytorch/pytorch",
+   "tags": {
+    "v0.3.1": "2b4748011b5881583567bb166801ca6625f2fdda",
+    "v0.4.0": "3749c581b79cba49f511b19fa02c0f50fa05b250",
+    "v0.4.1": "a24163a95edb193ff7b06e98cd69bf7cfd4c0d2f (committed 2018-07-25)",
+    "v1.0.0": "db5d3131d16f57abd4f13d3f4b885d5f67bf6644 (committed 2018-12-06)",
+    "v1.6.0": "b31f58de6fa8bbda5353b3c77d9be4914399724d"
+   },
+   "commits": {
+    "3bfa7258b3ec680328e0ebf9dc72a92833bcd2f3": "2018-10-16 'Don't serialize hooks (#11705)': torch/tensor.py pickles OrderedDict() instead of self._backward_hooks (None)"
+   },
+   "files": {
+    "torch/optim/lr_scheduler.py at v0.4.1": {
+     "sha256": "ca826073ffa54372464f73da97f4733f8c69e0467ce935ce61dd5390b9218f05",
+     "what": "_LRScheduler.step(epoch) sets last_epoch = epoch; StepLR's lr is base_lr * gamma ** (last_epoch // step_size) and LambdaLR's base_lr * lambda(last_epoch): step(0) keeps base_lr"
+    }
+   }
+  }
+ },
+ "environment": {
+  "python": "3.11.18",
+  "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+  "numpy": "2.4.2",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "torch": "2.10.0+cu128",
+  "cv2": "4.13.0",
+  "scipy": "1.17.0",
+  "matplotlib": "3.11.2"
+ },
+ "runtime_seconds": {
+  "file": 1.957781,
+  "history": 11.047827,
+  "gap": 1.745124,
+  "bn": 75.304666,
+  "total": 92.487155
+ },
+ "file": {
+  "container": {
+   "layout": "legacy torch.save (not a zip archive)",
+   "bytes": 58927272,
+   "sha256": "b50786e07e87c836513016ee9af6423e048e6a84c29dc8605f697d8d485f24ba",
+   "git_blob": "78053f63ce05e4fb867c17ba16026d53c0196b60",
+   "magic_number": "0x1950a86a20f9469cfc6c",
+   "protocol_version": 1001,
+   "sys_info": {
+    "protocol_version": 1001,
+    "little_endian": true,
+    "type_sizes": {
+     "long": 4,
+     "short": 2,
+     "int": 4
+    }
+   },
+   "sections": {
+    "magic": [
+     0,
+     15
+    ],
+    "protocol_version": [
+     15,
+     21
+    ],
+    "sys_info": [
+     21,
+     137
+    ],
+    "main": [
+     137,
+     9744
+    ],
+    "storage_keys": [
+     9744,
+     11148
+    ]
+   },
+   "storages_start": 11148,
+   "storages": 84,
+   "trailing_bytes": 0,
+   "main_pickle_protocol": 2,
+   "opcodes": {
+    "BINGET": 332,
+    "BININT": 11,
+    "BININT1": 353,
+    "BININT2": 112,
+    "BINPERSID": 84,
+    "BINPUT": 256,
+    "BINUNICODE": 224,
+    "BUILD": 1,
+    "EMPTY_DICT": 53,
+    "EMPTY_TUPLE": 28,
+    "GLOBAL": 4,
+    "LONG_BINGET": 51,
+    "LONG_BINPUT": 421,
+    "MARK": 208,
+    "NEWFALSE": 84,
+    "NONE": 168,
+    "PROTO": 1,
+    "REDUCE": 86,
+    "SETITEM": 53,
+    "SETITEMS": 2,
+    "STOP": 1,
+    "TUPLE": 206,
+    "TUPLE1": 104
+   },
+   "string_opcodes": {
+    "BINUNICODE": 224
+   },
+   "globals": [
+    "collections.OrderedDict",
+    "torch.FloatStorage",
+    "torch.LongStorage",
+    "torch._utils._rebuild_tensor_v2"
+   ],
+   "global_uses": {
+    "collections.OrderedDict": 1,
+    "torch.FloatStorage": 1,
+    "torch.LongStorage": 1,
+    "torch._utils._rebuild_tensor_v2": 1
+   },
+   "storage_keys": {
+    "count": 84,
+    "sorted_as_strings": true,
+    "all_decimal": true,
+    "min": 41076544,
+    "max": 1444751792,
+    "all_below_2_32": true
+   },
+   "zip_records": "none: archive member names, .data/version, byteorder and serialization_id exist only in the zip layout"
+  },
+  "facts": {
+   "container": "legacy",
+   "rebuild_function": "_rebuild_tensor_v2",
+   "num_batches_tracked": true,
+   "backward_hooks": "None",
+   "batchnorm_versions": [
+    2
+   ],
+   "other_versions": [
+    1
+   ],
+   "batchnorm_layers": 13,
+   "string_opcodes": {
+    "BINUNICODE": 224
+   }
+  },
+  "version_window": {
+   "min": "0.4.1",
+   "max_exclusive": "1.0.0",
+   "releases": [
+    "0.4.1"
+   ],
+   "reasons": [
+    "torch.save writes the legacy (non-zip) layout by default up to 1.5 and with _use_new_zipfile_serialization=False after that (the zip layout is the default from 1.6.0)",
+    "tensors are rebuilt with torch._utils._rebuild_tensor_v2 from 0.4.0 (0.3.1 uses _rebuild_tensor)",
+    "BatchNorm's num_batches_tracked buffer and its state-dict version 2 first appear in 0.4.1",
+    "tensors pickle self._backward_hooks (None) up to commit 3bfa725 of 2018-10-16; from then on, and in every release from 1.0.0, an empty OrderedDict()"
+   ],
+   "python": "3: every string is pickled as unicode (Python 2 pickles its str keys as SHORT_BINSTRING)"
+  },
+  "tensors": {
+   "count": 84,
+   "elements": 14728850,
+   "dtypes": {
+    "float32": 71,
+    "int64": 13
+   },
+   "storage_types": {
+    "FloatStorage": 71,
+    "LongStorage": 13
+   },
+   "kinds": {
+    "conv weight": 13,
+    "batchnorm weight": 13,
+    "batchnorm bias": 13,
+    "batchnorm running_mean": 13,
+    "batchnorm running_var": 13,
+    "batchnorm num_batches_tracked": 13,
+    "side_conv weight": 5,
+    "fuse_conv weight": 1
+   },
+   "all_offset_0": true,
+   "storage_shared_by_tensors": 0,
+   "locations": [
+    "cpu"
+   ],
+   "requires_grad": [
+    false
+   ],
+   "backward_hooks": [
+    "None"
+   ],
+   "num_batches_tracked": [
+    150000
+   ],
+   "num_batches_tracked_layers": 13
+  },
+  "other_entries": {},
+  "training_state_in_file": {
+   "optimizer_state": false,
+   "epoch_loss_lr_entries": []
+  },
+  "metadata": {
+   "entries": 52,
+   "versions": {
+    "1": 39,
+    "2": 13
+   },
+   "batchnorm_versions": [
+    2
+   ],
+   "other_versions": [
+    1
+   ]
+  },
+  "batchnorm_affine": {
+   "layers": [
+    {
+     "layer": "conv1.1",
+     "channels": 64,
+     "gamma": {
+      "mean": 0.972231,
+      "sd": 0.017929,
+      "min": 0.933277,
+      "max": 1.004959
+     },
+     "beta": {
+      "mean": 0.00157,
+      "sd": 0.002238,
+      "min": -0.004274,
+      "max": 0.007837
+     },
+     "beta_abs_max": 0.007837,
+     "running_mean": {
+      "mean": 0.005333,
+      "sd": 0.009849,
+      "min": -0.035344,
+      "max": 0.033963
+     },
+     "running_var": {
+      "mean": 0.000186,
+      "sd": 0.00026,
+      "min": 2e-06,
+      "max": 0.001401
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv1.4",
+     "channels": 64,
+     "gamma": {
+      "mean": 0.975249,
+      "sd": 0.021668,
+      "min": 0.933529,
+      "max": 1.022315
+     },
+     "beta": {
+      "mean": 0.01318,
+      "sd": 0.006228,
+      "min": -0.004032,
+      "max": 0.020244
+     },
+     "beta_abs_max": 0.020244,
+     "running_mean": {
+      "mean": -0.031713,
+      "sd": 0.05555,
+      "min": -0.230794,
+      "max": 0.140126
+     },
+     "running_var": {
+      "mean": 0.006601,
+      "sd": 0.011579,
+      "min": 0.000676,
+      "max": 0.07122
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv2.1",
+     "channels": 128,
+     "gamma": {
+      "mean": 0.968908,
+      "sd": 0.020428,
+      "min": 0.922757,
+      "max": 1.019569
+     },
+     "beta": {
+      "mean": -0.000124,
+      "sd": 0.000209,
+      "min": -0.000642,
+      "max": 0.000395
+     },
+     "beta_abs_max": 0.000642,
+     "running_mean": {
+      "mean": -0.056269,
+      "sd": 0.104576,
+      "min": -0.369744,
+      "max": 0.255248
+     },
+     "running_var": {
+      "mean": 0.006854,
+      "sd": 0.011786,
+      "min": 0.000363,
+      "max": 0.075025
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv2.4",
+     "channels": 128,
+     "gamma": {
+      "mean": 0.971055,
+      "sd": 0.017122,
+      "min": 0.928301,
+      "max": 1.011047
+     },
+     "beta": {
+      "mean": 0.002919,
+      "sd": 0.001073,
+      "min": -0.000274,
+      "max": 0.004528
+     },
+     "beta_abs_max": 0.004528,
+     "running_mean": {
+      "mean": -0.027616,
+      "sd": 0.051669,
+      "min": -0.159897,
+      "max": 0.163233
+     },
+     "running_var": {
+      "mean": 0.002096,
+      "sd": 0.001959,
+      "min": 0.000402,
+      "max": 0.014216
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv3.1",
+     "channels": 256,
+     "gamma": {
+      "mean": 0.970706,
+      "sd": 0.017958,
+      "min": 0.909985,
+      "max": 1.023994
+     },
+     "beta": {
+      "mean": -9.1e-05,
+      "sd": 6.3e-05,
+      "min": -0.000395,
+      "max": 1.7e-05
+     },
+     "beta_abs_max": 0.000395,
+     "running_mean": {
+      "mean": -0.008638,
+      "sd": 0.053282,
+      "min": -0.194869,
+      "max": 0.150603
+     },
+     "running_var": {
+      "mean": 0.002056,
+      "sd": 0.00298,
+      "min": 0.000251,
+      "max": 0.020326
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv3.4",
+     "channels": 256,
+     "gamma": {
+      "mean": 0.971164,
+      "sd": 0.017572,
+      "min": 0.911532,
+      "max": 1.013569
+     },
+     "beta": {
+      "mean": -9.4e-05,
+      "sd": 8.8e-05,
+      "min": -0.000511,
+      "max": 4.6e-05
+     },
+     "beta_abs_max": 0.000511,
+     "running_mean": {
+      "mean": -0.023298,
+      "sd": 0.049274,
+      "min": -0.206807,
+      "max": 0.17396
+     },
+     "running_var": {
+      "mean": 0.001678,
+      "sd": 0.002223,
+      "min": 0.000218,
+      "max": 0.013764
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv3.7",
+     "channels": 256,
+     "gamma": {
+      "mean": 0.970152,
+      "sd": 0.017722,
+      "min": 0.925994,
+      "max": 1.021154
+     },
+     "beta": {
+      "mean": 0.000839,
+      "sd": 0.000174,
+      "min": 0.00026,
+      "max": 0.001198
+     },
+     "beta_abs_max": 0.001198,
+     "running_mean": {
+      "mean": -0.013291,
+      "sd": 0.029948,
+      "min": -0.067935,
+      "max": 0.084952
+     },
+     "running_var": {
+      "mean": 0.000618,
+      "sd": 0.000425,
+      "min": 0.000186,
+      "max": 0.002861
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv4.1",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.969951,
+      "sd": 0.01899,
+      "min": 0.915827,
+      "max": 1.026043
+     },
+     "beta": {
+      "mean": -3e-05,
+      "sd": 1.7e-05,
+      "min": -0.000138,
+      "max": 1.3e-05
+     },
+     "beta_abs_max": 0.000138,
+     "running_mean": {
+      "mean": -0.00975,
+      "sd": 0.024538,
+      "min": -0.12374,
+      "max": 0.09825
+     },
+     "running_var": {
+      "mean": 0.00062,
+      "sd": 0.000624,
+      "min": 0.000129,
+      "max": 0.005777
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv4.4",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.971952,
+      "sd": 0.017375,
+      "min": 0.921294,
+      "max": 1.014687
+     },
+     "beta": {
+      "mean": -3e-05,
+      "sd": 2.3e-05,
+      "min": -0.000164,
+      "max": 1.5e-05
+     },
+     "beta_abs_max": 0.000164,
+     "running_mean": {
+      "mean": -0.023084,
+      "sd": 0.021323,
+      "min": -0.086657,
+      "max": 0.062434
+     },
+     "running_var": {
+      "mean": 0.000432,
+      "sd": 0.000355,
+      "min": 9.8e-05,
+      "max": 0.004176
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv4.7",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.970321,
+      "sd": 0.017883,
+      "min": 0.911367,
+      "max": 1.026011
+     },
+     "beta": {
+      "mean": 0.000275,
+      "sd": 0.000217,
+      "min": 6.8e-05,
+      "max": 0.002393
+     },
+     "beta_abs_max": 0.002393,
+     "running_mean": {
+      "mean": -0.009472,
+      "sd": 0.010161,
+      "min": -0.032289,
+      "max": 0.036229
+     },
+     "running_var": {
+      "mean": 0.000259,
+      "sd": 0.000106,
+      "min": 0.000122,
+      "max": 0.000907
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv5.1",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.970751,
+      "sd": 0.017759,
+      "min": 0.917832,
+      "max": 1.03517
+     },
+     "beta": {
+      "mean": -6e-06,
+      "sd": 4e-06,
+      "min": -4.4e-05,
+      "max": 2e-06
+     },
+     "beta_abs_max": 4.4e-05,
+     "running_mean": {
+      "mean": -0.011632,
+      "sd": 0.0185,
+      "min": -0.138857,
+      "max": 0.048887
+     },
+     "running_var": {
+      "mean": 0.000526,
+      "sd": 0.00046,
+      "min": 0.00014,
+      "max": 0.004584
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv5.4",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.970168,
+      "sd": 0.018959,
+      "min": 0.901166,
+      "max": 1.030564
+     },
+     "beta": {
+      "mean": -2e-06,
+      "sd": 3e-06,
+      "min": -3.1e-05,
+      "max": 7e-06
+     },
+     "beta_abs_max": 3.1e-05,
+     "running_mean": {
+      "mean": -0.016536,
+      "sd": 0.011447,
+      "min": -0.048226,
+      "max": 0.012631
+     },
+     "running_var": {
+      "mean": 0.000247,
+      "sd": 0.000143,
+      "min": 6.5e-05,
+      "max": 0.0009
+     },
+     "num_batches_tracked": 150000
+    },
+    {
+     "layer": "conv5.7",
+     "channels": 512,
+     "gamma": {
+      "mean": 0.972776,
+      "sd": 0.01729,
+      "min": 0.922511,
+      "max": 1.022141
+     },
+     "beta": {
+      "mean": 0.000199,
+      "sd": 3.1e-05,
+      "min": 6.2e-05,
+      "max": 0.000278
+     },
+     "beta_abs_max": 0.000278,
+     "running_mean": {
+      "mean": -0.000332,
+      "sd": 0.007368,
+      "min": -0.023825,
+      "max": 0.019429
+     },
+     "running_var": {
+      "mean": 0.000492,
+      "sd": 5e-05,
+      "min": 0.000316,
+      "max": 0.000631
+     },
+     "num_batches_tracked": 150000
+    }
+   ],
+   "channels": 4224,
+   "gamma_all": {
+    "mean": 0.970952,
+    "sd": 0.018143,
+    "min": 0.901166,
+    "max": 1.03517
+   },
+   "gamma_layer_means": {
+    "mean": 0.971183,
+    "sd": 0.001537,
+    "min": 0.968908,
+    "max": 0.975249
+   },
+   "gamma_layer_sds": {
+    "mean": 0.018358,
+    "sd": 0.001289,
+    "min": 0.017122,
+    "max": 0.021668
+   },
+   "beta_abs_max": 0.020244
+  },
+  "weight_decay_clock": {
+   "observed_scale": 0.970952,
+   "implied_sum_lr_wd_2e-4": 14.739046,
+   "implied_sum_lr_wd_2e-5": 147.39046,
+   "scenarios": [
+    {
+     "schedule": "DeepSegmentor script: lr 1e-4, x0.1 every 40 epochs, wd 2e-4 (code from 2019-09-10 on, 50cdc14)",
+     "weight_decay": 0.0002,
+     "sum_lr": 1.333333,
+     "predicted_scale": 0.997337
+    },
+    {
+     "schedule": "the same script with the code before 2019-09-10: scheduler.step(self.metric) with metric 0, so the learning rate never decays from 1e-4; wd 2e-4",
+     "weight_decay": 0.0002,
+     "sum_lr": 15.0,
+     "predicted_scale": 0.970446
+    },
+    {
+     "schedule": "the same, never decaying, with wd 2e-5 (deepcrack_model.py of 2019-09-05 to 2019-09-07, b662520..25b0d73)",
+     "weight_decay": 2e-05,
+     "sum_lr": 15.0,
+     "predicted_scale": 0.997004
+    },
+    {
+     "schedule": "DeepSegmentor's default 'linear' policy, niter 400 + niter_decay 300, stopped at epoch 500, wd 2e-4",
+     "weight_decay": 0.0002,
+     "sum_lr": 14.496678,
+     "predicted_scale": 0.971423
+    }
+   ],
+   "caveat": "model-based: gradients also move the scales (the small per-layer spread and BatchNorm shifts suggest they moved them little); weak evidence only"
+  },
+  "torch_load": {
+   "weights_only": true,
+   "type": "OrderedDict",
+   "entries": 84,
+   "non_tensor_entries": [],
+   "same_as_own_reader": true,
+   "torch_version": "2.10.0+cu128",
+   "metadata_entries": 52
+  },
+  "same_file_as_scanner": true,
+  "networks": {
+   "scanner_instancenorm": {
+    "file_tensors": 84,
+    "used": 19,
+    "shape_mismatch": [],
+    "unused": 65,
+    "unused_kinds": [
+     "bias",
+     "num_batches_tracked",
+     "running_mean",
+     "running_var",
+     "weight"
+    ],
+    "missing_from_file": []
+   },
+   "deepsegmentor_batchnorm": {
+    "file_tensors": 84,
+    "used": 84,
+    "shape_mismatch": [],
+    "unused": 0,
+    "unused_kinds": [],
+    "missing_from_file": []
+   },
+   "scanner_parameters": 14711941,
+   "batchnorm_net_parameters": 14720389
+  }
+ },
+ "records": {
+  "team repo (repo)": {
+   "repo": "team repo (repo)",
+   "commits": 61,
+   "first_date": "2026-06-18",
+   "last_date": "2026-12-05",
+   "head": "9f7761778551bcd94cb780658dd583f534e62571",
+   "blobs": 874,
+   "text_blobs": 702,
+   "binary_or_large_blobs": 172,
+   "blobs_not_present_locally": 0,
+   "weights_blob": [
+    {
+     "path": "scripts/pretrained_net_G.pth",
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "56387ac",
+     "in_head": false
+    },
+    {
+     "path": "scripts/scripts/pretrained_net_G.pth",
+     "first_commit": "28e14f5",
+     "first_date": "2026-11-08",
+     "last_commit": "9f77617",
+     "in_head": true
+    }
+   ],
+   "record_paths": {
+    "checkpoint": 2,
+    "log file": 7
+   },
+   "terms": {
+    "90 epochs": {
+     "blobs": 11,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "DeepSegmentor": {
+     "blobs": 5,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/README.md",
+     "by_path": {
+      "scripts/README.md": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/README.md": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "DeepSegmentor options": {
+     "blobs": 3,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/util/models/networks.py",
+     "by_path": {
+      "scripts/util/models/networks.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/networks.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "N epochs": {
+     "blobs": 11,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "crack500": {
+     "blobs": 12,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "konskyrt": {
+     "blobs": 1,
+     "first_commit": "708f0b8",
+     "first_date": "2026-12-05",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "docs/evidence/2026-12-05-deepcrack-metrics/README.md",
+     "by_path": {
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "learning rate": {
+     "blobs": 3,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/util/models/networks.py",
+     "by_path": {
+      "scripts/util/models/networks.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/networks.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "netG checkpoint name": {
+     "blobs": 48,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/inference_utils.py",
+     "by_path": {
+      "scripts/inference_utils.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/inference_utils.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "README.md": [
+       "56387ac",
+       "9f77617",
+       true
+      ],
+      "scripts/README.md": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/inference_utils.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/inference_utils.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "server/tests/test_scan_pipeline.py": [
+       "05f224f",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "num_batches_tracked": {
+     "blobs": 2,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/scripts/util/models/base_model.py",
+     "by_path": {
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       true
+      ]
+     }
+    }
+   }
+  },
+  "team repo (team-mirror.git)": {
+   "repo": "team repo (team-mirror.git)",
+   "commits": 64,
+   "first_date": "2026-06-18",
+   "last_date": "2026-12-05",
+   "head": "7a0384e51af03f14a59ee8508604fa15a69dc99a",
+   "blobs": 875,
+   "text_blobs": 703,
+   "binary_or_large_blobs": 172,
+   "blobs_not_present_locally": 0,
+   "weights_blob": [
+    {
+     "path": "scripts/pretrained_net_G.pth",
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "56387ac",
+     "in_head": false
+    },
+    {
+     "path": "scripts/scripts/pretrained_net_G.pth",
+     "first_commit": "28e14f5",
+     "first_date": "2026-11-08",
+     "last_commit": "9f77617",
+     "in_head": true
+    }
+   ],
+   "record_paths": {
+    "checkpoint": 2,
+    "log file": 7
+   },
+   "terms": {
+    "90 epochs": {
+     "blobs": 11,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": false,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "DeepSegmentor": {
+     "blobs": 6,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/README.md",
+     "by_path": {
+      "scripts/README.md": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/README.md": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       false
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "DeepSegmentor options": {
+     "blobs": 3,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/util/models/networks.py",
+     "by_path": {
+      "scripts/util/models/networks.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/networks.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "N epochs": {
+     "blobs": 11,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": false,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "crack500": {
+     "blobs": 12,
+     "first_commit": "20105f9",
+     "first_date": "2026-12-04",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": false,
+     "example_path": "docs/index.html",
+     "by_path": {
+      "docs/index.html": [
+       "20105f9",
+       "021faac",
+       false
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "konskyrt": {
+     "blobs": 1,
+     "first_commit": "708f0b8",
+     "first_date": "2026-12-05",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": false,
+     "example_path": "docs/evidence/2026-12-05-deepcrack-metrics/README.md",
+     "by_path": {
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "learning rate": {
+     "blobs": 3,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/util/models/networks.py",
+     "by_path": {
+      "scripts/util/models/networks.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/networks.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ]
+     }
+    },
+    "netG checkpoint name": {
+     "blobs": 48,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/inference_utils.py",
+     "by_path": {
+      "scripts/inference_utils.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/util/inference_utils.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "README.md": [
+       "56387ac",
+       "9f77617",
+       true
+      ],
+      "scripts/README.md": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/util/inference_utils.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "scripts/scripts/inference_utils.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "server/tests/test_scan_pipeline.py": [
+       "05f224f",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       false
+      ],
+      "scripts/scripts/crack_accuracy.py": [
+       "708f0b8",
+       "9f77617",
+       false
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/README.md": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    },
+    "num_batches_tracked": {
+     "blobs": 2,
+     "first_commit": "aa75c41",
+     "first_date": "2026-06-18",
+     "last_commit": "9f77617",
+     "last_date": "2026-12-05",
+     "in_head": true,
+     "example_path": "scripts/scripts/util/models/base_model.py",
+     "by_path": {
+      "scripts/util/models/base_model.py": [
+       "aa75c41",
+       "56387ac",
+       false
+      ],
+      "scripts/scripts/util/models/base_model.py": [
+       "28e14f5",
+       "9f77617",
+       true
+      ],
+      "docs/evidence/2026-12-05-deepcrack-metrics/metrics.json": [
+       "708f0b8",
+       "9f77617",
+       false
+      ]
+     }
+    }
+   }
+  },
+  "konskyrt": {
+   "repo": "konskyrt",
+   "commits": 38,
+   "first_date": "2020-12-23",
+   "last_date": "2026-08-14",
+   "head": "f83722b0123faf41ae950814513149082f7ef055",
+   "blobs": 84,
+   "text_blobs": 61,
+   "binary_or_large_blobs": 23,
+   "blobs_not_present_locally": 0,
+   "weights_blob": [
+    {
+     "path": "pretrained_net_G.pth",
+     "first_commit": "0063be8",
+     "first_date": "2025-01-29",
+     "last_commit": "55593f1",
+     "in_head": true
+    }
+   ],
+   "record_paths": {
+    "notebook": 2,
+    "checkpoint": 1
+   },
+   "terms": {
+    "DeepSegmentor": {
+     "blobs": 12,
+     "first_commit": "a1e59d3",
+     "first_date": "2022-07-06",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "README.md",
+     "by_path": {
+      "README.md": [
+       "a1e59d3",
+       "55593f1",
+       true
+      ]
+     }
+    },
+    "DeepSegmentor options": {
+     "blobs": 2,
+     "first_commit": "de2898f",
+     "first_date": "2024-01-03",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "util/models/networks.py",
+     "by_path": {
+      "util/models/networks.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ],
+      "util/models/base_model.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ]
+     }
+    },
+    "N epochs": {
+     "blobs": 1,
+     "first_commit": "6b60d91",
+     "first_date": "2020-12-23",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "Crack-recognition.ipynb",
+     "by_path": {
+      "Crack-recognition.ipynb": [
+       "6b60d91",
+       "55593f1",
+       true
+      ]
+     }
+    },
+    "fine-tuning": {
+     "blobs": 2,
+     "first_commit": "edb8f77",
+     "first_date": "2022-05-25",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": false,
+     "example_path": "Concrete_Crack_Segmentation.ipynb",
+     "by_path": {
+      "Concrete_Crack_Segmentation.ipynb": [
+       "edb8f77",
+       "51bd9a1",
+       false
+      ],
+      "docs/ASSESSMENT.md": [
+       "55593f1",
+       "55593f1",
+       false
+      ]
+     }
+    },
+    "learning rate": {
+     "blobs": 4,
+     "first_commit": "6b60d91",
+     "first_date": "2020-12-23",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "Crack-recognition.ipynb",
+     "by_path": {
+      "Crack-recognition.ipynb": [
+       "6b60d91",
+       "55593f1",
+       true
+      ],
+      "Concrete_Crack_Segmentation.ipynb": [
+       "edb8f77",
+       "51bd9a1",
+       false
+      ],
+      "util/models/networks.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ],
+      "util/models/base_model.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ]
+     }
+    },
+    "loss value": {
+     "blobs": 1,
+     "first_commit": "6b60d91",
+     "first_date": "2020-12-23",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "Crack-recognition.ipynb",
+     "by_path": {
+      "Crack-recognition.ipynb": [
+       "6b60d91",
+       "55593f1",
+       true
+      ]
+     }
+    },
+    "netG checkpoint name": {
+     "blobs": 3,
+     "first_commit": "25aca1c",
+     "first_date": "2022-07-07",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "inference_utils.py",
+     "by_path": {
+      "inference_utils.py": [
+       "25aca1c",
+       "55593f1",
+       true
+      ],
+      "util/inference_utils.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ],
+      "docs/ASSESSMENT.md": [
+       "55593f1",
+       "55593f1",
+       false
+      ]
+     }
+    },
+    "num_batches_tracked": {
+     "blobs": 1,
+     "first_commit": "de2898f",
+     "first_date": "2024-01-03",
+     "last_commit": "55593f1",
+     "last_date": "2026-08-14",
+     "in_head": true,
+     "example_path": "util/models/base_model.py",
+     "by_path": {
+      "util/models/base_model.py": [
+       "de2898f",
+       "55593f1",
+       true
+      ]
+     }
+    }
+   }
+  },
+  "DeepSegmentor": {
+   "repo": "DeepSegmentor",
+   "commits": 294,
+   "first_date": "2019-06-08",
+   "last_date": "2024-12-22",
+   "head": "57164e6808019d1ec27100cc69e1b71ea2de8368",
+   "blobs": 766,
+   "text_blobs": 433,
+   "binary_or_large_blobs": 333,
+   "blobs_not_present_locally": 0,
+   "weights_blob": [],
+   "record_paths": {
+    "training script": 7,
+    "notebook": 1
+   },
+   "terms": {
+    "DeepSegmentor": {
+     "blobs": 73,
+     "first_commit": "56aad0d",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "README.md",
+     "by_path": {
+      "README.md": [
+       "56aad0d",
+       "57164e6",
+       true
+      ],
+      "environment.yml": [
+       "3d99349",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "DeepSegmentor options": {
+     "blobs": 39,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "options/train_options.py",
+     "by_path": {
+      "options/train_options.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "train.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "scripts/test_before_push.py": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "models/networks.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "scripts/train_deepcrack.sh": [
+       "4c5eed1",
+       "57164e6",
+       true
+      ],
+      "scripts/test_deepcrack.sh": [
+       "444d7a7",
+       "128bedc",
+       false
+      ],
+      "scripts/train_roadnet.sh": [
+       "0611446",
+       "57164e6",
+       true
+      ],
+      "models/base_model.py": [
+       "50cdc14",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "fine-tuning": {
+     "blobs": 19,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "docs/tips.md",
+     "by_path": {
+      "docs/tips.md": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "README.md": [
+       "4b714b8",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "learning rate": {
+     "blobs": 14,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "docs/overview.md",
+     "by_path": {
+      "options/train_options.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "train.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "docs/overview.md": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "models/base_model.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ],
+      "models/networks.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "loss value": {
+     "blobs": 1,
+     "first_commit": "7e2471d",
+     "first_date": "2019-07-19",
+     "last_commit": "a461301",
+     "last_date": "2019-07-19",
+     "in_head": false,
+     "example_path": "models/roadnet_networks.py",
+     "by_path": {
+      "models/roadnet_networks.py": [
+       "7e2471d",
+       "a461301",
+       false
+      ]
+     }
+    },
+    "netG checkpoint name": {
+     "blobs": 4,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "scripts/download_cyclegan_model.sh",
+     "by_path": {
+      "scripts/download_cyclegan_model.sh": [
+       "3d99349",
+       "8ec25bb",
+       false
+      ],
+      "scripts/download_pix2pix_model.sh": [
+       "3d99349",
+       "8ec25bb",
+       false
+      ],
+      "scripts/test_before_push.py": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "test_example.ipynb": [
+       "11e0fdb",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "num_batches_tracked": {
+     "blobs": 2,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "models/base_model.py",
+     "by_path": {
+      "models/base_model.py": [
+       "3d99349",
+       "57164e6",
+       true
+      ]
+     }
+    },
+    "training command": {
+     "blobs": 91,
+     "first_commit": "3d99349",
+     "first_date": "2019-06-08",
+     "last_commit": "57164e6",
+     "last_date": "2024-12-22",
+     "in_head": true,
+     "example_path": "scripts/train_pix2pix.sh",
+     "by_path": {
+      "scripts/train_pix2pix.sh": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "scripts/train_cyclegan.sh": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "scripts/test_before_push.py": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "scripts/train_colorization.sh": [
+       "3d99349",
+       "0edc572",
+       false
+      ],
+      "train.py": [
+       "3d99349",
+       "0b4ddac",
+       false
+      ],
+      "README.md": [
+       "128bedc",
+       "57164e6",
+       true
+      ],
+      "scripts/train_deepcrack.sh": [
+       "0611446",
+       "57164e6",
+       true
+      ],
+      "scripts/train_roadnet.sh": [
+       "0611446",
+       "57164e6",
+       true
+      ],
+      "eval/README.md": [
+       "3c04cea",
+       "57164e6",
+       true
+      ]
+     }
+    }
+   }
+  },
+  "deepsegmentor_settings": {
+   "head": {
+    "commit": "57164e6808019d1ec27100cc69e1b71ea2de8368",
+    "date": "2024-12-22T17:38:39+08:00",
+    "settings": {
+     "batch_size": "1",
+     "load_width": "256",
+     "load_height": "256",
+     "num_classes": "1",
+     "norm": "batch",
+     "niter": "400",
+     "niter_decay": "300",
+     "lr": "0.0001",
+     "lr_policy": "step",
+     "lr_decay_iters": "40",
+     "no_flip": "0",
+     "use_augment": "False",
+     "save_latest_freq": "5000",
+     "save_epoch_freq": "50",
+     "init_type": "xavier",
+     "init_gain": "0.02",
+     "loss_mode": "focal"
+    },
+    "optimizer": {
+     "type": "SGD",
+     "lr": "opt.lr",
+     "momentum": "0.9",
+     "weight_decay": "2e-4"
+    },
+    "learning_rate_update": "decays as scheduled",
+    "bce_pos_weight": "1/3e-2",
+    "pytorch_pin": "0.4.1",
+    "python_pin": "3.5.5"
+   },
+   "pretrained_link_commit": {
+    "commit": "4b714b84ffe713d128f58c9dfb6b0bf2b784290b",
+    "date": "2019-09-06T21:20:06+02:00",
+    "settings": {
+     "batch_size": "1",
+     "load_width": "256",
+     "load_height": "256",
+     "num_classes": "1",
+     "norm": "batch",
+     "niter": "400",
+     "niter_decay": "300",
+     "lr": "0.0001",
+     "lr_policy": "step",
+     "lr_decay_iters": "40",
+     "no_flip": "0",
+     "use_augment": "1",
+     "save_latest_freq": "5000",
+     "save_epoch_freq": "50",
+     "init_type": "xavier",
+     "init_gain": "0.02",
+     "loss_mode": null
+    },
+    "optimizer": {
+     "type": "SGD",
+     "lr": "opt.lr",
+     "momentum": "0.9",
+     "weight_decay": "2e-5"
+    },
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "bce_pos_weight": "1/3e-2",
+    "pytorch_pin": "0.4.1",
+    "python_pin": "3.5.5"
+   }
+  },
+  "deepsegmentor_code_history": [
+   {
+    "commit": "4c5eed1",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "6e5956c",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "b3dbda5",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "179ab48",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "b9d3372",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "25720b8",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "d58721e",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "5cab261",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "970719e",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "b604f05",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "e719520",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "9b43d27",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "272c37e",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "802a095",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "091646a",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0002",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 30.0,
+    "predicted_bn_scale": 0.941765
+   },
+   {
+    "commit": "d5774e7",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "4f74a5f",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "11d99af",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "e90e94f",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "fdf3c7d",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "10f5f83",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "73a1e1d",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "b3f2206",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "ba73795",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "b98f5ac",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "1f09680",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "c71473d",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "6656f66",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "native",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "afcb19d",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "d1c3f95",
+    "date": "2019-06-08",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "False",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "444d7a7",
+    "date": "2019-06-09",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "445f5fc",
+    "date": "2019-06-09",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "85470c1",
+    "date": "2019-06-09",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "5ba3a2d",
+    "date": "2019-06-09",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "100",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "5fc14c9",
+    "date": "2019-06-09",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "0611446",
+    "date": "2019-07-18",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "a4a74b7",
+    "date": "2019-07-18",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "70f39a0",
+    "date": "2019-07-18",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "6957d3c",
+    "date": "2019-07-18",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "382e1f2",
+    "date": "2019-07-19",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "a84d413",
+    "date": "2019-07-19",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "596e04b",
+    "date": "2019-07-19",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "0edc572",
+    "date": "2019-07-24",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "200",
+    "niter_decay": "200",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "12ebaa9",
+    "date": "2019-08-11",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "300",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "0",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "134a454",
+    "date": "2019-08-11",
+    "batch_size": "4",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "0",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "e4bdcb6",
+    "date": "2019-08-11",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "8ec25bb",
+    "date": "2019-08-13",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "8bb20c3",
+    "date": "2019-08-13",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "998f69b",
+    "date": "2019-09-05",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "b662520",
+    "date": "2019-09-05",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-5",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.997004
+   },
+   {
+    "commit": "176a07e",
+    "date": "2019-09-05",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-5",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.997004
+   },
+   {
+    "commit": "17c28ec",
+    "date": "2019-09-05",
+    "batch_size": "1",
+    "load": "544x384",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-5",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.997004
+   },
+   {
+    "commit": "e976242",
+    "date": "2019-09-05",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "2",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-5",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.997004
+   },
+   {
+    "commit": "25b0d73",
+    "date": "2019-09-06",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "1",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-5",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.997004
+   },
+   {
+    "commit": "f06321b",
+    "date": "2019-09-07",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "1",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "never decays (scheduler.step(self.metric), metric 0)",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 15.0,
+    "predicted_bn_scale": 0.970446
+   },
+   {
+    "commit": "50cdc14",
+    "date": "2019-09-10",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "1",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "decays as scheduled",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "bce",
+    "sum_lr_150000_batches": 1.333333,
+    "predicted_bn_scale": 0.997337
+   },
+   {
+    "commit": "c21c913",
+    "date": "2020-01-04",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "1",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "decays as scheduled",
+    "no_flip": "0",
+    "use_augment": "1",
+    "random_warp_for_half_the_photos": true,
+    "loss_mode": "focal",
+    "sum_lr_150000_batches": 1.333333,
+    "predicted_bn_scale": 0.997337
+   },
+   {
+    "commit": "419c3dc",
+    "date": "2020-01-04",
+    "batch_size": "1",
+    "load": "256x256",
+    "num_classes": "1",
+    "norm": "batch",
+    "niter": "400",
+    "niter_decay": "300",
+    "lr": "0.0001",
+    "lr_policy": "step",
+    "lr_decay_iters": "40",
+    "weight_decay": "2e-4",
+    "learning_rate_update": "decays as scheduled",
+    "no_flip": "0",
+    "use_augment": "False",
+    "random_warp_for_half_the_photos": false,
+    "loss_mode": "focal",
+    "sum_lr_150000_batches": 1.333333,
+    "predicted_bn_scale": 0.997337
+   }
+  ],
+  "deepsegmentor_pretrained_links": [
+   {
+    "commit": "7f7e38a",
+    "date": "2019-06-09T12:03:42+02:00",
+    "google_drive_id": null,
+    "note": ""
+   },
+   {
+    "commit": "8c6e6b5",
+    "date": "2019-07-18T00:42:18+02:00",
+    "google_drive_id": "1V_Ja1ADhF2uKzr3Z-V-8eXbngvCTZANR",
+    "note": ""
+   },
+   {
+    "commit": "26e23b5",
+    "date": "2019-07-20T00:33:40+02:00",
+    "google_drive_id": null,
+    "note": ""
+   },
+   {
+    "commit": "c2c280f",
+    "date": "2019-07-20T11:27:27+02:00",
+    "google_drive_id": "1EaVCdyvjH3me6HnDxhone1n_S_csJPGh",
+    "note": ""
+   },
+   {
+    "commit": "1b685b2",
+    "date": "2019-09-06T17:22:20+02:00",
+    "google_drive_id": null,
+    "note": ""
+   },
+   {
+    "commit": "4b714b8",
+    "date": "2019-09-06T21:20:06+02:00",
+    "google_drive_id": "1MAwIlWw27feU8EEkP8pgbia7kcuxBwEG",
+    "note": "Fine-tuned"
+   }
+  ]
+ },
+ "steps": {
+  "num_batches_tracked": 150000,
+  "save_latest_freq": 5000,
+  "save_epoch_freq": 50,
+  "whole_epoch_solutions": [
+   {
+    "dataset": "DeepCrack train",
+    "images": 300,
+    "batch_size": 1,
+    "batches_per_epoch": 300,
+    "epochs_for_150000": 500.0
+   },
+   {
+    "dataset": "DeepCrack train",
+    "images": 300,
+    "batch_size": 2,
+    "batches_per_epoch": 150,
+    "epochs_for_150000": 1000.0
+   },
+   {
+    "dataset": "DeepCrack train",
+    "images": 300,
+    "batch_size": 3,
+    "batches_per_epoch": 100,
+    "epochs_for_150000": 1500.0
+   },
+   {
+    "dataset": "DeepCrack train",
+    "images": 300,
+    "batch_size": 4,
+    "batches_per_epoch": 75,
+    "epochs_for_150000": 2000.0
+   },
+   {
+    "dataset": "CRACK500 photos, train",
+    "images": 250,
+    "batch_size": 1,
+    "batches_per_epoch": 250,
+    "epochs_for_150000": 600.0
+   },
+   {
+    "dataset": "CRACK500 photos, train",
+    "images": 250,
+    "batch_size": 2,
+    "batches_per_epoch": 125,
+    "epochs_for_150000": 1200.0
+   },
+   {
+    "dataset": "CRACK500 photos, train",
+    "images": 250,
+    "batch_size": 16,
+    "batches_per_epoch": 16,
+    "epochs_for_150000": 9375.0
+   },
+   {
+    "dataset": "CRACK500 photos, train + val",
+    "images": 300,
+    "batch_size": 1,
+    "batches_per_epoch": 300,
+    "epochs_for_150000": 500.0
+   },
+   {
+    "dataset": "CRACK500 photos, train + val",
+    "images": 300,
+    "batch_size": 2,
+    "batches_per_epoch": 150,
+    "epochs_for_150000": 1000.0
+   },
+   {
+    "dataset": "CRACK500 photos, train + val",
+    "images": 300,
+    "batch_size": 3,
+    "batches_per_epoch": 100,
+    "epochs_for_150000": 1500.0
+   },
+   {
+    "dataset": "CRACK500 photos, train + val",
+    "images": 300,
+    "batch_size": 4,
+    "batches_per_epoch": 75,
+    "epochs_for_150000": 2000.0
+   },
+   {
+    "dataset": "CRACK500 photos, all",
+    "images": 500,
+    "batch_size": 1,
+    "batches_per_epoch": 500,
+    "epochs_for_150000": 300.0
+   },
+   {
+    "dataset": "CRACK500 photos, all",
+    "images": 500,
+    "batch_size": 2,
+    "batches_per_epoch": 250,
+    "epochs_for_150000": 600.0
+   },
+   {
+    "dataset": "CRACK500 photos, all",
+    "images": 500,
+    "batch_size": 4,
+    "batches_per_epoch": 125,
+    "epochs_for_150000": 1200.0
+   },
+   {
+    "dataset": "CrackForest (CFD)",
+    "images": 118,
+    "batch_size": 3,
+    "batches_per_epoch": 40,
+    "epochs_for_150000": 3750.0
+   },
+   {
+    "dataset": "CrackForest (CFD)",
+    "images": 118,
+    "batch_size": 4,
+    "batches_per_epoch": 30,
+    "epochs_for_150000": 5000.0
+   },
+   {
+    "dataset": "CrackForest (CFD)",
+    "images": 118,
+    "batch_size": 8,
+    "batches_per_epoch": 15,
+    "epochs_for_150000": 10000.0
+   },
+   {
+    "dataset": "CrackForest (CFD)",
+    "images": 118,
+    "batch_size": 16,
+    "batches_per_epoch": 8,
+    "epochs_for_150000": 18750.0
+   }
+  ],
+  "claimed_90_epochs": {
+   "total": 150000,
+   "epochs": 90,
+   "whole_epochs_possible": false,
+   "batches_per_epoch_needed_if_whole": 1666.666667,
+   "by_batch_size": [
+    {
+     "batch_size": 1,
+     "latest_step_batches": 5000,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 1667,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1722
+     ],
+     "completed_run_images": [
+      1667,
+      1722
+     ],
+     "named_datasets_in_completed_range": []
+    },
+    {
+     "batch_size": 2,
+     "latest_step_batches": 2500,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 3333,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1694
+     ],
+     "completed_run_images": [
+      3333,
+      3388
+     ],
+     "named_datasets_in_completed_range": [
+      "CRACK500 crops, all"
+     ]
+    },
+    {
+     "batch_size": 3,
+     "latest_step_batches": 5000,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 4999,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1722
+     ],
+     "completed_run_images": [
+      4999,
+      5166
+     ],
+     "named_datasets_in_completed_range": []
+    },
+    {
+     "batch_size": 4,
+     "latest_step_batches": 1250,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 6665,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1680
+     ],
+     "completed_run_images": [
+      6665,
+      6720
+     ],
+     "named_datasets_in_completed_range": []
+    },
+    {
+     "batch_size": 8,
+     "latest_step_batches": 625,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 13329,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1673
+     ],
+     "completed_run_images": [
+      13329,
+      13384
+     ],
+     "named_datasets_in_completed_range": []
+    },
+    {
+     "batch_size": 16,
+     "latest_step_batches": 625,
+     "total_is_a_latest_save": true,
+     "interrupted_run_min_batches_per_epoch": 1667,
+     "interrupted_run_min_images": 26657,
+     "completed_run_batches_per_epoch": [
+      1667,
+      1673
+     ],
+     "completed_run_images": [
+      26657,
+      26768
+     ],
+     "named_datasets_in_completed_range": []
+    }
+   ]
+  }
+ },
+ "gap": {
+  "threshold": 90,
+  "configs": {
+   "scanner_instancenorm_512": "InstanceNorm, 512 x 512: how the scanner runs it",
+   "instancenorm_256": "InstanceNorm, 256 x 256: the training size",
+   "batchnorm_running_256": "BatchNorm loaded, eval mode (the stored running statistics), 256 x 256",
+   "batchnorm_per_image_256": "BatchNorm loaded, per-image statistics (train mode, momentum 0, nothing updated), 256 x 256: how DeepSegmentor's test.py runs it"
+  },
+  "models": {
+   "scanner_instancenorm_512": {
+    "norm": "instance",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 19,
+    "skipped_tensors": 65,
+    "skipped_kinds": [
+     "bias",
+     "num_batches_tracked",
+     "running_mean",
+     "running_var",
+     "weight"
+    ],
+    "model_parameters": 14711941
+   },
+   "instancenorm_256": {
+    "norm": "instance",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 19,
+    "skipped_tensors": 65,
+    "skipped_kinds": [
+     "bias",
+     "num_batches_tracked",
+     "running_mean",
+     "running_var",
+     "weight"
+    ],
+    "model_parameters": 14711941
+   },
+   "batchnorm_running_256": {
+    "norm": "batch",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 84,
+    "skipped_tensors": 0,
+    "skipped_kinds": [],
+    "model_parameters": 14720389
+   },
+   "batchnorm_per_image_256": {
+    "norm": "batch",
+    "checkpoint_tensors": 84,
+    "loaded_tensors": 84,
+    "skipped_tensors": 0,
+    "skipped_kinds": [],
+    "model_parameters": 14720389
+   }
+  },
+  "sets": {
+   "deepcrack_train": 300,
+   "deepcrack_test": 237,
+   "crack500": 400
+  },
+  "crack500_sample": {
+   "n": 400,
+   "of": 1896,
+   "seed": 0,
+   "how": "numpy default_rng(seed).choice without replacement on the name-sorted list"
+  },
+  "summary": [
+   {
+    "set": "deepcrack_train",
+    "config": "scanner_instancenorm_512",
+    "images": 300,
+    "precision": 0.796146,
+    "recall": 0.907223,
+    "f1": 0.848063,
+    "iou": 0.736206,
+    "ods_f1": 0.8553,
+    "ods_threshold": 120,
+    "ois_f1": 0.827216,
+    "per_image_mean_f1": 0.803143,
+    "per_image_median_f1": 0.821846,
+    "per_image_q25_f1": 0.738229,
+    "per_image_q75_f1": 0.89485,
+    "per_image_mean_precision": 0.752576,
+    "per_image_mean_recall": 0.88392,
+    "per_image_mean_iou": 0.685054,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "deepcrack_test",
+    "config": "scanner_instancenorm_512",
+    "images": 237,
+    "precision": 0.864013,
+    "recall": 0.842234,
+    "f1": 0.852984,
+    "iou": 0.743656,
+    "ods_f1": 0.853214,
+    "ods_threshold": 84,
+    "ois_f1": 0.846153,
+    "per_image_mean_f1": 0.821316,
+    "per_image_median_f1": 0.843153,
+    "per_image_q25_f1": 0.775637,
+    "per_image_q75_f1": 0.899427,
+    "per_image_mean_precision": 0.820117,
+    "per_image_mean_recall": 0.845517,
+    "per_image_mean_iou": 0.709534,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "crack500",
+    "config": "scanner_instancenorm_512",
+    "images": 400,
+    "precision": 0.678289,
+    "recall": 0.514098,
+    "f1": 0.584889,
+    "iou": 0.413317,
+    "ods_f1": 0.59097,
+    "ods_threshold": 64,
+    "ois_f1": 0.631671,
+    "per_image_mean_f1": 0.565324,
+    "per_image_median_f1": 0.612248,
+    "per_image_q25_f1": 0.422843,
+    "per_image_q75_f1": 0.722857,
+    "per_image_mean_precision": 0.63534,
+    "per_image_mean_recall": 0.587885,
+    "per_image_mean_iou": 0.421862,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "deepcrack_train",
+    "config": "instancenorm_256",
+    "images": 300,
+    "precision": 0.828376,
+    "recall": 0.959053,
+    "f1": 0.888937,
+    "iou": 0.800079,
+    "ods_f1": 0.901082,
+    "ods_threshold": 112,
+    "ois_f1": 0.856246,
+    "per_image_mean_f1": 0.838645,
+    "per_image_median_f1": 0.852378,
+    "per_image_q25_f1": 0.777074,
+    "per_image_q75_f1": 0.921922,
+    "per_image_mean_precision": 0.769301,
+    "per_image_mean_recall": 0.928167,
+    "per_image_mean_iou": 0.73273,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "deepcrack_test",
+    "config": "instancenorm_256",
+    "images": 237,
+    "precision": 0.862338,
+    "recall": 0.785329,
+    "f1": 0.822034,
+    "iou": 0.697842,
+    "ods_f1": 0.826935,
+    "ods_threshold": 72,
+    "ois_f1": 0.827936,
+    "per_image_mean_f1": 0.796987,
+    "per_image_median_f1": 0.820085,
+    "per_image_q25_f1": 0.757475,
+    "per_image_q75_f1": 0.867666,
+    "per_image_mean_precision": 0.816877,
+    "per_image_mean_recall": 0.803333,
+    "per_image_mean_iou": 0.674335,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "crack500",
+    "config": "instancenorm_256",
+    "images": 400,
+    "precision": 0.781137,
+    "recall": 0.482053,
+    "f1": 0.596188,
+    "iou": 0.424693,
+    "ods_f1": 0.650618,
+    "ods_threshold": 35,
+    "ois_f1": 0.688527,
+    "per_image_mean_f1": 0.58474,
+    "per_image_median_f1": 0.646432,
+    "per_image_q25_f1": 0.436732,
+    "per_image_q75_f1": 0.753516,
+    "per_image_mean_precision": 0.7364,
+    "per_image_mean_recall": 0.555031,
+    "per_image_mean_iou": 0.445066,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "deepcrack_train",
+    "config": "batchnorm_running_256",
+    "images": 300,
+    "precision": 0.811881,
+    "recall": 0.67166,
+    "f1": 0.735143,
+    "iou": 0.581207,
+    "ods_f1": 0.742219,
+    "ods_threshold": 76,
+    "ois_f1": 0.758173,
+    "per_image_mean_f1": 0.682582,
+    "per_image_median_f1": 0.768473,
+    "per_image_q25_f1": 0.642827,
+    "per_image_q75_f1": 0.83638,
+    "per_image_mean_precision": 0.779567,
+    "per_image_mean_recall": 0.68323,
+    "per_image_mean_iou": 0.560198,
+    "images_without_prediction": 6
+   },
+   {
+    "set": "deepcrack_test",
+    "config": "batchnorm_running_256",
+    "images": 237,
+    "precision": 0.873235,
+    "recall": 0.587169,
+    "f1": 0.702185,
+    "iou": 0.541051,
+    "ods_f1": 0.744917,
+    "ods_threshold": 55,
+    "ois_f1": 0.782706,
+    "per_image_mean_f1": 0.66423,
+    "per_image_median_f1": 0.754627,
+    "per_image_q25_f1": 0.552645,
+    "per_image_q75_f1": 0.842157,
+    "per_image_mean_precision": 0.86285,
+    "per_image_mean_recall": 0.607971,
+    "per_image_mean_iou": 0.536914,
+    "images_without_prediction": 5
+   },
+   {
+    "set": "crack500",
+    "config": "batchnorm_running_256",
+    "images": 400,
+    "precision": 0.642566,
+    "recall": 0.084979,
+    "f1": 0.150106,
+    "iou": 0.081143,
+    "ods_f1": 0.353898,
+    "ods_threshold": 21,
+    "ois_f1": 0.482955,
+    "per_image_mean_f1": 0.157704,
+    "per_image_median_f1": 0.053996,
+    "per_image_q25_f1": 0.001767,
+    "per_image_q75_f1": 0.268475,
+    "per_image_mean_precision": 0.606642,
+    "per_image_mean_recall": 0.112518,
+    "per_image_mean_iou": 0.101367,
+    "images_without_prediction": 46
+   },
+   {
+    "set": "deepcrack_train",
+    "config": "batchnorm_per_image_256",
+    "images": 300,
+    "precision": 0.8256,
+    "recall": 0.960638,
+    "f1": 0.888015,
+    "iou": 0.798585,
+    "ods_f1": 0.90138,
+    "ods_threshold": 113,
+    "ois_f1": 0.856266,
+    "per_image_mean_f1": 0.837697,
+    "per_image_median_f1": 0.849921,
+    "per_image_q25_f1": 0.774247,
+    "per_image_q75_f1": 0.920754,
+    "per_image_mean_precision": 0.765628,
+    "per_image_mean_recall": 0.93144,
+    "per_image_mean_iou": 0.731336,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "deepcrack_test",
+    "config": "batchnorm_per_image_256",
+    "images": 237,
+    "precision": 0.859803,
+    "recall": 0.789988,
+    "f1": 0.823418,
+    "iou": 0.699839,
+    "ods_f1": 0.827539,
+    "ods_threshold": 74,
+    "ois_f1": 0.827954,
+    "per_image_mean_f1": 0.797756,
+    "per_image_median_f1": 0.82187,
+    "per_image_q25_f1": 0.76325,
+    "per_image_q75_f1": 0.866764,
+    "per_image_mean_precision": 0.813915,
+    "per_image_mean_recall": 0.807577,
+    "per_image_mean_iou": 0.675318,
+    "images_without_prediction": 0
+   },
+   {
+    "set": "crack500",
+    "config": "batchnorm_per_image_256",
+    "images": 400,
+    "precision": 0.780232,
+    "recall": 0.483444,
+    "f1": 0.596986,
+    "iou": 0.425502,
+    "ods_f1": 0.650756,
+    "ods_threshold": 36,
+    "ois_f1": 0.688442,
+    "per_image_mean_f1": 0.585403,
+    "per_image_median_f1": 0.647837,
+    "per_image_q25_f1": 0.439238,
+    "per_image_q75_f1": 0.751625,
+    "per_image_mean_precision": 0.735324,
+    "per_image_mean_recall": 0.556471,
+    "per_image_mean_iou": 0.445652,
+    "images_without_prediction": 0
+   }
+  ],
+  "tests": [
+   {
+    "config": "scanner_instancenorm_512",
+    "a": "deepcrack_train",
+    "b": "deepcrack_test",
+    "n1": 300,
+    "n2": 237,
+    "u": 31926.0,
+    "auc": 0.44903,
+    "z": -2.029798,
+    "p": 0.042377,
+    "median_f1_a": 0.821846,
+    "median_f1_b": 0.843153,
+    "pooled_f1_difference": -0.004922,
+    "ci95_low": -0.022765,
+    "ci95_high": 0.013095,
+    "scipy_p": 0.042377
+   },
+   {
+    "config": "scanner_instancenorm_512",
+    "a": "crack500",
+    "b": "deepcrack_test",
+    "n1": 400,
+    "n2": 237,
+    "u": 10915.0,
+    "auc": 0.115137,
+    "z": -16.251388,
+    "p": 0.0,
+    "median_f1_a": 0.612248,
+    "median_f1_b": 0.843153,
+    "pooled_f1_difference": -0.268095,
+    "ci95_low": -0.295398,
+    "ci95_high": -0.238772,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "scanner_instancenorm_512",
+    "a": "crack500",
+    "b": "deepcrack_train",
+    "n1": 400,
+    "n2": 300,
+    "u": 17051.0,
+    "auc": 0.142092,
+    "z": -16.221613,
+    "p": 0.0,
+    "median_f1_a": 0.612248,
+    "median_f1_b": 0.821846,
+    "pooled_f1_difference": -0.263174,
+    "ci95_low": -0.292443,
+    "ci95_high": -0.235714,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "instancenorm_256",
+    "a": "deepcrack_train",
+    "b": "deepcrack_test",
+    "n1": 300,
+    "n2": 237,
+    "u": 43692.0,
+    "auc": 0.614515,
+    "z": 4.560325,
+    "p": 5e-06,
+    "median_f1_a": 0.852378,
+    "median_f1_b": 0.820085,
+    "pooled_f1_difference": 0.066904,
+    "ci95_low": 0.050001,
+    "ci95_high": 0.084969,
+    "scipy_p": 5e-06
+   },
+   {
+    "config": "instancenorm_256",
+    "a": "crack500",
+    "b": "deepcrack_test",
+    "n1": 400,
+    "n2": 237,
+    "u": 16873.0,
+    "auc": 0.177985,
+    "z": -13.59754,
+    "p": 0.0,
+    "median_f1_a": 0.646432,
+    "median_f1_b": 0.820085,
+    "pooled_f1_difference": -0.225845,
+    "ci95_low": -0.258755,
+    "ci95_high": -0.19356,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "instancenorm_256",
+    "a": "crack500",
+    "b": "deepcrack_train",
+    "n1": 400,
+    "n2": 300,
+    "u": 14843.0,
+    "auc": 0.123692,
+    "z": -17.055567,
+    "p": 0.0,
+    "median_f1_a": 0.646432,
+    "median_f1_b": 0.852378,
+    "pooled_f1_difference": -0.292749,
+    "ci95_low": -0.323811,
+    "ci95_high": -0.263447,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "batchnorm_running_256",
+    "a": "deepcrack_train",
+    "b": "deepcrack_test",
+    "n1": 300,
+    "n2": 237,
+    "u": 38034.5,
+    "auc": 0.534944,
+    "z": 1.391573,
+    "p": 0.164052,
+    "median_f1_a": 0.768473,
+    "median_f1_b": 0.754627,
+    "pooled_f1_difference": 0.032959,
+    "ci95_low": -0.008966,
+    "ci95_high": 0.075031,
+    "scipy_p": 0.164052
+   },
+   {
+    "config": "batchnorm_running_256",
+    "a": "crack500",
+    "b": "deepcrack_test",
+    "n1": 400,
+    "n2": 237,
+    "u": 7282.0,
+    "auc": 0.076814,
+    "z": -17.890887,
+    "p": 0.0,
+    "median_f1_a": 0.053996,
+    "median_f1_b": 0.754627,
+    "pooled_f1_difference": -0.552078,
+    "ci95_low": -0.585647,
+    "ci95_high": -0.516479,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "batchnorm_running_256",
+    "a": "crack500",
+    "b": "deepcrack_train",
+    "n1": 400,
+    "n2": 300,
+    "u": 9175.0,
+    "auc": 0.076458,
+    "z": -19.214789,
+    "p": 0.0,
+    "median_f1_a": 0.053996,
+    "median_f1_b": 0.768473,
+    "pooled_f1_difference": -0.585037,
+    "ci95_low": -0.624464,
+    "ci95_high": -0.541098,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "batchnorm_per_image_256",
+    "a": "deepcrack_train",
+    "b": "deepcrack_test",
+    "n1": 300,
+    "n2": 237,
+    "u": 43334.0,
+    "auc": 0.60948,
+    "z": 4.359809,
+    "p": 1.3e-05,
+    "median_f1_a": 0.849921,
+    "median_f1_b": 0.82187,
+    "pooled_f1_difference": 0.064597,
+    "ci95_low": 0.048038,
+    "ci95_high": 0.082419,
+    "scipy_p": 1.3e-05
+   },
+   {
+    "config": "batchnorm_per_image_256",
+    "a": "crack500",
+    "b": "deepcrack_test",
+    "n1": 400,
+    "n2": 237,
+    "u": 16831.0,
+    "auc": 0.177542,
+    "z": -13.616248,
+    "p": 0.0,
+    "median_f1_a": 0.647837,
+    "median_f1_b": 0.82187,
+    "pooled_f1_difference": -0.226432,
+    "ci95_low": -0.259373,
+    "ci95_high": -0.19444,
+    "scipy_p": 0.0
+   },
+   {
+    "config": "batchnorm_per_image_256",
+    "a": "crack500",
+    "b": "deepcrack_train",
+    "n1": 400,
+    "n2": 300,
+    "u": 15062.0,
+    "auc": 0.125517,
+    "z": -16.972851,
+    "p": 0.0,
+    "median_f1_a": 0.647837,
+    "median_f1_b": 0.849921,
+    "pooled_f1_difference": -0.291029,
+    "ci95_low": -0.322243,
+    "ci95_high": -0.261622,
+    "scipy_p": 0.0
+   }
+  ],
+  "difference_of_differences": {
+   "deepcrack_train - deepcrack_test, 256 minus 512 (InstanceNorm)": {
+    "difference": 0.071825,
+    "ci95": [
+     0.05937,
+     0.085991
+    ],
+    "reps": 2000
+   },
+   "deepcrack_train - deepcrack_test, BatchNorm per-image 256 minus InstanceNorm 512": {
+    "difference": 0.069519,
+    "ci95": [
+     0.057488,
+     0.083199
+    ],
+    "reps": 2000
+   }
+  },
+  "earlier_evaluation_check": {
+   "scanner_instancenorm_512": {
+    "file": "docs/evidence/2026-12-05-deepcrack-metrics/per_image_deepcrack.csv",
+    "images": 237,
+    "identical_counts": 237
+   },
+   "instancenorm_256": {
+    "file": "docs/evidence/2026-12-05-deepcrack-metrics/other_runs/per_image_deepcrack_256.csv",
+    "images": 237,
+    "identical_counts": 237
+   }
+  }
+ },
+ "bn_fingerprint": {
+  "stored": "running_mean / running_var of the 13 BatchNorm layers",
+  "method": {
+   "momentum": 0.1,
+   "ema_window": 100,
+   "effective_images": 19.0,
+   "flip_probabilities": [
+    0.5,
+    0.25,
+    0.25
+   ],
+   "affine_variants_per_image": 2,
+   "statistic": "symmetric Gaussian KL per channel, mean over each layer's channels, then over the 13 layers",
+   "equalised_statistic": "the same per-layer distances, each divided by that layer's median over the simulated runs, then averaged over the 13 layers",
+   "sims": 2000,
+   "seed": 0
+  },
+  "summary": [
+   {
+    "candidate": "DeepCrack train, flips (DeepSegmentor 2020+)",
+    "images": 300,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 1,
+    "sym_kl": 0.009598,
+    "null_median": 0.005716,
+    "null_p95": 0.0181,
+    "p_value": 0.254873,
+    "equalised": 2.68299,
+    "equalised_null_median": 1.104119,
+    "equalised_null_p95": 2.169003,
+    "equalised_p_value": 0.016492,
+    "layers_above_null_p95": 4,
+    "mean_shift_sd": 0.02277,
+    "abs_log_var_ratio": 0.085946,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 1500,
+     "max_mean_diff_in_sd": 8e-06,
+     "max_var_rel_diff": 3e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack train, flips + affine (DeepSegmentor 2019)",
+    "images": 300,
+    "size": "256x256",
+    "preprocessing": "flips+affine",
+    "batch_size": 1,
+    "sym_kl": 0.148423,
+    "null_median": 0.004566,
+    "null_p95": 0.013537,
+    "p_value": 0.0005,
+    "equalised": 14.425461,
+    "equalised_null_median": 1.061225,
+    "equalised_null_p95": 2.611284,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 12,
+    "mean_shift_sd": 0.077928,
+    "abs_log_var_ratio": 0.259634,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 1500,
+     "max_mean_diff_in_sd": 8e-06,
+     "max_var_rel_diff": 3e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack test, flips",
+    "images": 237,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 1,
+    "sym_kl": 0.030199,
+    "null_median": 0.003926,
+    "null_p95": 0.010789,
+    "p_value": 0.0005,
+    "equalised": 5.623908,
+    "equalised_null_median": 1.101611,
+    "equalised_null_p95": 2.097075,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 12,
+    "mean_shift_sd": 0.038788,
+    "abs_log_var_ratio": 0.137254,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 1185,
+     "max_mean_diff_in_sd": 6e-06,
+     "max_var_rel_diff": 3e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack test, flips + affine",
+    "images": 237,
+    "size": "256x256",
+    "preprocessing": "flips+affine",
+    "batch_size": 1,
+    "sym_kl": 0.168825,
+    "null_median": 0.003764,
+    "null_p95": 0.01169,
+    "p_value": 0.0005,
+    "equalised": 20.492165,
+    "equalised_null_median": 1.083423,
+    "equalised_null_p95": 2.57408,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.069858,
+    "abs_log_var_ratio": 0.288259,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 1185,
+     "max_mean_diff_in_sd": 6e-06,
+     "max_var_rel_diff": 3e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack train + test, flips",
+    "images": 537,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 1,
+    "sym_kl": 0.016804,
+    "null_median": 0.005038,
+    "null_p95": 0.014828,
+    "p_value": 0.031484,
+    "equalised": 2.985461,
+    "equalised_null_median": 1.118635,
+    "equalised_null_p95": 2.168343,
+    "equalised_p_value": 0.008996,
+    "layers_above_null_p95": 6,
+    "mean_shift_sd": 0.028449,
+    "abs_log_var_ratio": 0.105064,
+    "sims": 2000,
+    "torch_cumulative_check": null,
+    "note": "all 537 photos"
+   },
+   {
+    "candidate": "CRACK500 crops, flips",
+    "images": 400,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 1,
+    "sym_kl": 0.163081,
+    "null_median": 0.001752,
+    "null_p95": 0.005779,
+    "p_value": 0.0005,
+    "equalised": 73.406416,
+    "equalised_null_median": 1.115776,
+    "equalised_null_p95": 2.641577,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.122671,
+    "abs_log_var_ratio": 0.319983,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 2000,
+     "max_mean_diff_in_sd": 1.1e-05,
+     "max_var_rel_diff": 4e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "CRACK500 crops, flips + affine",
+    "images": 400,
+    "size": "256x256",
+    "preprocessing": "flips+affine",
+    "batch_size": 1,
+    "sym_kl": 0.282657,
+    "null_median": 0.002539,
+    "null_p95": 0.007874,
+    "p_value": 0.0005,
+    "equalised": 58.654573,
+    "equalised_null_median": 1.079641,
+    "equalised_null_p95": 2.702943,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.157781,
+    "abs_log_var_ratio": 0.373008,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 2000,
+     "max_mean_diff_in_sd": 1.1e-05,
+     "max_var_rel_diff": 4e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "CRACK500 crops, flips, batch 2",
+    "images": 400,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 2,
+    "sym_kl": 0.165951,
+    "null_median": 0.00082,
+    "null_p95": 0.002501,
+    "p_value": 0.0005,
+    "equalised": 154.212187,
+    "equalised_null_median": 1.098068,
+    "equalised_null_p95": 2.549089,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.122671,
+    "abs_log_var_ratio": 0.322165,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 2000,
+     "max_mean_diff_in_sd": 1.1e-05,
+     "max_var_rel_diff": 4e-06
+    },
+    "note": "the batch size that makes '90 epochs' of all 3368 crops end at 150000"
+   },
+   {
+    "candidate": "CrackForest, flips",
+    "images": 118,
+    "size": "256x256",
+    "preprocessing": "flips",
+    "batch_size": 1,
+    "sym_kl": 0.145169,
+    "null_median": 0.004174,
+    "null_p95": 0.014266,
+    "p_value": 0.0005,
+    "equalised": 22.872524,
+    "equalised_null_median": 1.127838,
+    "equalised_null_p95": 2.438394,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.091764,
+    "abs_log_var_ratio": 0.189182,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 590,
+     "max_mean_diff_in_sd": 5e-06,
+     "max_var_rel_diff": 2e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "CrackForest, flips + affine",
+    "images": 118,
+    "size": "256x256",
+    "preprocessing": "flips+affine",
+    "batch_size": 1,
+    "sym_kl": 0.154765,
+    "null_median": 0.004084,
+    "null_p95": 0.016833,
+    "p_value": 0.0005,
+    "equalised": 15.579787,
+    "equalised_null_median": 1.049624,
+    "equalised_null_p95": 3.289395,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.115221,
+    "abs_log_var_ratio": 0.220287,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 590,
+     "max_mean_diff_in_sd": 5e-06,
+     "max_var_rel_diff": 2e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "uniform noise (control)",
+    "images": 100,
+    "size": "256x256",
+    "preprocessing": "none",
+    "batch_size": 1,
+    "sym_kl": 0.423982,
+    "null_median": 7.2e-05,
+    "null_p95": 9.7e-05,
+    "p_value": 0.0005,
+    "equalised": 94387.259049,
+    "equalised_null_median": 1.065173,
+    "equalised_null_p95": 1.413783,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.188039,
+    "abs_log_var_ratio": 0.457814,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 100,
+     "max_mean_diff_in_sd": 3e-06,
+     "max_var_rel_diff": 1e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack train subset, 256 x 256, no flips",
+    "images": 100,
+    "size": "256x256",
+    "preprocessing": "none",
+    "batch_size": 1,
+    "sym_kl": 0.014342,
+    "null_median": 0.005217,
+    "null_p95": 0.016808,
+    "p_value": 0.085957,
+    "equalised": 4.668537,
+    "equalised_null_median": 1.094253,
+    "equalised_null_p95": 2.294667,
+    "equalised_p_value": 0.002999,
+    "layers_above_null_p95": 11,
+    "mean_shift_sd": 0.032891,
+    "abs_log_var_ratio": 0.099261,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 1500,
+     "max_mean_diff_in_sd": 8e-06,
+     "max_var_rel_diff": 3e-06
+    },
+    "note": "resolution check, same images as the two below"
+   },
+   {
+    "candidate": "DeepCrack train subset, native 544 x 384, no flips",
+    "images": 100,
+    "size": "native",
+    "preprocessing": "none",
+    "batch_size": 1,
+    "sym_kl": 0.022855,
+    "null_median": 0.005199,
+    "null_p95": 0.015482,
+    "p_value": 0.013493,
+    "equalised": 10.365028,
+    "equalised_null_median": 1.095,
+    "equalised_null_p95": 2.638872,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 12,
+    "mean_shift_sd": 0.046538,
+    "abs_log_var_ratio": 0.13375,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 100,
+     "max_mean_diff_in_sd": 2e-06,
+     "max_var_rel_diff": 1e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "DeepCrack train subset, 512 x 512, no flips",
+    "images": 100,
+    "size": "512x512",
+    "preprocessing": "none",
+    "batch_size": 1,
+    "sym_kl": 0.027812,
+    "null_median": 0.005196,
+    "null_p95": 0.015928,
+    "p_value": 0.007496,
+    "equalised": 13.852874,
+    "equalised_null_median": 1.098137,
+    "equalised_null_p95": 2.624362,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 12,
+    "mean_shift_sd": 0.052425,
+    "abs_log_var_ratio": 0.148729,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 100,
+     "max_mean_diff_in_sd": 2e-06,
+     "max_var_rel_diff": 1e-06
+    },
+    "note": ""
+   },
+   {
+    "candidate": "CRACK500 crops subset, native 640 x 360, no flips",
+    "images": 100,
+    "size": "native",
+    "preprocessing": "none",
+    "batch_size": 1,
+    "sym_kl": 0.179933,
+    "null_median": 0.001184,
+    "null_p95": 0.004362,
+    "p_value": 0.0005,
+    "equalised": 134.008657,
+    "equalised_null_median": 1.099988,
+    "equalised_null_p95": 2.910105,
+    "equalised_p_value": 0.0005,
+    "layers_above_null_p95": 13,
+    "mean_shift_sd": 0.129959,
+    "abs_log_var_ratio": 0.341265,
+    "sims": 2000,
+    "torch_cumulative_check": {
+     "forwards": 100,
+     "max_mean_diff_in_sd": 3e-06,
+     "max_var_rel_diff": 1e-06
+    },
+    "note": ""
+   }
+  ],
+  "halves_check": {
+   "halves": [
+    150,
+    150
+   ],
+   "reps": 500,
+   "average_A_vs_average_B_sym_kl": 0.004767,
+   "tests": [
+    {
+     "target": "half B of DeepCrack train (same distribution)",
+     "reject_rate_p_below_0.05": 0.15,
+     "median_p": 0.306847,
+     "equalised_reject_rate_p_below_0.05": 0.164,
+     "equalised_median_p": 0.205147
+    },
+    {
+     "target": "DeepCrack test, flips",
+     "reject_rate_p_below_0.05": 0.814,
+     "median_p": 0.004248,
+     "equalised_reject_rate_p_below_0.05": 0.986,
+     "equalised_median_p": 0.001
+    },
+    {
+     "target": "DeepCrack test, flips + affine",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "CRACK500 crops, flips",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "CRACK500 crops, flips + affine",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "CrackForest, flips",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "CrackForest, flips + affine",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "uniform noise (control)",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    },
+    {
+     "target": "CRACK500 crops subset, native 640 x 360, no flips",
+     "reject_rate_p_below_0.05": 1.0,
+     "median_p": 0.0005,
+     "equalised_reject_rate_p_below_0.05": 1.0,
+     "equalised_median_p": 0.0005
+    }
+   ]
+  }
+ },
+ "charts": [
+  "gap_f1_per_image.png",
+  "bn_fingerprint.png"
+ ]
+}

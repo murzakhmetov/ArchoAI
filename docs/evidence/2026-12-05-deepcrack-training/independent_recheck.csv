@@ -1,0 +1,22 @@
+check,item,value,note
+file,tensors / elements / float32 / int64,84 / 14728850 / 71 / 13,own pickle reader (no torch)
+file,num_batches_tracked values,150000 (all 13),
+file,BatchNorm scale mean / layer means / layer SDs,0.970952 / 0.968908-0.975249 / 0.017122-0.021668,max abs shift 0.020244
+file,trailing bytes after last storage,0,"each storage has an 8-byte element count in front"
+file,main pickle bytes / globals / BINUNICODE strings,137-9744 / 4 / 224,backward hooks pickled as None (torch 2.10 pickles OrderedDict())
+pytorch_sources,num_batches_tracked in batchnorm.py v0.4.0 / v0.4.1 / v1.0.0,absent / present / present,raw.githubusercontent.com pytorch tags
+pytorch_sources,tensor.py hooks written,v0.4.1 self._backward_hooks (None here) / v1.0.0 OrderedDict(),
+steps,whole-epoch solutions and the 90-epoch case,identical to steps_arithmetic.csv,3368 crops at batch 2 is the only known set whose 90-epoch run leaves 150000
+gap_subset,60 train / 60 test photos (default_rng(12345)); pooled F1 InstanceNorm 512 train / test,0.8483 / 0.8640,difference -0.0158
+gap_subset,same at 256,0.8861 / 0.8336,difference +0.0525
+gap_subset,difference of differences (256 minus 512),+0.0683,full sets: +0.0718
+gap_subset,Mann-Whitney per-image F1 p (AUC) at 512 / 256,0.330 (0.448) / 0.035 (0.612),n=60 per set so wider than the full sets
+gap_full,bootstrap 95% interval of train minus test and Mann-Whitney p (second implementation on gap_per_image.csv),512: -0.0049 [-0.0232 +0.0126] p 0.042; 256: +0.0669 [+0.0505 +0.0837] p 5e-6,matches gap_tests.csv
+fingerprint_4_layers,DeepCrack train flips: per-layer distance conv1.1 / conv1.4 / conv2.1 / conv2.4,0.0689 / 0.0156 / 0.0115 / 0.0047,"README: 0.068921 / 0.015605 in bn_fingerprint_layers.csv"
+fingerprint_4_layers,mean of 4 layers: observed / simulated median / p; layer-equalised observed / p,"train 0.0252 / 0.0156 / 0.29; 2.94 / 0.027",1000 simulations
+fingerprint_4_layers,same for DeepCrack test,0.0839 / 0.0100 / 0.001; 7.07 / 0.001,
+fingerprint_4_layers,same for train + test,0.0468 / 0.0137 / 0.051; 3.75 / 0.006,
+fingerprint_4_layers,same for CrackForest (118) and CRACK500 (200 crops seed 7),CFD 0.4472 / 0.0120 / 0.001; 39.75 / 0.001 -- CRACK500 0.4062 / 0.0036 / 0.001; 90.93 / 0.001,
+fingerprint_halves,"DeepCrack train halves (150/150), 300 runs on half A tested against half B: rejected at 5% (mean of 4 layers / layer-equalised), three random splits",0.113 / 0.080; 0.113 / 0.157; 0.147 / 0.123,README (13 layers): 0.150 / 0.164
+fingerprint_halves,same runs tested against DeepCrack test / CRACK500,0.60-0.76 / 1.000,README (13 layers): 0.814-0.986 / 1.000
+fingerprint_batch_size,DeepCrack train 4 layers layer-equalised observed (null 95th pct) p for batch size 1 / 2 / 4,2.88 (2.61) 0.030 / 9.29 (2.29) 0.003 / 26.49 (2.58) 0.003,"batch sizes 2 and 4 rejected (layer 1 variance); 300 simulations, smallest p 0.003"

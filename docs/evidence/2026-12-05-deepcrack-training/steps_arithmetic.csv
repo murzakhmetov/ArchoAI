@@ -1,0 +1,61 @@
+dataset,images,batch_size,batches_per_epoch,epochs_for_150000,whole_epochs,batches_in_90_epochs,90_epoch_run_saves_latest_at_150000,final_latest_of_90_epoch_run,source
+DeepCrack train,300,1,300,500.0,True,27000,False,25000,DeepCrack.zip train_img
+DeepCrack train,300,2,150,1000.0,True,13500,False,12500,DeepCrack.zip train_img
+DeepCrack train,300,3,100,1500.0,True,9000,False,5000,DeepCrack.zip train_img
+DeepCrack train,300,4,75,2000.0,True,6750,False,6250,DeepCrack.zip train_img
+DeepCrack train,300,8,38,3947.368421,False,3420,False,3125,DeepCrack.zip train_img
+DeepCrack train,300,16,19,7894.736842,False,1710,False,1250,DeepCrack.zip train_img
+DeepCrack train + test,537,1,537,279.329609,False,48330,False,45000,DeepCrack.zip train_img + test_img
+DeepCrack train + test,537,2,269,557.620818,False,24210,False,22500,DeepCrack.zip train_img + test_img
+DeepCrack train + test,537,3,179,837.988827,False,16110,False,15000,DeepCrack.zip train_img + test_img
+DeepCrack train + test,537,4,135,1111.111111,False,12150,False,11250,DeepCrack.zip train_img + test_img
+DeepCrack train + test,537,8,68,2205.882353,False,6120,False,5625,DeepCrack.zip train_img + test_img
+DeepCrack train + test,537,16,34,4411.764706,False,3060,False,2500,DeepCrack.zip train_img + test_img
+"CRACK500 photos, train",250,1,250,600.0,True,22500,False,20000,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train",250,2,125,1200.0,True,11250,False,10000,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train",250,3,84,1785.714286,False,7560,False,5000,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train",250,4,63,2380.952381,False,5670,False,5000,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train",250,8,32,4687.5,False,2880,False,2500,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train",250,16,16,9375.0,True,1440,False,1250,"Yang et al. 2019 (FPHBN), the CRACK500 paper"
+"CRACK500 photos, train + val",300,1,300,500.0,True,27000,False,25000,Yang et al. 2019
+"CRACK500 photos, train + val",300,2,150,1000.0,True,13500,False,12500,Yang et al. 2019
+"CRACK500 photos, train + val",300,3,100,1500.0,True,9000,False,5000,Yang et al. 2019
+"CRACK500 photos, train + val",300,4,75,2000.0,True,6750,False,6250,Yang et al. 2019
+"CRACK500 photos, train + val",300,8,38,3947.368421,False,3420,False,3125,Yang et al. 2019
+"CRACK500 photos, train + val",300,16,19,7894.736842,False,1710,False,1250,Yang et al. 2019
+"CRACK500 photos, all",500,1,500,300.0,True,45000,False,45000,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 photos, all",500,2,250,600.0,True,22500,False,22500,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 photos, all",500,3,167,898.203593,False,15030,False,15000,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 photos, all",500,4,125,1200.0,True,11250,False,11250,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 photos, all",500,8,63,2380.952381,False,5670,False,5625,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 photos, all",500,16,32,4687.5,False,2880,False,2500,Yang et al. 2019; CrackDataset ReadMe
+"CRACK500 crops, CrackDataset train",1517,1,1517,98.879367,False,136530,False,135000,CrackDataset crack500/train
+"CRACK500 crops, CrackDataset train",1517,2,759,197.628458,False,68310,False,67500,CrackDataset crack500/train
+"CRACK500 crops, CrackDataset train",1517,3,506,296.442688,False,45540,False,45000,CrackDataset crack500/train
+"CRACK500 crops, CrackDataset train",1517,4,380,394.736842,False,34200,False,33750,CrackDataset crack500/train
+"CRACK500 crops, CrackDataset train",1517,8,190,789.473684,False,17100,False,16875,CrackDataset crack500/train
+"CRACK500 crops, CrackDataset train",1517,16,95,1578.947368,False,8550,False,8125,CrackDataset crack500/train
+"CRACK500 crops, train",1896,1,1896,79.113924,False,170640,True,170000,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train",1896,2,948,158.227848,False,85320,False,85000,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train",1896,3,632,237.341772,False,56880,False,55000,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train",1896,4,474,316.455696,False,42660,False,42500,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train",1896,8,237,632.911392,False,21330,False,21250,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train",1896,16,119,1260.504202,False,10710,False,10625,Yang et al. 2019; = CrackDataset train + val (1517 + 379)
+"CRACK500 crops, train + val",2244,1,2244,66.84492,False,201960,True,200000,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, train + val",2244,2,1122,133.68984,False,100980,False,100000,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, train + val",2244,3,748,200.534759,False,67320,False,65000,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, train + val",2244,4,561,267.379679,False,50490,False,50000,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, train + val",2244,8,281,533.807829,False,25290,False,25000,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, train + val",2244,16,141,1063.829787,False,12690,False,12500,Yang et al. 2019 (1896 + 348)
+"CRACK500 crops, all",3368,1,3368,44.536817,False,303120,True,300000,Yang et al. 2019 (1896 + 348 + 1124)
+"CRACK500 crops, all",3368,2,1684,89.073634,False,151560,True,150000,Yang et al. 2019 (1896 + 348 + 1124)
+"CRACK500 crops, all",3368,3,1123,133.570793,False,101070,False,100000,Yang et al. 2019 (1896 + 348 + 1124)
+"CRACK500 crops, all",3368,4,842,178.147268,False,75780,False,75000,Yang et al. 2019 (1896 + 348 + 1124)
+"CRACK500 crops, all",3368,8,421,356.294537,False,37890,False,37500,Yang et al. 2019 (1896 + 348 + 1124)
+"CRACK500 crops, all",3368,16,211,710.900474,False,18990,False,18750,Yang et al. 2019 (1896 + 348 + 1124)
+CrackForest (CFD),118,1,118,1271.186441,False,10620,False,10000,CrackForest-dataset groundTruth
+CrackForest (CFD),118,2,59,2542.372881,False,5310,False,5000,CrackForest-dataset groundTruth
+CrackForest (CFD),118,3,40,3750.0,True,3600,False,2000,CrackForest-dataset groundTruth
+CrackForest (CFD),118,4,30,5000.0,True,2700,False,2500,CrackForest-dataset groundTruth
+CrackForest (CFD),118,8,15,10000.0,True,1350,False,1250,CrackForest-dataset groundTruth
+CrackForest (CFD),118,16,8,18750.0,True,720,False,625,CrackForest-dataset groundTruth
