@@ -1,0 +1,9 @@
+# CI job "server" (.github/workflows/ci.yml): what `pytest server/tests` needs.
+# Versions follow scripts/scripts/requirements.txt (the -c line); on the Pi these tests run from
+# scripts/scripts/venv. The replicator itself needs only the standard library: the job runs its
+# tests on the bare interpreter before installing this file.
+-c ../../scripts/scripts/requirements.txt
+pytest==9.2.0
+# test_server_api, test_scan_pipeline, test_backup and test_crack_api import it; they skip without a
+# live Pi server (or without torch, see requirements-deepcrack.txt).
+requests

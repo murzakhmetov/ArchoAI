@@ -1,0 +1,19 @@
+# CI job "deepcrack" (.github/workflows/ci.yml): server/tests/test_crack_api.py starts
+# scripts/scripts/main.py (FastAPI + the DeepCrack model) on the CPU and calls it like the web UI.
+# The workflow first installs torch and torchvision as CPU wheels from download.pytorch.org, without
+# their dependencies; naming them here makes pip add those dependencies from PyPI and keep the CPU
+# builds (2.10.0+cpu satisfies torch==2.10.0 of the -c file).
+-c ../../scripts/scripts/requirements.txt
+pytest==9.2.0
+torch
+torchvision
+fastapi
+uvicorn
+python-multipart
+requests
+numpy
+scipy
+Pillow
+imutils
+# Keep the version equal to opencv-python in scripts/scripts/requirements.txt.
+opencv-python-headless==4.13.0.90

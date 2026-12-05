@@ -1,0 +1,16 @@
+# CI job "scanner" (.github/workflows/ci.yml): only what `pytest scripts/scripts/tests` imports, at
+# the versions of scripts/scripts/requirements.txt (the -c line).
+# Left out on purpose: torch/torchvision (no scanner test imports them), depthai (oak_camera.py works
+# without it), lgpio (test_scan_button passes a fake), fastapi/uvicorn, google-genai, python-dotenv.
+-c ../../scripts/scripts/requirements.txt
+pytest==9.2.0
+requests
+numpy
+scipy
+# Draws the Cyrillic status bar (test_camera_view).
+Pillow
+# test_turntable (skips without it).
+pyserial
+# The same OpenCV without the GUI libraries, so the runner needs no libGL. Keep the version equal to
+# opencv-python in scripts/scripts/requirements.txt.
+opencv-python-headless==4.13.0.90

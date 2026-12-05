@@ -1,0 +1,17 @@
+# Keeps the actions of .github/workflows/ci.yml up to date. The workflow pins each action to a commit
+# SHA with the release in a comment; Dependabot changes both together, in one pull request a month,
+# and CI tests that pull request like any other. Only the actions: the Python and Flutter versions
+# of the project are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Propose a release only once it is a week old, so that a broken or hijacked one is found first.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - '*'
