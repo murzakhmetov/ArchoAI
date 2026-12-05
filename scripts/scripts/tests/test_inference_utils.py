@@ -236,5 +236,39 @@ class CrackLabelTests(unittest.TestCase):
         self.assertFalse(any("percentage" in t for t in texts))
 
 
+@unittest.skipIf(iu is None, "imutils, Pillow or scipy is not installed")
+class UploadSizeTests(unittest.TestCase):
+    """capture-11: a huge picture is refused before cv2.imdecode allocates it."""
+
+    def png(self, width, height):
+        from io import BytesIO
+        from PIL import Image
+        out = BytesIO()
+        Image.new("L", (width, height)).save(out, format="PNG")  # blank: tiny file, huge picture
+        return out.getvalue()
+
+    def test_the_limit_is_far_above_a_13_mp_photo_of_the_oak(self):
+        self.assertGreaterEqual(iu.MAX_IMAGE_PIXELS, 40_000_000)
+        iu.check_image_size(4208, 3120)  # 13 MP
+        iu.check_image_size(8000, 6000)  # 48 MP
+
+    def test_more_pixels_than_the_limit_are_refused(self):
+        with self.assertRaises(iu.ImageTooLargeError):
+            iu.check_image_size(10000, 10000)
+
+    def test_the_header_is_read_without_decoding_the_picture(self):
+        iu.check_upload_size(self.png(4000, 3000))
+        with self.assertRaises(iu.ImageTooLargeError):
+            iu.check_upload_size(self.png(9000, 9000))  # 81 MP, a few hundred bytes of PNG
+
+    def test_a_decompression_bomb_is_refused_too(self):
+        with self.assertRaises(iu.ImageTooLargeError):
+            iu.check_upload_size(self.png(20000, 10000))  # 200 MP: Pillow's own error
+
+    def test_bytes_that_are_no_image_are_left_to_the_decoder(self):
+        iu.check_upload_size(b"not an image")
+        iu.check_upload_size(b"")
+
+
 if __name__ == "__main__":
     unittest.main()

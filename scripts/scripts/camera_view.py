@@ -17,6 +17,9 @@ import cv2
 import numpy as np
 
 WINDOW = "ArchoAI camera"
+LOST_AFTER_SECONDS = 1.0  # reads that fail for this long mean the camera is gone
+CAMERA_LOST = "Camera lost: reconnect it and restart the scanner"
+CAMERA_BACK = "Camera is back"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_DIR = os.path.dirname(FONT)
 
@@ -54,6 +57,7 @@ class CameraView:
         self._keys = []
         self._window_open = False
         self._font = None
+        self._failing_since = None  # when the reads started to fail (time.monotonic()), or None
         if show:
             self._open_window()
 
@@ -99,8 +103,20 @@ class CameraView:
         if ok and frame is not None:
             with self._lock:
                 self._frame, self._frame_time = frame, time.monotonic()
-        elif not self._window_open:
-            time.sleep(0.03)
+                if self._failing_since is not None and self._status == CAMERA_LOST:
+                    self._status = CAMERA_BACK
+            self._failing_since = None
+        else:
+            now = time.monotonic()
+            if self._failing_since is None:
+                self._failing_since = now
+            elif now - self._failing_since >= LOST_AFTER_SECONDS:
+                with self._lock:
+                    if self._status != CAMERA_LOST:  # said once: a frozen picture needs a message
+                        self._status = CAMERA_LOST
+                        print(f"\n{CAMERA_LOST}", flush=True)
+            if not self._window_open:
+                time.sleep(0.03)
         if not self._window_open:
             return
         try:

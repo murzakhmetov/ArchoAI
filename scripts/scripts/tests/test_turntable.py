@@ -35,8 +35,9 @@ def firmware_steps(text, steps_per_turn):
 class FakeFirmware(threading.Thread):
     """Speaks the firmware protocol on the master side of a pty."""
 
-    def __init__(self, banner=True, steps=200, silent=False):
+    def __init__(self, banner=True, steps=200, silent=False, reset_on_rot=False):
         super().__init__(daemon=True)
+        self.reset_on_rot = reset_on_rot
         self.master, slave = os.openpty()
         tty.setraw(slave)
         self.port = os.ttyname(slave)
@@ -68,6 +69,8 @@ class FakeFirmware(threading.Thread):
                 name, _, arg = command.partition(" ")
                 if name == "PING":
                     self.send(f"ARCHOAI-TURNTABLE 1 steps={self.steps}")
+                elif name == "ROT" and self.reset_on_rot:
+                    self.send(f"ARCHOAI-TURNTABLE 1 steps={self.steps}")  # the Uno reset in the middle of the move
                 elif name == "ROT":
                     self.send(f"OK ROT {arg}" if arg else "ERR ROT needs degrees")
                 elif name == "STEPS":
@@ -113,6 +116,12 @@ class TurntableProtocolTests(unittest.TestCase):
         self.assertEqual(table.rotate(60), "OK ROT 60")
         self.assertEqual(table.rotate(-12.5), "OK ROT -12.5")
         self.assertEqual([c for c in firmware.received if c.startswith("ROT")], ["ROT 60", "ROT -12.5"])
+
+    def test_a_reset_during_a_move_is_an_error(self):
+        # capture-7: the banner printed after a reset must not count as "the move is finished"
+        _, table = self.connect(reset_on_rot=True)
+        with self.assertRaisesRegex(RuntimeError, "unexpected answer.*reset"):
+            table.rotate(60)
 
     def test_six_steps_of_sixty_degrees_make_one_turn(self):
         firmware, table = self.connect()

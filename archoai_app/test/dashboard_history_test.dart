@@ -236,4 +236,44 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
+
+  // app-16: the Supabase stream builder keeps every row it has seen, so the
+  // screen opens a fresh stream every 30 minutes and closes the old one.
+  group('a long-open realtime stream (app-16)', () {
+    testWidgets('is replaced by a fresh one every 30 minutes, history and live updates stay', (tester) async {
+      _tallScreen(tester);
+      final now = DateTime.now();
+      final rows = [for (var i = 0; i < 5; i++) _reading(i, now.subtract(Duration(minutes: 5 - i)))];
+      final spike = _Spike(rows);
+      await tester.pumpWidget(_dashboard(spike));
+      await tester.pump();
+      await tester.pump();
+      expect(spike.streams, hasLength(1));
+      expect(spike.streams.first.hasListener, isTrue);
+
+      for (var i = 0; i < 29; i++) {
+        await tester.pump(const Duration(minutes: 1));
+      }
+      expect(spike.streams, hasLength(1), reason: 'not before 30 minutes');
+
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(minutes: 1));
+      }
+      expect(spike.streams, hasLength(2));
+      expect(spike.streams.first.hasListener, isFalse, reason: 'the old stream is cancelled');
+      expect(spike.streams.last.hasListener, isTrue);
+      expect(_pointCount(tester), '5', reason: 'the history is the screen\'s own');
+
+      // A row on the new stream still arrives.
+      spike.streams.last.add([_reading(99, DateTime.now()).toJson()..['id'] = 99]);
+      await tester.pump();
+      await tester.pump();
+      expect(_pointCount(tester), '6');
+
+      await tester.pumpWidget(const SizedBox());
+      final count = spike.streams.length;
+      await tester.pump(const Duration(hours: 2));
+      expect(spike.streams, hasLength(count), reason: 'nothing runs after the screen is gone');
+    });
+  });
 }

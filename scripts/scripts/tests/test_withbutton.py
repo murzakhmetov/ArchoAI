@@ -88,7 +88,12 @@ def load_pipeline(name, env, up):
     sys.modules is restored afterwards."""
     genai_types = stub("google.genai.types", GenerateContentConfig=lambda **options: options,
                        Part=types.SimpleNamespace(from_bytes=lambda data, mime_type: None))
-    genai = stub("google.genai", types=genai_types, Client=lambda api_key=None: None)
+    def client(api_key=None):  # the real client refuses to start without a key
+        if api_key is None:
+            raise ValueError("Missing key inputs argument!")
+        return types.SimpleNamespace(api_key=api_key)
+
+    genai = stub("google.genai", types=genai_types, Client=client)
     stubs = {"torch": stub("torch"), "google": stub("google", genai=genai), "google.genai": genai,
              "google.genai.types": genai_types, "dotenv": stub("dotenv", load_dotenv=lambda *args, **kwargs: False),
              "util.inference_utils": stub("util.inference_utils", create_model=lambda params: None, inference=None),
@@ -215,6 +220,24 @@ class TripoTaskInRowTests(unittest.TestCase):
                 row = net.rows[0][1]
                 self.assertNotIn("tripo_task_id", row)
                 self.assertEqual(row["status"], "pending")
+
+
+class NoGeminiKeyTests(unittest.TestCase):
+    """capture-6: a missing GEMINI_API_KEY must not stop the scanner from starting."""
+
+    def test_the_scripts_start_without_a_key_and_the_analysis_says_why(self):
+        for name in SCRIPTS:
+            with self.subTest(name):
+                pipeline = load_pipeline(name, ONE_SERVER, up={PI})  # no GEMINI_API_KEY in the environment
+                self.assertIsNone(pipeline.client)
+                with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"), contextlib.redirect_stdout(io.StringIO()):
+                    pipeline.analyze_artifact_with_gemini(b"\xff\xd8\xff photo")
+
+    def test_a_key_still_makes_a_client(self):
+        for name in SCRIPTS:
+            with self.subTest(name):
+                pipeline = load_pipeline(name, dict(ONE_SERVER, GEMINI_API_KEY="test-key"), up={PI})
+                self.assertEqual(pipeline.client.api_key, "test-key")
 
 
 if __name__ == "__main__":

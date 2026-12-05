@@ -150,7 +150,7 @@ must_fail "authenticated cannot TRUNCATE model_files" \
 
 echo "--- model_files and RPCs"
 ok_rows   "anon cannot attach a file to an artifact, and cannot read model_files" \
-  "begin; $OBJ ('models-01','smoke-reg.glb','{\"size\":24,\"mimetype\":\"model/gltf-binary\"}'); do \$\$ declare a uuid; begin insert into public.artifacts(name) values ('smoke-a') returning id into a; set local role anon; perform public.register_model_file('models-01','smoke-reg.glb', a); if (select count(*) from public.model_files) <> 0 then raise exception 'anon can read model_files'; end if; reset role; if (select artifact_id from public.model_files where object_path='smoke-reg.glb') is not null then raise exception 'anon attached a file to an artifact'; end if; end \$\$; rollback;"
+  "begin; $OBJ ('models-01','smoke-reg.glb','{\"size\":24,\"mimetype\":\"model/gltf-binary\"}'); do \$\$ declare a uuid; begin insert into public.artifacts(name) values ('smoke-a') returning id into a; set local role anon; perform public.register_model_file('models-01','smoke-reg.glb', a); begin if (select count(*) from public.model_files) <> 0 then raise exception 'anon can read model_files'; end if; exception when insufficient_privilege then null; end; reset role; if (select artifact_id from public.model_files where object_path='smoke-reg.glb') is not null then raise exception 'anon attached a file to an artifact'; end if; end \$\$; rollback;"
 ok_rows   "a recorded file is never re-pointed to another artifact" \
   "begin; $OBJ ('models-01','smoke-repoint.glb','{\"size\":24}'); do \$\$ declare a uuid; b uuid; r uuid; begin insert into public.artifacts(name) values ('smoke-a') returning id into a; insert into public.artifacts(name) values ('smoke-b') returning id into b; perform public.register_model_file('models-01','smoke-repoint.glb', a); perform public.register_model_file('models-01','smoke-repoint.glb', b); select artifact_id into r from public.model_files where object_path='smoke-repoint.glb'; if r is distinct from a then raise exception 're-pointed'; end if; end \$\$; rollback;"
 ok_rows   "anon can ask which batch to use" \
@@ -175,5 +175,62 @@ must_fail "anon cannot read usage numbers" \
   "begin; set local role anon; select * from public.model_storage_usage(); rollback;" "permission denied"
 must_fail "anon cannot link files" \
   "begin; set local role anon; select public.link_model_files(); rollback;" "permission denied"
+
+BOX="insert into public.box_data(temperature,humidity) values"
+echo "--- box_data (anon = the Box ESP32 with the public key; 20261203000003)"
+ok_rows   "anon inserts a valid Box reading" \
+  "begin; set local role anon; $BOX (22.5,48) returning id; rollback;" '"id"'
+must_fail "anon Box humidity 101 is refused" \
+  "begin; set local role anon; $BOX (22.5,101); rollback;" "row-level security"
+must_fail "anon Box temperature -41 is refused" \
+  "begin; set local role anon; $BOX (-41,40); rollback;" "row-level security"
+must_fail "anon cannot set created_at on box_data" \
+  "begin; set local role anon; insert into public.box_data(temperature,humidity,created_at) values (22,40,'2100-01-01'); rollback;" "permission denied"
+must_fail "anon cannot set id on box_data" \
+  "begin; set local role anon; insert into public.box_data(id,temperature,humidity) values (999999,22,40); rollback;" "permission denied"
+must_fail "anon Box rate limit: a second insert within 2 s is refused" \
+  "begin; set local role anon; $BOX (22,40); $BOX (22,41); rollback;" "at most one anonymous insert"
+ok_rows   "a future-dated Box row cannot lock the Box out" \
+  "begin; insert into public.box_data(temperature,humidity,created_at) values (22,40,'2100-01-01'); set local role anon; $BOX (22,40) returning id; rollback;" '"id"'
+must_fail "signed-in users cannot insert box_data" \
+  "begin; set local role authenticated; $BOX (22,40); rollback;" "permission denied"
+ok_rows   "signed-in users read box_data (the app's BOX tab)" \
+  "begin; $BOX (22,40); set local role authenticated; select count(*) as n from public.box_data; rollback;" '"n": *[1-9]'
+ok_rows   "anon reads box_data" \
+  "begin; $BOX (22,40); set local role anon; select count(*) as n from public.box_data; rollback;" '"n": *[1-9]'
+must_fail "anon cannot update box_data" \
+  "begin; set local role anon; update public.box_data set humidity = 1; rollback;" "permission denied"
+must_fail "anon cannot delete box_data" \
+  "begin; set local role anon; delete from public.box_data; rollback;" "permission denied"
+must_fail "anon cannot TRUNCATE box_data" \
+  "begin; set local role anon; truncate public.box_data; rollback;" "permission denied"
+
+echo "--- artifact_locations (the phone's GPS position)"
+# What supabase_flutter's upsert(onConflict: 'artifact_id').select(...) sends through PostgREST.
+UP="insert into public.artifact_locations(artifact_id,latitude,longitude,accuracy) select id, 51.23, 51.37, 8 from public.artifacts where name = 'loc-a' on conflict (artifact_id) do update set artifact_id = excluded.artifact_id, latitude = excluded.latitude, longitude = excluded.longitude, accuracy = excluded.accuracy returning artifact_id, latitude, longitude, accuracy, updated_at"
+ok_rows   "signed-in users upsert a location twice (insert, then update) like the app" \
+  "begin; insert into public.artifacts(name) values ('loc-a'); set local role authenticated; $UP; $UP; select count(*) as n, max(latitude) as lat from public.artifact_locations; rollback;" '"n": *1'
+must_fail "anon cannot read locations" \
+  "begin; set local role anon; select * from public.artifact_locations; rollback;" "permission denied"
+must_fail "anon cannot write locations" \
+  "begin; insert into public.artifacts(name) values ('loc-a'); set local role anon; $UP; rollback;" "permission denied"
+must_fail "latitude 91 is refused" \
+  "begin; insert into public.artifacts(name) values ('loc-a'); set local role authenticated; insert into public.artifact_locations(artifact_id,latitude,longitude) select id, 91, 0 from public.artifacts where name='loc-a'; rollback;" "artifact_locations_latitude_check|check constraint"
+must_fail "signed-in users cannot set updated_at (the database sets it)" \
+  "begin; insert into public.artifacts(name) values ('loc-a'); set local role authenticated; insert into public.artifact_locations(artifact_id,latitude,longitude,updated_at) select id, 1, 1, '2000-01-01' from public.artifacts where name='loc-a'; rollback;" "permission denied"
+ok_rows   "deleting the artifact deletes its location" \
+  "begin; insert into public.artifacts(name) values ('loc-a'); insert into public.artifact_locations(artifact_id,latitude,longitude) select id, 1, 1 from public.artifacts where name='loc-a'; delete from public.artifacts where name='loc-a'; select count(*) as n from public.artifact_locations; rollback;" '"n": *0'
+
+echo "--- artifacts constraints (turntable photos, OAK-D dimensions) and realtime"
+must_fail "more than 36 angle photos are refused" \
+  "begin; insert into public.artifacts(name, photo_urls) values ('p', array_fill('x'::text, array[37])); rollback;" "artifacts_photo_urls_count_check"
+must_fail "a dimension of 0 mm is refused" \
+  "begin; insert into public.artifacts(name, height_mm) values ('d', 0); rollback;" "artifacts_dimensions_range_check"
+ok_rows   "dimensions may stay empty (webcam scans)" \
+  "begin; insert into public.artifacts(name) values ('d') returning id; rollback;" '"id"'
+must_fail "an unknown status is refused" \
+  "begin; insert into public.artifacts(name, status) values ('s', 'scanning'); rollback;" "artifacts_status_check"
+ok_rows   "sensor_data and artifacts are in the realtime publication, box_data is not" \
+  "select (bool_or(tablename='artifacts') and bool_or(tablename='sensor_data') and not bool_or(tablename='box_data')) as ok from pg_publication_tables where pubname='supabase_realtime' and schemaname='public';" '"ok": *true'
 
 exit $fail

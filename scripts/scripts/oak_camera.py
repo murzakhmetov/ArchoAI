@@ -39,6 +39,8 @@ class Shot:
     depth: np.ndarray       # uint16 mm, DEPTH_SIZE, 0 = unknown
     intrinsics: np.ndarray  # 3 x 3 colour camera matrix at DEPTH_SIZE
     up: np.ndarray          # unit vector, camera coordinates (x right, y down, z forward)
+    depth_stale: bool = False  # no depth frame arrived after the photo: depth is older than the view
+    up_assumed: bool = False   # the IMU is present but gave no reading: "up" is a guess
 
 
 def oak_available():
@@ -230,7 +232,9 @@ class OakCamera:
         return up_from_accelerometer(mean, self._imu_to_camera)
 
     def averaged_depth(self, after, frames=DEPTH_FRAMES, timeout=3.0):
-        """Median of the first ``frames`` depth frames received after ``after`` (time.monotonic())."""
+        """(depth, stale): the median of the first ``frames`` depth frames received after ``after``
+        (time.monotonic()). stale is True when none arrived in time and older frames (or zeros) are
+        returned instead: they may show the table before the last turn."""
         deadline = time.monotonic() + timeout
         while True:
             self._pump()
@@ -239,10 +243,11 @@ class OakCamera:
             if len(fresh) >= frames or time.monotonic() > deadline:
                 break
             time.sleep(0.03)
-        if not fresh:
+        stale = not fresh
+        if stale:
             with self._lock:
                 fresh = [f for _, f in list(self._depths)[-frames:]]
-        return median_depth(fresh) if fresh else np.zeros(DEPTH_SIZE[::-1], np.uint16)
+        return (median_depth(fresh) if fresh else np.zeros(DEPTH_SIZE[::-1], np.uint16)), stale
 
     # --- focus and exposure --------------------------------------------------------------------------
 
@@ -362,7 +367,15 @@ class OakCamera:
         """A 13 MP photo with the depth (median of the next frames) and "up" at that moment."""
         start = time.monotonic()
         jpeg = self.still()
-        depth = self.averaged_depth(after=start)
+        depth, stale = self.averaged_depth(after=start)
         up = self.up()
+        # Without an IMU at all the camera is assumed level (as before); an IMU that is there but
+        # silent is a fault: the size of this view is then not trusted (see scan_views.prepare).
+        assumed = up is None and self._q_imu is not None
+        if stale:
+            print("  WARNING: no new depth frame after the photo: this view gets no size.")
+        if assumed:
+            print("  WARNING: the IMU gave no reading: this view gets no size.")
         return Shot(jpeg=jpeg, depth=depth, intrinsics=self.intrinsics.copy(),
-                    up=up if up is not None else np.array([0.0, -1.0, 0.0]))
+                    up=up if up is not None else np.array([0.0, -1.0, 0.0]),
+                    depth_stale=stale, up_assumed=assumed)

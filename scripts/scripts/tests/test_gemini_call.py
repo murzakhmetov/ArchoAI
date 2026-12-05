@@ -155,7 +155,7 @@ def load_pipeline(name, answer):
     saved = {module: sys.modules.get(module) for module in [*stubs, name]}
     sys.modules.update(stubs)
     sys.modules.pop(name, None)
-    env = {"SUPABASE_URL": "http://pi.lan:54321", "SUPABASE_KEY": "sb_publishable_test"}
+    env = {"SUPABASE_URL": "http://pi.lan:54321", "SUPABASE_KEY": "sb_publishable_test", "GEMINI_API_KEY": "test-key"}
     try:
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
             return importlib.import_module(name)

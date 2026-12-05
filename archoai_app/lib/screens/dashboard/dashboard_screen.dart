@@ -31,6 +31,9 @@ bool isDeviceOnline(DateTime? latest, {DateTime? now}) {
   return age >= -_clockSkewTolerance && age < _deviceOnlineThreshold;
 }
 
+/// How often the realtime stream of the SPIKE readings is opened afresh.
+const Duration streamRefreshInterval = Duration(minutes: 30);
+
 /// Spike: the ESP32 monitor (air and soil, Supabase). Box: the ESP32 with fans
 /// (readings in Supabase, fan control in Firebase).
 enum DashboardTab { spike, box }
@@ -69,6 +72,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String? _error;
   StreamSubscription<List<Map<String, dynamic>>>? _sensorSubscription;
   Timer? _clockTimer;
+  Timer? _streamRefreshTimer;
   Timer? _resubscribeTimer;
   Timer? _retryTimer;
   bool _pollingLatest = false;
@@ -86,11 +90,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {});
       _pollLatestIfStale();
     });
+    // The Supabase stream builder keeps every row it has seen (and sorts them
+    // all on each insert), so a stream left open for days grows without end.
+    // Opening a fresh one now and then drops that list; the screen's own
+    // history is kept.
+    _streamRefreshTimer = Timer.periodic(streamRefreshInterval, (_) {
+      if (mounted && _sensorSubscription != null && !_loadingNow && _resubscribeTimer == null) {
+        _setupRealtimeStream();
+      }
+    });
   }
 
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _streamRefreshTimer?.cancel();
     _resubscribeTimer?.cancel();
     _retryTimer?.cancel();
     _sensorSubscription?.cancel();

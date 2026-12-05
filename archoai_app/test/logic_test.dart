@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:archoai_app/config/app_colors.dart';
+import 'package:archoai_app/config/localization.dart';
 import 'package:archoai_app/models/sensor_data.dart';
 import 'package:archoai_app/models/sensor_metric.dart';
 import 'package:archoai_app/screens/dashboard/dashboard_screen.dart';
@@ -14,6 +16,24 @@ SensorData _reading({double t = 22, double h = 45, double a = 400}) => SensorDat
     );
 
 void main() {
+  group('conditionColor (contract-12)', () {
+    test('Poor and Broken warn amber, Critical red, Not analyzed grey, the rest mint', () {
+      expect(conditionColor('Poor'), AppColors.amber);
+      expect(conditionColor('broken, in pieces'), AppColors.amber);
+      expect(conditionColor('Critical'), AppColors.red);
+      expect(conditionColor('CRITICAL - poor'), AppColors.red);
+      expect(conditionColor('Not analyzed'), AppColors.textSecondary);
+      expect(conditionColor('Good'), AppColors.mint);
+      expect(conditionColor('Stable'), AppColors.mint);
+      expect(conditionColor(''), AppColors.mint);
+    });
+
+    test('Critical and Not analyzed have Russian names', () {
+      expect(RuStrings().translate('Critical'), 'Критическое');
+      expect(RuStrings().translate('Not analyzed'), 'Не проанализировано');
+    });
+  });
+
   group('SensorData.fromJson', () {
     test('parses a full row and accepts ints for the numeric fields', () {
       final data = SensorData.fromJson({

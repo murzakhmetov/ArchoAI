@@ -52,6 +52,26 @@ void main() {
       expect(ArtifactLocation.fromJson({'artifact_id': 'a1', 'latitude': 1, 'longitude': 1, 'accuracy': -3})!.accuracy, isNull);
     });
 
+    test('an accuracy the database would refuse is dropped (contract-13)', () {
+      ArtifactLocation at(double? accuracy) =>
+          ArtifactLocation(artifactId: 'a1', latitude: 1, longitude: 2, accuracy: accuracy);
+      expect(at(12.5).toUpsertJson()['accuracy'], 12.5);
+      expect(at(0).toUpsertJson()['accuracy'], 0);
+      expect(at(100000).toUpsertJson()['accuracy'], 100000);
+      expect(at(-1).toUpsertJson()['accuracy'], isNull);
+      expect(at(double.nan).toUpsertJson()['accuracy'], isNull);
+      expect(at(double.infinity).toUpsertJson()['accuracy'], isNull);
+      expect(at(150000).toUpsertJson()['accuracy'], isNull);
+      expect(at(null).toUpsertJson()['accuracy'], isNull);
+
+      Map<String, dynamic> row(Object? accuracy, [Object? lat = 1]) =>
+          {'artifact_id': 'a1', 'latitude': lat, 'longitude': 2, 'accuracy': accuracy};
+      expect(ArtifactLocation.fromJson(row(150000))!.accuracy, isNull);
+      expect(ArtifactLocation.fromJson(row('NaN'))!.accuracy, isNull);
+      expect(ArtifactLocation.fromJson(row(12.5))!.accuracy, 12.5);
+      expect(ArtifactLocation.fromJson(row(5, 'NaN')), isNull, reason: 'NaN is not a position');
+    });
+
     test('shows coordinates and opens the map at them', () {
       expect(_loc.coordinatesText, '43.23890, 76.88970');
       expect(_loc.mapsUri.host, 'www.google.com');

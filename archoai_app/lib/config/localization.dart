@@ -244,6 +244,8 @@ class RuStrings extends AppStrings {
       'Poor': 'Плохое',
       'Stable': 'Стабильное',
       'Broken': 'Повреждено',
+      'Critical': 'Критическое',
+      'Not analyzed': 'Не проанализировано',
       'Storage': 'Хранилище',
       'Exhibition': 'Выставка',
       'Restoration': 'Реставрация',

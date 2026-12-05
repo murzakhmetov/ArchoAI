@@ -17,6 +17,33 @@ class ImageDecodeError(ValueError):
     """The uploaded bytes are not a decodable image."""
 
 
+class ImageTooLargeError(ValueError):
+    """The uploaded image has more pixels than the Pi can decode safely."""
+
+
+# A 13 MP photo of the OAK-D is 13e6 pixels: 50 MP leaves room, a decompression bomb (a small file
+# that decodes to gigabytes) is far above it.
+MAX_IMAGE_PIXELS = 50_000_000
+
+
+def check_image_size(width, height):
+    """Raises ImageTooLargeError above MAX_IMAGE_PIXELS."""
+    if width * height > MAX_IMAGE_PIXELS:
+        raise ImageTooLargeError(f"{width} x {height} pixels is more than {MAX_IMAGE_PIXELS // 1_000_000} MP")
+
+
+def check_upload_size(data):
+    """Reads only the header of an image (Pillow) and refuses a huge picture before cv2.imdecode
+    allocates it. Bytes that Pillow cannot read are left to the decoder (it answers 415)."""
+    try:
+        size = Image.open(BytesIO(data)).size
+    except Image.DecompressionBombError as exc:
+        raise ImageTooLargeError(str(exc)) from None
+    except Exception:
+        return
+    check_image_size(*size)
+
+
 # --- БЕЗОПАСНЫЙ ИСПРАВЛЕННЫЙ АЛГОРИТМ РАЗМЕТКИ КОНТУРОВ ---
 
 def midpoint(ptA, ptB):

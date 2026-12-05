@@ -55,11 +55,19 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
     try {
       final file = File(path);
       if (await file.exists()) {
-        final bytes = await file.readAsBytes();
-        final base64 = base64Encode(bytes);
+        // A small model is inlined (the proven path). A big one is handed to
+        // the viewer as a file:// link: a base64 copy of tens of MB can leave
+        // the WebView white or get the app killed on a mid-range phone.
+        final String source;
+        if (inlineLocalModel(await file.length())) {
+          final bytes = await file.readAsBytes();
+          source = 'data:model/gltf-binary;base64,${base64Encode(bytes)}';
+        } else {
+          source = localModelFileUri(path);
+        }
         if (mounted) {
           setState(() {
-            _base64Model = 'data:model/gltf-binary;base64,$base64';
+            _base64Model = source;
             _isLoadingLocal = false;
           });
         }

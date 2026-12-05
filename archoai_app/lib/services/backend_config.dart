@@ -264,3 +264,20 @@ Future<BackendEndpoint> selectEndpoint(
       return config.primary;
   }
 }
+
+/// The server a failed sign-in may move to: the other server, only while Auto
+/// is on, only over HTTPS (a plain-HTTP local address can belong to anybody on
+/// another network, so the password never goes there on its own), and not
+/// while a switch is running. Null otherwise. Whether it answers is checked by
+/// the caller.
+BackendEndpoint? failoverCandidate(
+  BackendConfig config,
+  BackendEndpoint? active,
+  ServerChoice choice, {
+  bool busy = false,
+}) {
+  final other = active == null ? null : config.otherThan(active);
+  if (other == null || choice != ServerChoice.auto || busy) return null;
+  if (other.uri.scheme != 'https') return null;
+  return other;
+}

@@ -2,12 +2,12 @@
 from typing import Union
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from util.inference_utils import inference, create_model, ImageDecodeError
+from util.inference_utils import inference, create_model, ImageDecodeError, ImageTooLargeError, check_upload_size
 from typing import List, Optional
 from pydantic import BaseModel
 from fastapi import UploadFile, File
 import io
-from starlette.responses import StreamingResponse
+from starlette.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import numpy as np
 import cv2
@@ -45,13 +45,6 @@ class Parameters(BaseModel):
 
 app = FastAPI()
 origins = ["*"]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=False,  # a wildcard origin must not be combined with credentials
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 @app.get("/")
 def read_root():
@@ -70,6 +63,34 @@ def from_image_to_bytes(img):
     return decoded
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024  # form fields and boundaries around the file
+
+
+@app.middleware("http")
+async def refuse_oversized_bodies(request, call_next):
+    """Starlette spools a whole multipart body (to the SD card past 1 MB) before predict() runs, so
+    the size is checked from the Content-Length header first."""
+    if request.method == "POST" and request.url.path.startswith("/predict/"):
+        try:
+            length = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            length = 0
+        if length > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES:
+            return JSONResponse(status_code=413,
+                                content={"detail": f"Image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"})
+    return await call_next(request)
+
+
+# Added after the size check: the last middleware added is the outermost, so the 413 above also
+# carries the CORS headers (a browser then shows the error instead of a blocked request).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=False,  # a wildcard origin must not be combined with credentials
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # inference() does not convert units: it only prints the unit next to the measured length and
 # width with cv2.putText, which can draw ASCII only. The web UI lets the user type any unit, so
 # common Cyrillic / Greek spellings are mapped to ASCII first, and then any short Latin label
@@ -126,9 +147,12 @@ def predict(dim:str, unit:str, file: UploadFile = File(...)):
     if len(bytesImg) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail=f"Image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
     try:
+        check_upload_size(bytesImg)  # before the decoder allocates a huge picture
         with _inference_lock:
             model = get_model()  # inside the lock: two first requests must not both load the checkpoint
             predicted_cntr, visuals = inference(model, bytesImg, (width, height), unit) # Outputs Predicted Masks
+    except ImageTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=f"Image is too large: {exc}") from exc
     except ImageDecodeError as exc:
         raise HTTPException(status_code=415, detail="The uploaded file is not a decodable image") from exc
 

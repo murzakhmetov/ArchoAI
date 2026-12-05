@@ -46,6 +46,22 @@ services() {
   return 0
 }
 
+clock() {
+  # sensor_data, box_data and scanner rows are stamped with this Pi's clock: without network time (no RTC
+  # battery, a classroom without internet) the readings get a wrong date and the app's 24 h window is empty.
+  command -v timedatectl >/dev/null || skip "timedatectl is not installed"
+  local synced
+  synced="$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" || skip "timedatectl cannot tell (no systemd?)"
+  [ -n "$synced" ] || skip "timedatectl does not report NTPSynchronized"
+  if [ "$synced" = yes ]; then
+    echo "clock synchronised with network time: $(date -u '+%Y-%m-%d %H:%M UTC')"
+    return 0
+  fi
+  echo "the clock is not synchronised with network time (it says $(date -u '+%Y-%m-%d %H:%M UTC')): new readings and artifacts get this date."
+  echo "Fix the time before a demo: sudo timedatectl set-ntp true (needs internet), or sudo date -s 'YYYY-MM-DD HH:MM:SS'."
+  return 1
+}
+
 camera() {
   "$PY" - "$REPO" <<'EOF'
 import os, sys, cv2
@@ -70,10 +86,10 @@ if oak_available():  # the turntable scanner prefers the OAK-D Lite: one colour 
         while time.monotonic() - start < 10 and (frame is None or time.monotonic() - start < 3):
             ok, latest = cam.read()  # 3 s: the stereo cameras settle their exposure
             frame = latest if ok else frame
-        depth = cam.averaged_depth(after=time.monotonic(), frames=3)
+        depth, stale = cam.averaged_depth(after=time.monotonic(), frames=3)  # stale: no new depth frame arrived
     finally:
         cam.release()
-    ok = frame is not None and depth is not None and (depth > 0).mean() > 0.01
+    ok = frame is not None and not stale and (depth > 0).mean() > 0.01
     print(f"OAK-D Lite: {frame.shape[1]}x{frame.shape[0]} colour, depth {100 * (depth > 0).mean():.0f}% valid, USB {cam.usb_speed}"
           if ok else "OAK-D Lite gave no picture or no depth")
     sys.exit(0 if ok else 1)
@@ -125,6 +141,19 @@ esp32() {
   fi
 }
 
+box_fans() {
+  [ -n "${QUICK:-}" ] && skip "QUICK=1"
+  [ -f "$REPO/box_fans/box_fans.ino" ] || { echo "box_fans/box_fans.ino is missing"; return 1; }
+  command -v arduino-cli >/dev/null && arduino-cli core list 2>/dev/null | grep -q '^esp32:esp32' \
+    || skip "the arduino-cli ESP32 core is not installed"
+  local sketch="$LOGS/box_fans" status=0 secrets="$REPO/box_fans/secrets.h"
+  [ -f "$secrets" ] || secrets="$REPO/box_fans/secrets.example.h"   # a compile needs no real Wi-Fi data
+  mkdir -p "$sketch" && cp "$REPO/box_fans/box_fans.ino" "$sketch/box_fans.ino" && cp "$secrets" "$sketch/secrets.h"
+  arduino-cli compile --fqbn esp32:esp32:esp32 "$sketch" || status=$?
+  rm -f "$sketch/secrets.h"   # the logs folder stays and may be shared: no Wi-Fi password in it
+  return "$status"
+}
+
 turntable_firmware() {
   [ -x "$HOME/.local/opt/platformio-venv/bin/pio" ] || skip "PlatformIO is not installed"
   bash "$REPO/turntable/flash.sh" build
@@ -132,6 +161,7 @@ turntable_firmware() {
 
 echo "ArchoAI system check ($(date '+%Y-%m-%d %H:%M')), logs in $LOGS"
 step "server services and network exposure"       services
+step "clock (network time)"                        clock
 step "camera"                                      camera
 step "python unit tests (scripts)"                 suite "$REPO/scripts/scripts/tests" "test*.py"
 step "server API: ESP32, scanner and app contracts" suite "$REPO/server/tests" test_server_api.py
@@ -145,6 +175,7 @@ step "web UI (web-deepcrack)"                      web_ui
 step "mobile app: analyze + unit tests"            flutter_checks
 step "mobile app end to end on the Pi server"      app_e2e
 step "ESP32 firmware compiles (monitoring.cpp)"    esp32
+step "Box fans firmware compiles (box_fans.ino)"   box_fans
 step "turntable firmware compiles (Arduino Uno)" turntable_firmware
 
 echo

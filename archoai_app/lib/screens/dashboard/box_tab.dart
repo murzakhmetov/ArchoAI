@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:intl/intl.dart';
 
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/box_data.dart';
 import '../../services/box_readings_service.dart';
+import '../../services/backend_service.dart';
 import '../../services/box_service.dart';
 import '../../services/redact.dart';
 import '../../widgets/fan_control_card.dart';
@@ -16,6 +18,34 @@ const Duration _pollInterval = Duration(seconds: 3);
 const Duration _readingsTimeout = Duration(seconds: 10);
 const int _historyLimit = 100;
 const int _sparklinePoints = 20;
+
+/// A reading older than this is no longer "now": the Box posts every few
+/// seconds, so a minute without news means it is off or has no network.
+const Duration _readingStaleAfter = Duration(seconds: 60);
+
+/// True when [createdAt] is too old to show as the current value. A time in
+/// the future (the phone clock runs behind the server's) counts as fresh.
+bool boxReadingIsStale(DateTime createdAt, {DateTime? now}) =>
+    (now ?? DateTime.now()).difference(createdAt) > _readingStaleAfter;
+
+/// The line shown under a stale reading, or null while it is fresh. Same
+/// wording as the SPIKE tab; a reading from another day also names the date.
+String? boxStaleLabel(DateTime createdAt, {DateTime? now}) {
+  final at = now ?? DateTime.now();
+  if (!boxReadingIsStale(createdAt, now: at)) return null;
+  final age = at.difference(createdAt);
+  final String when;
+  if (age.inMinutes < 60) {
+    when = 'Обновлено ${age.inMinutes} мин назад';
+  } else {
+    final local = createdAt.toLocal();
+    final sameDay = local.year == at.year && local.month == at.month && local.day == at.day;
+    when = sameDay
+        ? 'Обновлено в ${DateFormat('HH:mm').format(local)}'
+        : 'Обновлено ${DateFormat('dd.MM').format(local)} в ${DateFormat('HH:mm').format(local)}';
+  }
+  return 'Нет свежих данных. $when';
+}
 
 /// The "Box" tab: air temperature and humidity of the Box ESP32 (Supabase) and
 /// its fans (Firebase). The two sources are independent: one failing does not
@@ -218,25 +248,37 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
             const SizedBox(height: 12),
           ],
           if (latest != null) ...[
-            MetricCard(
-              title: S.current.airTemperature,
-              value: latest.temperature.toStringAsFixed(1),
-              unit: '°C',
-              icon: Icons.thermostat_outlined,
-              accentColor: AppColors.cyan,
-              sparklineData: _sparkline((r) => r.temperature),
-            ),
-            const SizedBox(height: 12),
-            MetricCard(
-              title: S.current.airHumidity,
-              value: latest.humidity.toStringAsFixed(1),
-              unit: '%',
-              icon: Icons.water_drop_outlined,
-              accentColor: AppColors.mint,
-              sparklineData: _sparkline((r) => r.humidity),
+            if (boxStaleLabel(latest.createdAt) case final staleLabel?) ...[
+              _ErrorBanner(text: staleLabel),
+              const SizedBox(height: 12),
+            ],
+            // Dimmed while the numbers are old, so they are not read as current.
+            Opacity(
+              opacity: boxReadingIsStale(latest.createdAt) ? 0.45 : 1.0,
+              child: Column(
+                children: [
+                  MetricCard(
+                    title: S.current.airTemperature,
+                    value: latest.temperature.toStringAsFixed(1),
+                    unit: '°C',
+                    icon: Icons.thermostat_outlined,
+                    accentColor: AppColors.cyan,
+                    sparklineData: _sparkline((r) => r.temperature),
+                  ),
+                  const SizedBox(height: 12),
+                  MetricCard(
+                    title: S.current.airHumidity,
+                    value: latest.humidity.toStringAsFixed(1),
+                    unit: '%',
+                    icon: Icons.water_drop_outlined,
+                    accentColor: AppColors.mint,
+                    sparklineData: _sparkline((r) => r.humidity),
+                  ),
+                ],
+              ),
             ),
           ] else if (_readingsLoaded && _readingsError == null)
-            const _NoReadings()
+            _NoReadings(serverHost: BackendService.instance.active?.host)
           else if (!_readingsLoaded)
             const _Loading(),
           const SizedBox(height: 16),
@@ -303,22 +345,38 @@ class _Loading extends StatelessWidget {
   }
 }
 
+/// Why the tab can be empty: the readings live only on the server the Box
+/// posts to, and the phone may be connected to the other one.
+String boxServerHint(String? serverHost) {
+  const base = 'Данные Box хранятся на сервере, к которому подключена коробка';
+  return serverHost == null || serverHost.isEmpty ? base : '$base (сейчас приложение на: $serverHost)';
+}
+
 class _NoReadings extends StatelessWidget {
-  const _NoReadings();
+  const _NoReadings({this.serverHost});
+
+  /// The server this phone is connected to; null when not known.
+  final String? serverHost;
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 24),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(
         children: [
-          Icon(Icons.sensors_off_rounded, color: AppColors.textTertiary, size: 40),
-          SizedBox(height: 12),
-          Text('Нет данных с ESP32 (Box)', style: TextStyle(color: AppColors.textSecondary, fontSize: 15)),
-          SizedBox(height: 6),
-          Text(
+          const Icon(Icons.sensors_off_rounded, color: AppColors.textTertiary, size: 40),
+          const SizedBox(height: 12),
+          const Text('Нет данных с ESP32 (Box)', style: TextStyle(color: AppColors.textSecondary, fontSize: 15)),
+          const SizedBox(height: 6),
+          const Text(
             'ESP32 пишет показания в таблицу box_data',
             style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            boxServerHint(serverHost),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
           ),
         ],
       ),

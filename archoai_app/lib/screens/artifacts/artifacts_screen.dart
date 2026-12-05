@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
@@ -194,6 +195,22 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Ошибка загрузки: ${redactSecrets(e)}')),
       );
+    }
+  }
+
+  /// Takes or picks one photo. After the camera or photo permission was denied
+  /// the picker throws a PlatformException: say so instead of doing nothing.
+  Future<XFile?> _pickPhoto(ImageSource source, double maxSide, int quality) async {
+    try {
+      return await _picker.pickImage(
+        source: source,
+        maxWidth: maxSide,
+        maxHeight: maxSide,
+        imageQuality: quality,
+      );
+    } on PlatformException catch (e) {
+      _showSnack('Нет доступа к камере/фото: ${e.message ?? e.code}', background: AppColors.red);
+      return null;
     }
   }
 
@@ -453,12 +470,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
     if (source == null) return;
 
-    final XFile? image = await _picker.pickImage(
-      source: source,
-      maxWidth: 1024,
-      maxHeight: 1024,
-      imageQuality: 80,
-    );
+    final XFile? image = await _pickPhoto(source, 1024, 80);
     if (image == null || !mounted) return;
 
     setState(() {
@@ -484,12 +496,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     final ImageSource? source = await _pickImageSource(S.current.addArtifact);
     if (source == null) return;
 
-    final XFile? image = await _picker.pickImage(
-      source: source,
-      maxWidth: 1024,
-      maxHeight: 1024,
-      imageQuality: 80,
-    );
+    final XFile? image = await _pickPhoto(source, 1024, 80);
     if (image == null || !mounted) return;
 
     // Taken in parallel with the analysis; null when the phone cannot tell.
@@ -558,12 +565,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     );
     if (source == null) return;
 
-    final XFile? image = await _picker.pickImage(
-      source: source,
-      maxWidth: 1920,
-      maxHeight: 1920,
-      imageQuality: 85,
-    );
+    final XFile? image = await _pickPhoto(source, 1920, 85);
     if (image == null || !mounted) return;
 
     setState(() {
@@ -1022,7 +1024,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
           children: [
             _buildInfoItem(S.current.era, S.current.translate(artifact.era)),
             _buildInfoItem(S.current.condition, S.current.translate(artifact.condition), 
-              color: artifact.condition.contains('Poor') ? AppColors.amber : AppColors.mint),
+              color: conditionColor(artifact.condition)),
           ],
         ),
         if (artifact.hasDimensions) ...[

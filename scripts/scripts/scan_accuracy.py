@@ -21,6 +21,7 @@ measured too: the surface error cannot be expected below it. Writes report.md, m
 overlay image per view and the raw shots (photo + depth) into the output folder.
 """
 import argparse
+import glob
 import json
 import math
 import os
@@ -229,16 +230,37 @@ def depth_noise(cam, shot):
         with cam._lock:
             frames = [f for t, f in cam._depths if t > start]
         time.sleep(0.05)
+    if not frames:  # the depth stream gave nothing in 5 s
+        return None
     stack = np.stack(frames).astype(float)
     valid = (stack > 0).all(axis=0) & det.mask
     return round(float(np.median(stack[:, valid].std(axis=0))), 2) if valid.any() else None
+
+
+def download_model(url):
+    """The .glb behind a model link; stops with a clear message when the server answers with an error
+    page or anything that is not a glTF binary."""
+    import requests
+    response = requests.get(url, timeout=300)
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        sys.exit(f"the model could not be downloaded: {exc}")
+    glb = response.content
+    if glb[:4] != b"glTF":
+        sys.exit(f"the model link did not give a .glb file (got {len(glb)} bytes starting with {glb[:20]!r})")
+    return glb
 
 
 def load_shots(out_dir):
     from oak_camera import Shot
     raw = os.path.join(out_dir, "raw")
     shots = []
-    for i in range(STEPS):
+    # A scan of the turntable scanner has SCAN_STEPS views (default 6): read as many as there are.
+    count = len(glob.glob(os.path.join(raw, "view_*.npz")))
+    if count == 0:
+        raise FileNotFoundError(f"no view_<n>.npz in {raw}")
+    for i in range(count):
         data = np.load(os.path.join(raw, f"view_{i}.npz"))
         shots.append(Shot(jpeg=open(os.path.join(raw, f"view_{i}.jpg"), "rb").read(), depth=data["depth"],
                           intrinsics=data["K"], up=data["up"]))
@@ -293,7 +315,7 @@ def evaluate(glb, shots, out_dir, ruler=None, work_width=1000):
         model_mask = silhouette(verts, faces, r, t, k_work, (h, work_width), outline_points)
         photo_mask = cv2.resize(mask.astype(np.uint8), (work_width, h), interpolation=cv2.INTER_AREA) > 0
         iou = float((model_mask & photo_mask).sum() / max(1, (model_mask | photo_mask).sum()))
-        views.append({"view": i, "angle_deg": i * 360 // STEPS, "depth_points": int(len(observed)),
+        views.append({"view": i, "angle_deg": i * 360 // len(shots), "depth_points": int(len(observed)),
                       "distance_mm": round(det.distance_mm, 1),
                       "surface_error_mm": {"median": round(float(np.median(dist)), 2),
                                            "mean": round(float(dist.mean()), 2),
@@ -418,7 +440,7 @@ def main():
                 capture_output=True, text=True).stdout.strip() or None
         if not model_url:
             sys.exit("artifact or its model not found: use --model")
-        glb = requests.get(model_url, timeout=300).content
+        glb = download_model(model_url)
     else:
         sys.exit("--artifact or --model is required")
     open(os.path.join(out_dir, "model.glb"), "wb").write(glb)

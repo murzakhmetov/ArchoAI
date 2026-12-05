@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -99,6 +100,64 @@ class CameraViewTests(unittest.TestCase):
         self.assertFalse(wanted({}))
         for off in ("0", "false", "no", "off"):
             self.assertFalse(wanted({"DISPLAY": ":0", "SCAN_PREVIEW": off}))
+
+
+class LostCamera:
+    """A camera that stops giving frames (cable pulled, USB glitch), after `good` good frames."""
+
+    def __init__(self, good=1):
+        self.good = good
+
+    def read(self):
+        if self.good > 0:
+            self.good -= 1
+            return True, np.full((48, 64, 3), 7, np.uint8)
+        return False, None
+
+
+class LostCameraTests(unittest.TestCase):
+    """capture-14: a frozen preview must say that the camera is gone."""
+
+    def run_view(self, cap, seconds):
+        import contextlib
+        import io
+        view = camera_view.CameraView(cap, show=False)
+        out = io.StringIO()
+        end = time.monotonic() + seconds
+        with contextlib.redirect_stdout(out):
+            while time.monotonic() < end:
+                view.update()
+        return view, out.getvalue()
+
+    def test_failed_reads_for_a_second_set_the_status_once(self):
+        view = camera_view.CameraView(LostCamera(), show=False)
+        view.update()  # one good frame
+        with mock.patch.object(camera_view.time, "monotonic", side_effect=[10.0, 10.5, 11.2, 11.3, 11.4]), \
+                mock.patch.object(camera_view.time, "sleep"):
+            view.update()
+            self.assertEqual(view._status, "", "not yet: the picture may only be late")
+            view.update()
+            self.assertEqual(view._status, "", "0.5 s")
+            with mock.patch("builtins.print") as shown:
+                view.update()
+                self.assertEqual(view._status, camera_view.CAMERA_LOST)
+                view.update()
+                view.update()
+                self.assertEqual(shown.call_count, 1, "said once")
+
+    def test_a_working_camera_never_shows_the_message(self):
+        view, printed = self.run_view(FakeCapture(), 0.1)
+        self.assertEqual(view._status, "")
+        self.assertEqual(printed, "")
+
+    def test_the_message_goes_when_frames_come_back(self):
+        view = camera_view.CameraView(LostCamera(good=0), show=False)
+        view._failing_since = time.monotonic() - 5
+        view.update()
+        self.assertEqual(view._status, camera_view.CAMERA_LOST)
+        view.cap = FakeCapture()
+        view.update()
+        self.assertEqual(view._status, camera_view.CAMERA_BACK)
 
 
 if __name__ == "__main__":

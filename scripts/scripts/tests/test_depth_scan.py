@@ -202,6 +202,31 @@ class ScanViewsTests(unittest.TestCase):
         side = views.crack_real_size[0]
         self.assertTrue(100 < side < 200, side)  # the square crop around a 100 mm artifact, with margin
 
+    def test_views_without_fresh_depth_or_a_real_up_get_no_size(self):
+        # capture-9: a stale depth frame or a guessed gravity axis must not give a (wrong) size
+        for field in ("depth_stale", "up_assumed"):
+            with self.subTest(field):
+                shots = self.shots()
+                for shot in shots:
+                    setattr(shot, field, True)
+                lines = []
+                views = scan_views.prepare(shots, log=lines.append)
+                self.assertIsNone(views.dimensions)
+                self.assertEqual(views.row_fields(), {})
+                self.assertEqual(len([n for n in views.notes if "not fresh" in n]), 6, views.notes)
+                self.assertEqual(len(views.photos), 6)  # photos and the model are still made
+
+    def test_one_stale_view_leaves_the_others_to_give_the_size(self):
+        shots = self.shots()
+        shots[2].depth_stale = True
+        views = scan_views.prepare(shots, log=lambda line: None)
+        self.assertEqual([n for n in views.notes if "view 3" in n], ["view 3: depth/IMU not fresh, no size"])
+        self.assertAlmostEqual(views.dimensions[2], 100, delta=5)
+
+    def test_shots_default_to_fresh(self):
+        shot = self.shots()[0]
+        self.assertFalse(shot.depth_stale or shot.up_assumed)
+
     def test_webcam_views_are_unchanged(self):
         photos = [b"\xff\xd8\xff1", b"\xff\xd8\xff2"]
         views = scan_views.prepare(photos)
@@ -253,6 +278,57 @@ class ScanViewsTests(unittest.TestCase):
         hints = scan_views.OakGuide(Cam())(frame)
         self.assertTrue(hints and all(ok for _, ok in hints), hints)
         self.assertFalse(frame.any(), "no outline is drawn")
+
+
+class OakShotFlagsTests(unittest.TestCase):
+    """capture-9: OakCamera.shot() says when the depth or "up" is not fresh. The camera itself is a
+    stand-in (no depthai): only the buffers and the timing are real."""
+
+    def camera(self, depths, imu_present, up):
+        import collections
+        import threading
+        import oak_camera
+        cam = object.__new__(oak_camera.OakCamera)
+        cam._lock = threading.Lock()
+        cam._depths = collections.deque(depths, maxlen=10)
+        cam._q_imu = object() if imu_present else None
+        cam.intrinsics = K
+        cam._pump = lambda: None
+        cam.still = lambda: b"\xff\xd8\xff jpeg"
+        cam.up = lambda: up
+        return cam
+
+    def shot(self, cam):
+        import oak_camera
+        with mock.patch.object(oak_camera.time, "sleep", lambda s: None), \
+                mock.patch.object(oak_camera, "DEPTH_FRAMES", 2), \
+                mock.patch("builtins.print"):
+            # the default timeout is 3 s: shorten it so that a stalled stream is quick to detect
+            original = cam.averaged_depth
+            cam.averaged_depth = lambda after: original(after, frames=2, timeout=0.05)
+            return cam.shot()
+
+    def test_a_stalled_depth_stream_is_flagged(self):
+        import time
+        old = [(time.monotonic() - 100, cylinder_depth())] * 3
+        shot = self.shot(self.camera(old, imu_present=True, up=np.array([0, -1.0, 0])))
+        self.assertTrue(shot.depth_stale)
+        self.assertFalse(shot.up_assumed)
+
+    def test_an_empty_depth_buffer_is_flagged(self):
+        shot = self.shot(self.camera([], imu_present=True, up=np.array([0, -1.0, 0])))
+        self.assertTrue(shot.depth_stale)
+        self.assertFalse(shot.depth.any())
+
+    def test_a_silent_imu_is_flagged_but_no_imu_at_all_is_not(self):
+        import time
+        fresh = [(time.monotonic() + 100, cylinder_depth())] * 3  # "after" the photo
+        silent = self.shot(self.camera(fresh, imu_present=True, up=None))
+        self.assertFalse(silent.depth_stale)
+        self.assertTrue(silent.up_assumed)
+        np.testing.assert_array_equal(silent.up, [0, -1.0, 0])
+        none_at_all = self.shot(self.camera(fresh, imu_present=False, up=None))
+        self.assertFalse(none_at_all.up_assumed)  # such a camera is assumed level, as before
 
 
 class MedianDepthTests(unittest.TestCase):

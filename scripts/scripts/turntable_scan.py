@@ -22,7 +22,7 @@ TRIPO_API_KEY, CAMERA_INDEX, TURNTABLE_PORT (default: the Arduino found on USB),
 SCAN_STEPS (default 6 photos per turn), SCAN_SETTLE_SECONDS (pause after each move, default 0.8),
 SCAN_TIME_LIMIT (whole scan, default 240 s: a model Tripo delivers later is added to the artifact then),
 SCAN_SAVE_RAW (default 1: the OAK-D photos, depth maps and the model stay in scans/<scan id>/ for
-scan_accuracy.py).
+scan_accuracy.py; not saved when less than SCAN_RAW_MIN_FREE_GB, default 2, is free on the disk).
 A scan that no server took (network or servers down) stays on the Pi in scans/outbox/<scan id>/ and is
 saved at the next start of the scanner (in the background), or at once (also while the scanner runs) with:
     ./venv/bin/python turntable_scan.py --send-outbox
@@ -332,15 +332,47 @@ SCANS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scans")
 SAVE_RAW = (os.getenv("SCAN_SAVE_RAW") or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def _min_free_bytes():
+    try:
+        return int(float(os.getenv("SCAN_RAW_MIN_FREE_GB") or 2) * 1024 ** 3)
+    except ValueError:
+        return 2 * 1024 ** 3
+
+
+def raw_space_ok(path=None):
+    """False when the disk holding the scans has less than SCAN_RAW_MIN_FREE_GB (default 2) free: the
+    raw copy is only a debug aid, and the same SD card holds the database and the storage of the Pi."""
+    path = path or SCANS_DIR
+    while path and not os.path.exists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    try:
+        return shutil.disk_usage(path).free >= _min_free_bytes()
+    except OSError:
+        return True
+
+
+def raw_skipped_line():
+    return (f"  Raw photos NOT saved: less than {_min_free_bytes() / 1024 ** 3:g} GB free on the disk "
+            "(SCAN_RAW_MIN_FREE_GB). Free some space: delete old folders in scans/.")
+
+
 def save_raw_shots(shots, folder):
-    """view_<i>.jpg (13 MP) and view_<i>.npz (depth mm, intrinsics, up) in folder/raw."""
+    """view_<i>.jpg (13 MP) and view_<i>.npz (depth mm, intrinsics, up) in folder/raw. Nothing is
+    written when the disk is nearly full (see raw_space_ok)."""
     import numpy as np
+    if not raw_space_ok(folder):
+        print(raw_skipped_line())
+        return False
     raw = os.path.join(folder, "raw")
     os.makedirs(raw, exist_ok=True)
     for i, shot in enumerate(shots):
         with open(os.path.join(raw, f"view_{i}.jpg"), "wb") as f:
             f.write(shot.jpeg)
         np.savez_compressed(os.path.join(raw, f"view_{i}.npz"), depth=shot.depth, K=shot.intrinsics, up=shot.up)
+    return True
 
 
 # A scan stays on the Pi's disk until a server has its artifact row: scans/outbox/<scan id>/ holds
@@ -562,8 +594,11 @@ def scan(table, view, camera=None):
     if shots and not isinstance(shots[0], (bytes, bytearray)) and SAVE_RAW:
         # the original photos and depth maps stay on the Pi: scan_accuracy.py --shots checks the model
         # against exactly the data it was made from
-        threading.Thread(target=save_raw_shots, args=(shots, os.path.join(SCANS_DIR, scan_id)), daemon=True).start()
-        print(f"  Raw photos and depth: scans/{scan_id}/raw")
+        if raw_space_ok():
+            threading.Thread(target=save_raw_shots, args=(shots, os.path.join(SCANS_DIR, scan_id)), daemon=True).start()
+            print(f"  Raw photos and depth: scans/{scan_id}/raw")
+        else:
+            print(raw_skipped_line())
     views = scan_views.prepare(shots)
     photos = views.photos
     print(f"  [{time.monotonic() - started:.0f} s] photos ready, starting Tripo")
@@ -638,10 +673,11 @@ def scan(table, view, camera=None):
     smaller = {}
     smaller_lock = threading.Lock()
 
+    returned = threading.Event()  # set when scan() has returned: the window belongs to the next scan then
+
     def model_for(name):
         def wait():
-            while not model_ready.wait(1.0):
-                view.set_status(f"3D model (Tripo): {model['progress']}%")
+            wait_for_model(model_ready, model, view, returned)
             with smaller_lock:
                 return model_for_server(name, model["glb"], smaller), model["task_id"]
         return wait
@@ -690,6 +726,7 @@ def scan(table, view, camera=None):
         print(f"\nThe 3D model is still being built ({model['progress']}%, {seconds:.0f} s): the photos are on the servers, the artifact "
               "will be added together with the model automatically. You can scan the next one.")
         LATE_SAVES.append(job)
+        returned.set()
         return
     if any(results) or model_ready.is_set():
         job.join()  # quick: the kept copy is removed, or gets the model
@@ -708,6 +745,14 @@ def scan(table, view, camera=None):
                   + ("" if model_ready.is_set() else " (the 3D model is added when Tripo delivers it)")
                   + ". It is saved at the next start of the scanner, or now with:\n"
                   "    ./venv/bin/python turntable_scan.py --send-outbox")
+
+
+def wait_for_model(model_ready, model, view, returned):
+    """Waits for the Tripo model. The window shows the progress only while scan() is still running:
+    a save that is late must not overwrite READY or the next scan's messages."""
+    while not model_ready.wait(1.0):
+        if not returned.is_set():
+            view.set_status(f"3D model (Tripo): {model['progress']}%")
 
 
 def condition_line(info):
@@ -849,25 +894,29 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
-            if worker is not None and worker.is_alive():
-                print("\nWaiting for the scan to finish...")
-                while worker.is_alive():
-                    view.update()
-            if any(t.is_alive() for t in LATE_SAVES):
-                print("\nWaiting for the Tripo 3D model to save the artifact (Ctrl+C: do not wait; the scan stays "
-                      "in scans/outbox and is saved at the next start)...")
-                try:
-                    while any(t.is_alive() for t in LATE_SAVES):
-                        view.update()
-                except KeyboardInterrupt:
-                    pass
-            button.close()
-            view.close()
-            cap.release()
+            # Every step on its own: an error in one (the camera window, a lost camera) must not leave
+            # the stepper energised or the camera and the button open.
             try:
-                table.off()
-            except Exception:
-                pass
+                if worker is not None and worker.is_alive():
+                    print("\nWaiting for the scan to finish...")
+                    while worker.is_alive():
+                        view.update()
+                if any(t.is_alive() for t in LATE_SAVES):
+                    print("\nWaiting for the Tripo 3D model to save the artifact (Ctrl+C: do not wait; the scan stays "
+                          "in scans/outbox and is saved at the next start)...")
+                    try:
+                        while any(t.is_alive() for t in LATE_SAVES):
+                            view.update()
+                    except KeyboardInterrupt:
+                        pass
+            except Exception as exc:
+                print(f"\nStopped waiting: {exc}")
+            finally:
+                for step in (button.close, view.close, cap.release, table.off):
+                    try:
+                        step()
+                    except Exception:
+                        pass
     print("\nDone.")
 
 

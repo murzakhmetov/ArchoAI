@@ -36,8 +36,12 @@ headers = {
     "Prefer": "return=minimal"
 }
 
+CONFIRM_FLAG = "--yes-write-synthetic"
+
+
 def generate_beautiful_data(num_points=144): # 24 hours with 10 min steps
-    """Insert the generated points. Returns True on success, False if nothing was inserted."""
+    """Insert the generated points. Returns True on success, False if nothing was inserted.
+    A refused created_at is an error, not a reason to insert the rows with one common timestamp."""
     if not SUPABASE_URL or not SUPABASE_KEY:
         print("Error: SUPABASE_URL and a key must be set: SUPABASE_SERVICE_KEY in your shell (this script needs a secret key), or SUPABASE_KEY.")
         return False
@@ -96,20 +100,22 @@ def generate_beautiful_data(num_points=144): # 24 hours with 10 min steps
                 print("Hint: the publishable key cannot write created_at or bulk rows. Set SUPABASE_SERVICE_KEY "
                       "in your shell (a secret key, not in archoai_app/.env) and run the script again.")
                 return False
-            # If created_at fails, try without it
-            if "created_at" in response.text:
-                print("Table might not have 'created_at' column. Retrying without it...")
-                for p in data_points: del p["created_at"]
-                retry_response = requests.post(DB_URL, headers=headers, json=data_points, timeout=60)
-                if retry_response.status_code in [200, 201]:
-                    print(f"Successfully inserted {num_points} smooth records (without created_at).")
-                    return True
-                print(f"Retry failed: {retry_response.status_code}")
-                print(retry_response.text)
     except Exception as e:
         print(f"An error occurred: {e}")
     return False
 
+def main(argv):
+    """Exit status: 0 inserted, 1 failed, 2 nothing done because the flag is missing."""
+    if CONFIRM_FLAG not in argv:
+        print(f"This script inserts 144 INVENTED sensor readings into {DB_URL}.\n"
+              "They land in the real history of that server, the replicator copies them to the other server and "
+              "the app shows them like measured data.\n"
+              f"Nothing was sent. For a test server only, run it again with {CONFIRM_FLAG}.")
+        return 2
+    print(f"Target server: {DB_URL}")
+    return 0 if generate_beautiful_data(144) else 1
+
+
 if __name__ == "__main__":
     # Exit with a non-zero status when nothing was inserted, so scripts and CI notice the failure
-    sys.exit(0 if generate_beautiful_data(144) else 1)
+    sys.exit(main(sys.argv[1:]))

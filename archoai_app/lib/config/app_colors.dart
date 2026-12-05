@@ -54,3 +54,14 @@ class AppColors {
     end: Alignment.bottomCenter,
   );
 }
+
+/// Colour of an artifact's condition text. The condition comes from Gemini
+/// (Good/Fair/Poor/Critical...), from the scanner ("Not analyzed") or from
+/// free text, so it is matched by words, ignoring case.
+Color conditionColor(String condition) {
+  final text = condition.toLowerCase();
+  if (text.contains('critical')) return AppColors.red;
+  if (text.contains('poor') || text.contains('broken')) return AppColors.amber;
+  if (text.contains('not analyzed')) return AppColors.textSecondary;
+  return AppColors.mint;
+}

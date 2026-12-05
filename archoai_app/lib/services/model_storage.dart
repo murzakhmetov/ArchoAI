@@ -121,3 +121,14 @@ final RegExp _uuidPattern = RegExp(
 /// Only real database ids can be linked to a `model_files` row; scanner
 /// artifacts that live on the device have timestamp ids.
 bool isDatabaseId(String id) => _uuidPattern.hasMatch(id);
+
+
+/// A saved model smaller than this is given to the viewer as an inline
+/// data: URI; a bigger one is given as a file:// link instead.
+const int kInlineModelMaxBytes = 15 * 1024 * 1024;
+
+/// Whether a local model of [sizeBytes] is small enough to inline as base64.
+bool inlineLocalModel(int sizeBytes) => sizeBytes < kInlineModelMaxBytes;
+
+/// The file:// link the viewer serves through its local proxy.
+String localModelFileUri(String path) => Uri.file(path).toString();

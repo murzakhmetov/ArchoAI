@@ -11,6 +11,7 @@ import 'auth_failover.dart';
 import 'backend_service.dart';
 import 'local_storage_service.dart';
 import 'model_storage.dart';
+import 'redact.dart';
 
 class SupabaseService {
   static SupabaseService? _instance;
@@ -118,7 +119,14 @@ class SupabaseService {
   /// Signs out of the server in use and drops the sessions kept for the other.
   Future<void> signOut() async {
     await BackendService.instance.forgetOtherSessions();
-    await _client.auth.signOut();
+    try {
+      // The local session is cleared before the server is asked to revoke the
+      // token, so a server that cannot be reached must not break signing out.
+      await _client.auth.signOut().timeout(const Duration(seconds: 10));
+    } catch (e) {
+      if (!isConnectionError(e)) rethrow;
+      debugPrint('Sign-out: the server could not be told: ${redactSecrets(e)}');
+    }
   }
 
   //  Sensor Data 

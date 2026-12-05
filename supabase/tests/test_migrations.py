@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import migration_drift  # noqa: E402  (its FINGERPRINT and build_sql: the facts the drift check compares)
 
 # Only for the Raspberry Pi (supabase/README.md, "Apply"): a Free-plan cloud project skips them.
-PI_ONLY = {"20261126000001_pi_local_server.sql", "20261128000002_pi_large_models.sql"}
+PI_ONLY = migration_drift.PI_ONLY
 # The last version of the files that databases had applied when the reused numbers were found. Every
 # later file is new to all of those histories.
 LAST_OLD_VERSION = "20261203000003"
@@ -62,6 +62,9 @@ NEW = [f for f in FILES if version(f) > LAST_OLD_VERSION]
 WITHOUT = {name: [f for f in OLD if f.name != name] for name in (
     "20261203000001_artifact_dimensions.sql", "20261128000002_pi_large_models.sql")}
 CLOUD_OLD = [f for f in OLD if f.name not in PI_ONLY]
+
+GRANTS = "20261206000001_model_storage_grants.sql"
+MODEL_TABLES = ("app_limits", "model_buckets", "model_files")
 
 # What the Storage API does for an upload with upsert (the app replaces models and photos this way).
 UPSERT = 'on conflict (bucket_id, name collate "C") where (archived_at is null) do update set metadata = excluded.metadata'
@@ -114,6 +117,11 @@ class MigrationsOnPostgres(unittest.TestCase):
                              "-o", options, "start"])
             cls.sql("postgres", "create database supabase_template")
             cls.sql("supabase_template", path=HERE / "fake_supabase.sql")
+            # A project that no longer exposes new tables to the Data API on its own: the same stand-in
+            # without the default table privileges (tests-6).
+            cls.sql("postgres", "create database supabase_template_nodefaults template supabase_template")
+            cls.sql("supabase_template_nodefaults",
+                    "alter default privileges in schema public revoke all on tables from anon, authenticated, service_role")
         except Exception:
             cls.tearDownClass()  # unittest does not call it when setUpClass fails
             raise
@@ -145,10 +153,11 @@ class MigrationsOnPostgres(unittest.TestCase):
 
     # ---- helpers
 
-    def new_db(self):
+    def new_db(self, default_privileges=True):
         type(self).count += 1
         name = f"t{type(self).count}"
-        self.sql("postgres", f"create database {name} template supabase_template")
+        template = "supabase_template" if default_privileges else "supabase_template_nodefaults"
+        self.sql("postgres", f"create database {name} template {template}")
         return name
 
     def apply(self, db, files):
@@ -258,6 +267,44 @@ class MigrationsOnPostgres(unittest.TestCase):
         result = json.loads(self.sql(db, migration_drift.build_sql(FILES)).splitlines()[-1])
         self.assertEqual((result["only_before"], result["only_after"]), ([], []))
 
+    # ---- a project that grants no table privileges on its own (tests-6)
+
+    def can(self, db, role, table, privilege="select"):
+        return self.sql(db, f"select has_table_privilege('{role}', 'public.{table}', '{privilege}')") == "t"
+
+    def test_model_storage_works_on_a_project_without_default_table_privileges(self):
+        db = self.new_db(default_privileges=False)
+        self.apply(db, [f for f in FILES if f.name != GRANTS])
+        self.assertFalse(self.can(db, "authenticated", "model_buckets"), "the tables had no grants before the file")
+        with self.assertRaisesRegex(SqlError, "permission denied for table model_buckets"):
+            self.sql(db, "begin; set local role authenticated; "
+                         "insert into storage.objects (bucket_id, name, metadata) values ('models-01', 'a3.glb', '{}') "
+                         + UPSERT + "; rollback;")
+        self.apply(db, [MIGRATIONS / GRANTS])
+        for table in MODEL_TABLES:
+            self.assertTrue(self.can(db, "authenticated", table), table)
+            self.assertTrue(self.can(db, "service_role", table, "insert"), table)
+            self.assertFalse(self.can(db, "authenticated", table, "insert"), f"{table}: signed-in users only read")
+            self.assertFalse(self.can(db, "authenticated", table, "truncate"), table)
+        self.assertFalse(self.can(db, "anon", "model_files"), "anonymous users cannot read the model files")
+        sizes = self.sql(db, "begin; set local role authenticated; "
+                             "insert into storage.objects (bucket_id, name, metadata) values ('models-01', 'a3.glb', '{\"size\": 1}') "
+                             + UPSERT + "; "
+                             "insert into storage.objects (bucket_id, name, metadata) values ('models-01', 'a3.glb', '{\"size\": 2}') "
+                             + UPSERT + "; "
+                             "select metadata->>'size' from storage.objects where bucket_id = 'models-01'; rollback;")
+        self.assertEqual(sizes, "2")
+        for table in MODEL_TABLES[:2]:
+            rows = self.sql(db, f"begin; set local role authenticated; select count(*) from public.{table}; rollback;")
+            self.assertGreater(int(rows), 0, table)
+
+    def test_the_grants_file_adds_nothing_where_the_defaults_already_grant(self):
+        db = self.new_db()
+        self.apply(db, [f for f in FILES if f.name != GRANTS])
+        before = self.fingerprint(db)
+        self.apply(db, [MIGRATIONS / GRANTS])
+        self.assertEqual(self.fingerprint(db), before, "on the Pi (default privileges) the file changes nothing")
+
     # ---- stored files
 
     def test_signed_in_users_cannot_delete_stored_files(self):
@@ -286,6 +333,68 @@ class MigrationsOnPostgres(unittest.TestCase):
                               + " select string_agg(metadata->>'size', ',' order by bucket_id) from storage.objects;"
                               + " rollback;")
         self.assertEqual(sizes, "2,2")
+
+
+class DriftCheckSelection(unittest.TestCase):
+    """tests-12 and tests-13: which files migration_drift.py re-applies, and when it needs the CLI.
+    No database: query() is replaced and the files are only named."""
+
+    def run_main(self, argv, cli, rows=None):
+        import contextlib
+        import io
+        from unittest import mock
+        applied = []
+        result = {"result": {"counts": {"before": 1, "after": 1}, "only_before": [], "only_after": []}}
+        inventory = {"inventory": {"policies": [], "functions": [], "tables": [], "triggers": []}}
+
+        def query(cli_path, ref, sql=None, sql_file=None):
+            if sql_file is not None:
+                applied.append(sql_file.read_text(encoding="utf-8"))
+                return result
+            return inventory
+
+        out = io.StringIO()
+        with mock.patch.object(migration_drift.shutil, "which", lambda name: cli), \
+                mock.patch.object(migration_drift, "query", query), contextlib.redirect_stdout(out):
+            code = migration_drift.main(argv)
+        return code, applied, out.getvalue()
+
+    def test_a_cloud_check_leaves_the_pi_only_files_out(self):
+        files = migration_drift.select_files(FILES, "someref")
+        self.assertEqual({f.name for f in files[1]}, PI_ONLY)
+        self.assertEqual([f for f in files[0] if f.name in PI_ONLY], [])
+        self.assertEqual(len(files[0]) + len(files[1]), len(FILES))
+
+    def test_the_pi_check_applies_every_file(self):
+        applied, skipped = migration_drift.select_files(FILES, None)
+        self.assertEqual((applied, skipped), (FILES, []))
+
+    def test_main_with_a_ref_skips_them_and_says_so(self):
+        code, applied, output = self.run_main(["--ref", "someref"], cli="/usr/bin/supabase")
+        self.assertEqual(code, 0, output)
+        for name in PI_ONLY:
+            self.assertNotIn(f"-- ===== {name}", applied[0])
+            self.assertIn(name, output)
+        self.assertIn("skipped Pi-only", output)
+        self.assertIn(f"-- ===== {FILES[0].name}", applied[0])
+
+    def test_main_on_the_pi_applies_them(self):
+        code, applied, output = self.run_main([], cli=None)
+        self.assertEqual(code, 0, output)
+        for name in PI_ONLY:
+            self.assertIn(f"-- ===== {name}", applied[0])
+        self.assertNotIn("skipped Pi-only", output)
+
+    def test_the_local_check_runs_without_the_supabase_cli(self):
+        code, _, output = self.run_main([], cli=None)
+        self.assertEqual(code, 0, output)
+        self.assertIn("PASS", output)
+
+    def test_a_cloud_check_needs_the_cli(self):
+        code, applied, output = self.run_main(["--ref", "someref"], cli=None)
+        self.assertEqual(code, 1)
+        self.assertEqual(applied, [])
+        self.assertIn("supabase CLI", output)
 
 
 class VersionNumbers(unittest.TestCase):

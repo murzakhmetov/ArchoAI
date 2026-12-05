@@ -126,4 +126,19 @@ void main() {
     expect(maxModelBytes, 209715200);
     expect(legacyModelBucket, '3d1');
   });
+
+  group('local model source', () {
+    test('a small saved model is inlined, a big one is not', () {
+      expect(inlineLocalModel(2 * 1024 * 1024), isTrue);
+      expect(inlineLocalModel(kInlineModelMaxBytes - 1), isTrue);
+      expect(inlineLocalModel(kInlineModelMaxBytes), isFalse);
+      expect(inlineLocalModel(120 * 1024 * 1024), isFalse);
+    });
+
+    test('a local path becomes a file:// link', () {
+      final uri = localModelFileUri('/data/user/0/app/models/a b.glb');
+      expect(uri, startsWith('file:///'));
+      expect(Uri.parse(uri).toFilePath(), '/data/user/0/app/models/a b.glb');
+    });
+  });
 }

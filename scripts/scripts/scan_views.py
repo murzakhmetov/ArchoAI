@@ -76,7 +76,9 @@ def prepare(shots, log=print):
     images = [cv2.imdecode(np.frombuffer(s.jpeg, np.uint8), cv2.IMREAD_COLOR) for s in shots]
     detections, masks, measurements, notes = [], [], [], []
     for i, (shot, image) in enumerate(zip(shots, images)):
-        det = ds.find_object(shot.depth, shot.intrinsics, shot.up)
+        unsure = getattr(shot, "depth_stale", False) or getattr(shot, "up_assumed", False)
+        # A depth frame older than the photo, or a guessed gravity axis, would give a wrong size: none.
+        det = None if unsure else ds.find_object(shot.depth, shot.intrinsics, shot.up)
         detections.append(det)
         if det is not None:
             mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
@@ -89,7 +91,8 @@ def prepare(shots, log=print):
         else:
             mask = ds.colour_mask(image)
             measurements.append(None)
-            notes.append(f"view {i + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
+            notes.append(f"view {i + 1}: depth/IMU not fresh, no size" if unsure else
+                         f"view {i + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
         masks.append(mask)
     found = [m for m in masks if m is not None]
     box = ds.square_box(found, images[0].shape)

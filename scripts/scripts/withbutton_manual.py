@@ -70,7 +70,10 @@ _CAMERA_SETTING = (os.getenv("CAMERA_INDEX") or "").strip()
 CAMERA_INDEX = int(_CAMERA_SETTING) if _CAMERA_SETTING.isdigit() else (_CAMERA_SETTING or 2)
 
 print("Инициализация API клиента Gemini и локальной ML модели...")
-client = genai.Client(api_key=GEMINI_API_KEY)
+# Without a key the artifact is saved as "pending" by the caller (analyze_artifact_with_gemini raises).
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+if client is None:
+    print("ВНИМАНИЕ: GEMINI_API_KEY не задан: описание артефакта не будет создано.")
 
 params = Parameters()
 params.gpu_ids = []
@@ -277,6 +280,8 @@ def generate_3d_model_with_tripo(images_bytes_list):
 
 
 def analyze_artifact_with_gemini(original_bytes):
+    if client is None:
+        raise RuntimeError("GEMINI_API_KEY is not set")
     print("\n[4/5] Отправка ОРИГИНАЛЬНОГО изображения в Gemini API...")
 
     prompt = (

@@ -105,18 +105,21 @@ class BackendService extends ChangeNotifier {
   /// address can belong to anybody on another network) and only when it
   /// answers now. Null otherwise.
   Future<BackendEndpoint?> failoverTarget() async {
-    final active = _active;
-    final other = active == null ? null : _config?.otherThan(active);
-    if (other == null || _choice != ServerChoice.auto || _busy) return null;
-    if (other.uri.scheme != 'https') return null;
+    final config = _config;
+    final other = config == null ? null : failoverCandidate(config, _active, _choice, busy: _busy);
+    if (other == null) return null;
     return await isReachable(other) ? other : null;
   }
 
   /// Connects to [endpoint] for this run; the saved choice (Auto) stays.
-  /// Does nothing (returns null) when the user picked a server meanwhile or
-  /// the app no longer uses [from].
+  /// Does not switch when the user picked a server meanwhile or the app no
+  /// longer uses [from]. Then it returns null only when the app is on
+  /// [endpoint] anyway; otherwise a message, because the sign-in that called
+  /// this went to [endpoint] and the app is not signed in where it stays.
   Future<String?> useForThisRun(BackendEndpoint endpoint, {required BackendEndpoint? from}) async {
-    if (_choice != ServerChoice.auto || _active != from) return null;
+    if (_choice != ServerChoice.auto || _active != from) {
+      return endpoint == _active ? null : 'Сервер был изменён во время входа - войдите ещё раз.';
+    }
     if (_busy) return 'The server is already being switched.';
     _busy = true;
     try {

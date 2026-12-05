@@ -297,5 +297,199 @@ class CaptureTurnTests(unittest.TestCase):
         self.assertEqual(table.sent, [60.0] * 6)
 
 
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class LateModelStatusTests(unittest.TestCase):
+    """capture-10: a late Tripo model must not put "3D model (Tripo): N %" over READY or the next scan."""
+
+    def test_the_progress_stops_after_scan_has_returned(self):
+        import threading
+
+        class View:
+            def __init__(self):
+                self.statuses = []
+
+            def set_status(self, text):
+                self.statuses.append(text)
+
+        ready, returned, view = threading.Event(), threading.Event(), View()
+        model = {"progress": 40}
+        ticks = []
+
+        def wait(seconds):  # one fake second per call: scan() returns after the second one
+            ticks.append(seconds)
+            if len(ticks) == 2:
+                returned.set()
+            if len(ticks) == 4:
+                ready.set()
+            return ready.is_set()
+
+        fake_ready = types.SimpleNamespace(wait=wait)
+        ts.wait_for_model(fake_ready, model, view, returned)
+        self.assertEqual(view.statuses, ["3D model (Tripo): 40%"] * 1, view.statuses)
+
+    def test_the_progress_is_shown_while_scan_runs(self):
+        import threading
+
+        class View:
+            statuses = []
+
+            def set_status(self, text):
+                self.statuses.append(text)
+
+        count = []
+
+        def wait(seconds):
+            count.append(1)
+            return len(count) > 3
+
+        view = View()
+        ts.wait_for_model(types.SimpleNamespace(wait=wait), {"progress": 7}, view, threading.Event())
+        self.assertEqual(view.statuses, ["3D model (Tripo): 7%"] * 3)
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class RawDiskGuardTests(unittest.TestCase):
+    """capture-12: the optional raw copy (25-40 MB a scan) must not fill the SD card of the Pi."""
+
+    def shots(self):
+        import numpy as np
+        return [types.SimpleNamespace(jpeg=b"\xff\xd8\xff", depth=np.zeros((4, 4), np.uint16),
+                                      intrinsics=np.eye(3), up=np.array([0.0, -1.0, 0.0])) for _ in range(2)]
+
+    def usage(self, free_gb):
+        return lambda path: types.SimpleNamespace(total=64 << 30, used=0, free=int(free_gb * (1 << 30)))
+
+    def test_nothing_is_written_when_the_disk_is_nearly_full(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(ts.shutil, "disk_usage", self.usage(1)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            os.environ.pop("SCAN_RAW_MIN_FREE_GB", None)
+            self.assertFalse(ts.save_raw_shots(self.shots(), os.path.join(folder, "scan")))
+            self.assertEqual(os.listdir(folder), [])
+        self.assertIn("NOT saved", out.getvalue())
+
+    def test_the_photos_are_saved_with_enough_space_and_the_limit_is_a_setting(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ts.shutil, "disk_usage", self.usage(1)), \
+                mock.patch.dict(os.environ, {"SCAN_RAW_MIN_FREE_GB": "0.5"}):
+            self.assertTrue(ts.save_raw_shots(self.shots(), os.path.join(folder, "scan")))
+            self.assertEqual(sorted(os.listdir(os.path.join(folder, "scan", "raw"))),
+                             ["view_0.jpg", "view_0.npz", "view_1.jpg", "view_1.npz"])
+
+    def test_a_scans_folder_that_does_not_exist_yet_is_measured_on_its_parent(self):
+        seen = []
+
+        def usage(path):
+            seen.append(path)
+            return types.SimpleNamespace(total=1, used=0, free=10 << 30)
+
+        with mock.patch.object(ts.shutil, "disk_usage", usage):
+            self.assertTrue(ts.raw_space_ok("/nonexistent-folder/scans/x"))
+        self.assertTrue(os.path.exists(seen[0]), seen)
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class ShutdownTests(unittest.TestCase):
+    """capture-14: an error while main() waits for a late save must not skip the clean-up (the
+    stepper would stay energised, the camera and the button open)."""
+
+    def run_main(self, update_fails):
+        import threading
+        calls = []
+        release = threading.Event()
+
+        class Table:
+            port, hello = "/dev/test", "hello"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                calls.append("table.close")
+
+            def off(self):
+                calls.append("table.off")
+
+        class Cap:
+            def release(self):
+                calls.append("cap.release")
+
+        class View:
+            window_open = False
+
+            def __init__(self, *args, **kwargs):
+                self.updates = 0
+
+            def update(self):
+                self.updates += 1
+                if self.updates > 1:  # the live loop worked; now main() is waiting for the late save
+                    if update_fails:
+                        raise RuntimeError("camera window error")
+                    release.set()  # the late save ends
+
+            def poll_key(self):
+                return None
+
+            def set_status(self, text):
+                pass
+
+            def drop_keys(self):
+                pass
+
+            def close(self):
+                calls.append("view.close")
+
+        class Button:
+            description = "button"
+
+            def close(self):
+                calls.append("button.close")
+
+            def poll(self):
+                return None
+
+            def drop_pending(self):
+                pass
+
+        class Keys:
+            closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def poll(self):
+                return "q"
+
+            def drop_pending(self):
+                pass
+
+        late = threading.Thread(target=release.wait, daemon=True)  # a save that still waits for Tripo
+        late.start()
+        self.addCleanup(release.set)
+        with mock.patch.object(ts, "Turntable", Table), mock.patch.object(ts, "open_camera", lambda: Cap()), \
+                mock.patch.object(ts, "CameraView", View), mock.patch.object(ts, "preview_wanted", lambda: False), \
+                mock.patch.object(ts.scan_button, "open_button", lambda: Button()), \
+                mock.patch.object(ts, "start_outbox_sender", lambda: None), mock.patch.object(ts, "KeyReader", Keys), \
+                mock.patch.object(ts, "LATE_SAVES", [late]), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                ts.main()
+            finally:
+                release.set()
+        return calls
+
+    def test_an_error_while_waiting_does_not_skip_the_cleanup(self):
+        calls = self.run_main(update_fails=True)
+        for step in ("button.close", "view.close", "cap.release", "table.off"):
+            self.assertIn(step, calls)
+
+    def test_the_normal_exit_cleans_up_too(self):
+        calls = self.run_main(update_fails=False)
+        self.assertEqual(calls[:4], ["button.close", "view.close", "cap.release", "table.off"])
+
+
 if __name__ == "__main__":
     unittest.main()

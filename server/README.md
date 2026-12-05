@@ -282,11 +282,14 @@ SKIP with the reason, a suite that finds no test at all FAIL, and PASS says how 
 | `server/tests/test_check_all_steps.py` | `check_all.sh` shows SKIP, not PASS, for a suite whose tests were all skipped, and FAIL for one that finds no test (`server/tests/run_suite.py`) |
 | `server/tests/test_live_test_cleanup.py` | Without a server: the live tests delete only what they created (a test scan saved without Gemini is found by the id that `scan_harness.py` reports, never by its name), and the restore check never sets the live `sensor_data` ids back |
 | `server/tests/test_check_all_camera.py` | The camera step of `check_all.sh` reads `CAMERA_INDEX` like the scanner (a number or a device path, default 1) |
+| `server/tests/test_check_all_oak.py` | The camera step with an OAK-D Lite unpacks `averaged_depth()` (depth, stale): a stale depth frame is a FAIL, not a crash |
 | `server/tests/test_esp32_build.py` | `esp32.sh` and the ESP32 step of `check_all.sh` build with the Wi-Fi settings of `secrets.h`, never with an old copy, and leave no copy in the logs folder |
+| `server/tests/test_box_fans_build.py` | The Box fans step of `check_all.sh` compiles `box_fans/box_fans.ino` with `arduino-cli` (the ESP32 core and the libraries ArduinoJson and DHT sensor library must be installed), with a placeholder `secrets.h` when there is none, and leaves no `secrets.h` in the logs folder |
+| `server/tests/test_check_all_clock.py` | The clock step of `check_all.sh`: FAIL with the fix when the Pi is not synchronised with network time, SKIP without `timedatectl` |
 | `server/tests/test_firmware_credentials.py` | No real Wi-Fi name, password or Firebase auth value in the committed firmware; `secrets.h` is git-ignored and not tracked |
 | `server/tests/test_ios_info_plist.py` | The iOS `Info.plist` has a usage description for every camera, photo library, microphone and location use in the app code |
 | `server/esp32.sh build` | The ESP32 firmware compiles (PlatformIO, ESP32 DevKit) |
-| `supabase/tests/smoke.sh`, `migration_drift.py` | Database policies (42 checks), and that the migrations describe the database exactly (about 370 facts) |
+| `supabase/tests/smoke.sh`, `migration_drift.py` | Database policies (66 checks, including box_data, artifact_locations and the artifact constraints), and that the migrations describe the database exactly (about 370 facts) |
 
 Every test removes what it creates. The live data is never changed.
 
@@ -297,4 +300,5 @@ Every test removes what it creates. The live data is never changed.
 | App: "Could not initialize" / no data | Phone on the same Wi-Fi? `curl http://<pi>:54321/auth/v1/health -H "apikey: <SUPABASE_KEY>"` from another computer |
 | ESP32 shows `HTTP -1` | Board on the Pi's Wi-Fi? Address in `monitoring.cpp` current? |
 | `supabase status` permission denied | Log out and in again once (the user was added to the `docker` group) |
+| Readings or new artifacts carry a wrong date; the app's last 24 hours are empty | `timedatectl` (`System clock synchronized`). The Pi has no clock battery: offline (a classroom without internet) it starts with the date of its last shutdown. Online: `sudo timedatectl set-ntp true`. Offline: set it by hand before the demo, `sudo date -s '2026-12-05 10:00:00'`. `check_all.sh` reports it (step "clock") |
 | Everything down after a reboot | `systemctl status archoai-supabase` and `journalctl -u archoai-supabase` |

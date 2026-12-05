@@ -6,7 +6,7 @@ Copied:
   * the app accounts (auth.users, auth.identities): passwords are bcrypt hashes and keep working.
     Sessions are not copied, so every user signs in once more;
   * every file of the storage buckets, downloaded through its public link and uploaded to the Pi;
-  * links in artifacts.image_path / model_url are rewritten from https://<ref>.supabase.co to the
+  * links in artifacts.image_path / model_url / photo_urls are rewritten from https://<ref>.supabase.co to the
     Pi's address (SUPABASE_URL in archoai_app/.env).
 Nothing is written to the cloud project: read-only queries and public downloads only.
 The configuration tables (app_limits, model_buckets) keep the Pi's own values.
@@ -48,6 +48,23 @@ def env_file(path):
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip().strip('"').strip("'")
     return values
+
+
+def rewrite_sql(pi_url, cloud_url):
+    """The statements that point the artifacts' links at this Pi: the main photo (image_path), the model
+    (model_url) and every angle photo of the turntable scan (photo_urls, a text[] that keeps its order)."""
+    quote = lambda text: "'" + text.replace("'", "''") + "'"  # noqa: E731
+    cloud_like = quote(cloud_url + "/%")
+    return (
+        f"update public.artifacts set image_path = {quote(pi_url)} || substr(image_path, {len(cloud_url) + 1}) "
+        f"where image_path like {cloud_like};\n"
+        f"update public.artifacts set model_url = {quote(pi_url)} || substr(model_url, {len(cloud_url) + 1}) "
+        f"where model_url like {cloud_like};\n"
+        f"update public.artifacts set photo_urls = array(select case when t.u like {cloud_like} "
+        f"then {quote(pi_url)} || substr(t.u, {len(cloud_url) + 1}) else t.u end "
+        f"from unnest(photo_urls) with ordinality as t(u, n) order by t.n) "
+        f"where exists (select 1 from unnest(photo_urls) as x(u) where x.u like {cloud_like});\n"
+    )
 
 
 def cloud_query(ref, sql):
@@ -119,13 +136,7 @@ def main():
             sys.exit("unexpected dump format (no session_replication_role); nothing imported")
         # Links to the cloud storage now point at the Pi. Same transaction, triggers still off, so
         # updated_at keeps its original value.
-        quote = lambda text: "'" + text.replace("'", "''") + "'"  # noqa: E731
-        rewrite = (
-            f"update public.artifacts set image_path = {quote(pi_url)} || substr(image_path, {len(cloud_url) + 1}) "
-            f"where image_path like {quote(cloud_url + '/%')};\n"
-            f"update public.artifacts set model_url = {quote(pi_url)} || substr(model_url, {len(cloud_url) + 1}) "
-            f"where model_url like {quote(cloud_url + '/%')};\n"
-        )
+        rewrite = rewrite_sql(pi_url, cloud_url)
         body, reset = sql.rsplit("RESET ALL;", 1) if "RESET ALL;" in sql else (sql, "")
         local_sql(body + rewrite + "RESET ALL;" + reset, single_transaction=True)
 

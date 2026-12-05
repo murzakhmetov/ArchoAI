@@ -210,4 +210,35 @@ void main() {
       expect(AccountMirror.isUnknownAccount(const AuthException('Too many requests', statusCode: '429')), isFalse);
     });
   });
+
+  // app-18: the password may only fail over to the other server when that one
+  // is HTTPS, Auto is on and no switch is running.
+  group('failoverCandidate', () {
+    final config = BackendConfig.fromEnv(bothServers());
+    final piEndpoint = config.primary;
+    final cloudEndpoint = config.fallback!;
+
+    test('from the Pi in Auto it is the cloud (https)', () {
+      expect(failoverCandidate(config, piEndpoint, ServerChoice.auto), cloudEndpoint);
+    });
+
+    test('never the plain-HTTP Pi, whichever server is active', () {
+      expect(failoverCandidate(config, cloudEndpoint, ServerChoice.auto), isNull);
+    });
+
+    test('a forced choice does not fail over', () {
+      expect(failoverCandidate(config, piEndpoint, ServerChoice.primary), isNull);
+      expect(failoverCandidate(config, piEndpoint, ServerChoice.fallback), isNull);
+    });
+
+    test('nothing while a switch is running or before a connection', () {
+      expect(failoverCandidate(config, piEndpoint, ServerChoice.auto, busy: true), isNull);
+      expect(failoverCandidate(config, null, ServerChoice.auto), isNull);
+    });
+
+    test('a single server has no other one', () {
+      final single = BackendConfig.fromEnv({'SUPABASE_URL': cloud, 'SUPABASE_KEY': 'cloud-key'});
+      expect(failoverCandidate(single, single.primary, ServerChoice.auto), isNull);
+    });
+  });
 }

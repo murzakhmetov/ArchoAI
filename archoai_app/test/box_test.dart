@@ -163,6 +163,65 @@ void main() {
     });
   });
 
+  group('stale Box readings (contract-10)', () {
+    final now = DateTime(2026, 12, 5, 12, 0);
+
+    test('a reading older than a minute is stale, a fresh or future one is not', () {
+      expect(boxReadingIsStale(now.subtract(const Duration(seconds: 59)), now: now), isFalse);
+      expect(boxReadingIsStale(now.subtract(const Duration(seconds: 61)), now: now), isTrue);
+      expect(boxReadingIsStale(now.add(const Duration(minutes: 3)), now: now), isFalse);
+    });
+
+    test('the label says how old the reading is, in the SPIKE wording', () {
+      expect(boxStaleLabel(now.subtract(const Duration(seconds: 5)), now: now), isNull);
+      expect(boxStaleLabel(now.subtract(const Duration(minutes: 10)), now: now),
+          'Нет свежих данных. Обновлено 10 мин назад');
+      expect(boxStaleLabel(DateTime(2026, 12, 5, 8, 30), now: now), 'Нет свежих данных. Обновлено в 08:30');
+      expect(boxStaleLabel(DateTime(2026, 12, 4, 21, 15), now: now), 'Нет свежих данных. Обновлено 04.12 в 21:15');
+    });
+
+    Widget host(List<BoxReading> rows) => MaterialApp(
+          home: Scaffold(body: BoxTab(service: BoxService(client: _firebase()), readings: _FakeReadings(rows))),
+        );
+
+    testWidgets('a reading from yesterday is dimmed and marked, a fresh one is not', (tester) async {
+      _tallScreen(tester);
+      await tester.pumpWidget(host([
+        BoxReading(temperature: 21.0, humidity: 40.0, createdAt: DateTime.now().subtract(const Duration(days: 1))),
+      ]));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Нет свежих данных'), findsOneWidget);
+      expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, lessThan(1.0));
+      await tester.pumpWidget(const SizedBox());
+
+      await tester.pumpWidget(host([BoxReading(temperature: 21.0, humidity: 40.0, createdAt: DateTime.now())]));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Нет свежих данных'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('empty Box tab (contract-8)', () {
+    test('the hint names the server the phone is on', () {
+      expect(boxServerHint(null), 'Данные Box хранятся на сервере, к которому подключена коробка');
+      expect(boxServerHint('192.168.1.61'), contains('192.168.1.61'));
+    });
+
+    testWidgets('no readings explains where they are kept', (tester) async {
+      _tallScreen(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: BoxTab(service: BoxService(client: _firebase()), readings: _FakeReadings(const []))),
+      ));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Нет данных с ESP32 (Box)'), findsOneWidget);
+      expect(find.textContaining('Данные Box хранятся на сервере'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('BoxTab', () {
     Widget host(BoxService service, BoxReadingsSource readings) =>
         MaterialApp(home: Scaffold(body: BoxTab(service: service, readings: readings)));

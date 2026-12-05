@@ -93,7 +93,12 @@ class Turntable:
 
     def rotate(self, degrees):
         """Turns the table and returns when the move is finished."""
-        return self.command(f"ROT {degrees:.8g}")
+        answer = self.command(f"ROT {degrees:.8g}")
+        if not answer.startswith("OK ROT"):
+            # The firmware prints its banner after a reset (brown-out when the motor starts, USB
+            # glitch): the move was cut short and the table position is lost.
+            raise RuntimeError(f"Turntable: unexpected answer {answer!r} to a turn (did the Arduino reset?)")
+        return answer
 
     def set_steps_per_turn(self, steps):
         return self.command(f"STEPS {int(steps)}")

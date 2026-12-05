@@ -7,6 +7,8 @@ realtime membership and the seed rows), re-applies every file in supabase/migrat
 fingerprints again, all inside ONE transaction that is rolled back. The migrations are idempotent, so an
 object that matches its file shows no difference. A difference means somebody changed such an object by
 hand (dashboard, SQL editor), or a file was edited after it was applied. Nothing is committed.
+On a cloud project (--ref) the two Pi-only files (PI_ONLY) are not re-applied: a Free-plan project must not
+have them, and their seed rows would always show as drift.
 
 Check 2 (unknown objects). Re-applying files cannot remove an object they know nothing about, so check 1
 cannot see it. Check 2 lists the policies, functions, tables and triggers of the project and reports each
@@ -32,6 +34,10 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 MIGRATIONS = HERE.parent / "migrations"
+
+# Only for the Raspberry Pi (supabase/README.md, "Apply"): a Free-plan cloud project must not get them,
+# so a check against a cloud project (--ref) does not re-apply them. test_migrations.py shares this list.
+PI_ONLY = {"20261126000001_pi_local_server.sql", "20261128000002_pi_large_models.sql"}
 
 NOT_EXT = "not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')"
 GRANTEE = "case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end"
@@ -175,20 +181,32 @@ rollback;
 """
 
 
-def main() -> int:
+def select_files(files, ref):
+    """(the files to re-apply, the Pi-only files left out). On the Pi (ref None) every file is re-applied;
+    on a cloud project the Pi-only ones are not, or their seed rows would always show as drift."""
+    if not ref:
+        return list(files), []
+    return [f for f in files if f.name not in PI_ONLY], [f for f in files if f.name in PI_ONLY]
+
+
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--ref", default=os.environ.get("REMOTE") or os.environ.get("REF"),
                         help="cloud project ref (default: the local stack on this Pi)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
+    # Only a cloud project (--ref) is reached through the CLI; the Pi's local stack needs only local_sql.py.
     cli = shutil.which("supabase")
-    if not cli:
-        print("FAIL  the supabase CLI is not on PATH")
+    if args.ref and not cli:
+        print("FAIL  the supabase CLI is not on PATH (needed for --ref)")
         return 1
-    files = sorted(MIGRATIONS.glob("*.sql"))
-    if not files:
+    all_files = sorted(MIGRATIONS.glob("*.sql"))
+    if not all_files:
         print(f"FAIL  no migrations in {MIGRATIONS}")
         return 1
+    files, skipped = select_files(all_files, args.ref)
+    if skipped:
+        print("skipped Pi-only: " + ", ".join(f.name for f in skipped))
 
     with tempfile.TemporaryDirectory() as tmp:
         sql_file = pathlib.Path(tmp) / "drift.sql"
@@ -214,7 +232,7 @@ def main() -> int:
     inventory_row = query(cli, args.ref, sql=INVENTORY)
     if inventory_row is None:
         return 1
-    text = "\n".join(read(f) for f in files)
+    text = "\n".join(read(f) for f in all_files)  # a name that only a skipped file mentions is still known
     unknown = {
         kind: sorted(name for name in set(names) if name not in text)
         for kind, names in inventory_row["inventory"].items()

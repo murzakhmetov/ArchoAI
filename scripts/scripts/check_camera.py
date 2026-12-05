@@ -2,11 +2,15 @@ import cv2
 import sys
 import os
 
-def check_cameras(max_index=5):
+# The test photos go to scans/ (git-ignored). camera_test_photos/ holds the photos the server tests
+# use: writing there changed tracked files, and the next git pull on the Pi could refuse.
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scans", "camera_check")
+
+
+def check_cameras(max_index=5, output_dir=OUTPUT_DIR):
     print("🔍 Поиск и проверка доступных веб-камер...\n")
     found_cameras = []
     
-    output_dir = os.path.join(os.path.dirname(__file__), "camera_test_photos")
     os.makedirs(output_dir, exist_ok=True)
 
     for index in range(max_index):

@@ -157,5 +157,62 @@ class RulerTests(unittest.TestCase):
             self.assertFalse(os.path.exists(out))
 
 
+class RobustnessTests(unittest.TestCase):
+    """capture-15: other scan lengths, an empty depth stream and a model link that gives an error page."""
+
+    def write_scan(self, folder, count):
+        raw = os.path.join(folder, "raw")
+        os.makedirs(raw)
+        for i in range(count):
+            open(os.path.join(raw, f"view_{i}.jpg"), "wb").write(b"\xff\xd8\xff")
+            np.savez_compressed(os.path.join(raw, f"view_{i}.npz"), depth=np.zeros((4, 4), np.uint16),
+                                K=np.eye(3), up=np.array([0.0, -1.0, 0.0]))
+
+    def test_load_shots_reads_as_many_views_as_the_scan_has(self):
+        for count in (4, 6, 8):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as folder:
+                self.write_scan(folder, count)
+                shots, noise = sa.load_shots(folder)
+                self.assertEqual(len(shots), count)
+                self.assertIsNone(noise)
+
+    def test_load_shots_without_views_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "raw"))
+            with self.assertRaisesRegex(FileNotFoundError, "view_"):
+                sa.load_shots(folder)
+
+    def test_depth_noise_without_depth_frames_is_none(self):
+        import threading
+        import types
+        cam = types.SimpleNamespace(_pump=lambda: None, _lock=threading.Lock(), _depths=[])
+        depth = np.zeros((480, 640), np.uint16)
+        depth[200:280, 280:360] = 300
+        shot = types.SimpleNamespace(depth=depth, intrinsics=np.array([[466.0, 0, 320], [0, 466.0, 240], [0, 0, 1]]),
+                                     up=np.array([0.0, -1.0, 0.0]))
+        self.assertIsNotNone(sa.ds.find_object(shot.depth, shot.intrinsics, shot.up), "the artifact is seen")
+        with mock.patch.object(sa.time, "sleep", lambda s: None), \
+                mock.patch.object(sa.time, "monotonic", side_effect=[0, 0, 1, 2, 6, 7, 8, 9]):
+            self.assertIsNone(sa.depth_noise(cam, shot))
+
+    def response(self, status, body):
+        import requests
+        reply = mock.Mock(content=body, status_code=status)
+        reply.raise_for_status.side_effect = None if status < 400 else requests.HTTPError(f"{status} Server Error")
+        return reply
+
+    def test_download_model_refuses_an_error_page_and_a_non_glb(self):
+        for status, body in ((404, b"<html>not found</html>"), (200, b"<html>login</html>"), (200, b"")):
+            with self.subTest(status=status, body=body[:10]):
+                with mock.patch("requests.get", return_value=self.response(status, body)):
+                    with self.assertRaises(SystemExit) as stop:
+                        sa.download_model("http://pi.lan/model.glb")
+                self.assertIn("model", str(stop.exception))
+
+    def test_download_model_returns_a_glb(self):
+        with mock.patch("requests.get", return_value=self.response(200, b"glTF\x02\0\0\0")):
+            self.assertEqual(sa.download_model("http://pi.lan/model.glb")[:4], b"glTF")
+
+
 if __name__ == "__main__":
     unittest.main()

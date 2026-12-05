@@ -20,9 +20,16 @@ class ArtifactLocation {
 
   static double? _number(Object? value) {
     if (value is num) return value.isFinite ? value.toDouble() : null;
-    if (value is String) return double.tryParse(value.trim());
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      return parsed != null && parsed.isFinite ? parsed : null;
+    }
     return null;
   }
+
+  /// The accuracy the database accepts (check: null or 0..100000 m), else null.
+  static double? _validAccuracy(double? value) =>
+      value == null || !value.isFinite || value < 0 || value > 100000 ? null : value;
 
   /// Null for a row without a usable position.
   static ArtifactLocation? fromJson(Map<String, dynamic> json) {
@@ -36,7 +43,7 @@ class ArtifactLocation {
       artifactId: id,
       latitude: lat,
       longitude: lng,
-      accuracy: accuracy == null || accuracy < 0 ? null : accuracy,
+      accuracy: _validAccuracy(accuracy),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
     );
   }
@@ -46,7 +53,8 @@ class ArtifactLocation {
         'artifact_id': artifactId,
         'latitude': latitude,
         'longitude': longitude,
-        'accuracy': accuracy,
+        // An invalid value would fail the whole upsert (check constraint).
+        'accuracy': _validAccuracy(accuracy),
       };
 
   /// About 1 m precision.
