@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Back up the ArchoAI server on this Pi, and restore such a backup.
 
-    python3 server/backup.py create [--dest DIR]       # default: ~/archoai-backups/<date-time>/
-    python3 server/backup.py restore DIR [--force]     # into the running server
+    python3 server/backup.py create [--dest DIR] [--keep N]  # default: ~/archoai-backups/<date-time>/
+    python3 server/backup.py restore DIR [--force]           # into the running server
 
 A backup folder holds:
-  data.sql    the rows of public.artifacts, public.sensor_data, public.model_files and the app
-              accounts (auth.users, auth.identities; passwords are bcrypt hashes);
-  files/      every stored file, as files/<bucket>/<path>;
-  files.json  the list of files with content type, size and SHA-256.
+  data.sql     the rows of public.artifacts, public.sensor_data, public.model_files,
+               public.artifact_locations (GPS positions), public.box_data (Box unit readings) and the
+               app accounts (auth.users, auth.identities; passwords are bcrypt hashes);
+  files/       every stored file, as files/<bucket>/<path>;
+  files.json   the list of files with content type, size and SHA-256;
+  counts.json  the number of rows per table (written last: a folder without it is not a backup).
 The limits (app_limits, model_buckets) come from the migrations and are not part of it.
+
+Every backup is a full copy of all stored files. So that a daily backup does not fill the SD card,
+`create` then deletes the oldest backups of the same folder and keeps the newest N, this one included
+(--keep N, default 3; --keep 0 keeps them all). It deletes only complete backups named <date-time>,
+never other folders, and nothing when the backup fails; a failed backup removes its own folder.
 
 Restore is meant for a fresh server (server/setup.sh on a new card): it refuses when the server
 already has rows, unless --force. The rows are loaded in one transaction, then the files are
@@ -22,6 +29,8 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
@@ -31,11 +40,17 @@ import requests
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DB_CONTAINER = "supabase_db_ArchoAI"
 LOCAL_API = "http://127.0.0.1:54331"
-TABLES = ("public.artifacts", "public.sensor_data", "public.model_files", "auth.users", "auth.identities")
-COUNTS = ("select row_to_json(c) from (select (select count(*) from public.artifacts) as artifacts, "
-          "(select count(*) from public.sensor_data) as sensor_data, "
-          "(select count(*) from public.model_files) as model_files, "
-          "(select count(*) from auth.users) as users) c;")
+TABLES = ("public.artifacts", "public.sensor_data", "public.model_files", "public.artifact_locations",
+          "public.box_data", "auth.users", "auth.identities")
+# Rows per table, by table name (counts.json and the "fresh server" check of restore). psql builds the query
+# from the tables that exist (\gexec): a table whose migration is not applied yet is left out, as pg_dump
+# leaves it out, instead of failing the backup.
+COUNTS = ("select 'select json_build_object(' || string_agg(format('%L, (select count(*) from %s)', "
+          "split_part(name, '.', 2), name), ', ' order by ord) || ')' "
+          "from unnest(array[" + ", ".join(f"'{table}'" for table in TABLES) + "]) with ordinality as t(name, ord) "
+          "where to_regclass(name) is not null\n\\gexec\n")
+KEEP = 3  # backups that create keeps in its folder (--keep)
+BACKUP_NAME = re.compile(r"\d{4}-\d{2}-\d{2}_\d{6}")  # the names of the default folders (<date-time>)
 
 
 def secret_key():
@@ -64,11 +79,37 @@ def headers(key, **extra):
     return {"apikey": key, "Authorization": f"Bearer {key}", **extra}
 
 
-def create(dest):
+def complete(folder):
+    return all((folder / name).is_file() for name in ("data.sql", "files.json", "counts.json"))
+
+
+def prune(new, keep):
+    """Deletes the oldest backups next to `new` so that `keep` remain, `new` included (0: deletes none).
+    Only complete backups with a <date-time> name are counted and deleted: other folders, files, links and
+    backups cut off by a power loss stay. `new` is never deleted, also when the clock was set back."""
+    if keep <= 0:
+        return
+    older = sorted((path for path in new.parent.iterdir()
+                    if path.name != new.name and BACKUP_NAME.fullmatch(path.name) and not path.is_symlink()
+                    and path.is_dir() and complete(path)), reverse=True)
+    for path in older[keep - 1:]:
+        shutil.rmtree(path)
+        print(f"deleted the old backup {path}")
+
+
+def create(dest, keep=KEEP):
     key = secret_key()
     dest.mkdir(parents=True, exist_ok=False)
     dest.chmod(0o700)  # holds password hashes
+    try:
+        write_backup(dest, key)
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)  # half a backup cannot be restored and only takes space
+        raise
+    prune(dest, keep)
 
+
+def write_backup(dest, key):
     command = ["docker", "exec", DB_CONTAINER, "pg_dump", "-U", "supabase_admin", "-d", "postgres",
                "--data-only", "--column-inserts", "--rows-per-insert=1000", "--no-owner", "--no-privileges"]
     for table in TABLES:
@@ -133,12 +174,15 @@ def main():
     make = sub.add_parser("create", help="write a new backup folder")
     make.add_argument("--dest", type=pathlib.Path,
                       default=pathlib.Path.home() / "archoai-backups" / datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    make.add_argument("--keep", type=int, default=KEEP, metavar="N",
+                      help=f"then delete the oldest backups of the same folder so that N remain, this one included "
+                           f"(default {KEEP}; 0 keeps all)")
     back = sub.add_parser("restore", help="load a backup folder into the running server")
     back.add_argument("source", type=pathlib.Path)
     back.add_argument("--force", action="store_true", help="load although the server already has rows")
     args = parser.parse_args()
     if args.command == "create":
-        create(args.dest)
+        create(args.dest, args.keep)
     else:
         restore(args.source, args.force)
 

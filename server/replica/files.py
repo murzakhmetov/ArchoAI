@@ -3,7 +3,7 @@ import re
 from typing import NamedTuple
 
 from .client import FATAL, ServerError
-from .util import BUCKET_OK, MODEL_BUCKET, managed, parse_public, public_url, ref_text
+from .util import BUCKET_OK, MODEL_BUCKET, is_scan_model, managed, parse_public, public_url, ref_text
 
 UNCHANGED = object()  # model_file_id of the target row stays as it is
 LIMIT_CODES = ("53100", "54000")    # storage_full / file too large: what pick_model_bucket answers when it refuses
@@ -155,7 +155,8 @@ def register_model(src, dst, source_file_id, bucket, path, size, artifact_id, lo
 
 
 def _kept(existing, name, ref, sides, dst):
-    """The ref the target's own row already holds for this file (a link to the target's storage), or None."""
+    """The ref the target's own row already holds for this file (a link to the target's storage), or None.
+    For a scanner model that is the target's own copy of it, which may have another name (util.ref_text)."""
     old = managed(parse_public((existing or {}).get(name), sides))
     return old if old and old.side == dst.name and ref_text(old) == ref_text(ref) else None
 
@@ -199,6 +200,12 @@ def carry_model(row, existing, src, dst, sides, log, defer=None):
         return Carried(url, None)
     require_public(dst)
     kept = _kept(existing, "model_url", ref, sides, dst)
+    if kept and is_scan_model(kept) and dst.server.object_info(kept.bucket, kept.path) is not None:
+        # The target's own copy of the scan's model (util.SCAN_MODEL): on the Pi the full-quality original,
+        # on the cloud maybe a smaller copy under another name. Never replaced, never copied a second time.
+        return Carried(existing["model_url"], UNCHANGED)
+    if kept and kept.path != ref.path:
+        kept = None  # the target's own copy is gone: the source's file takes its place
     artifact_id = existing["id"] if existing else None
 
     def register(bucket, size):

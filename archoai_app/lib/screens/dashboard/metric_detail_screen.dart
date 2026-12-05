@@ -69,6 +69,56 @@ double _niceInterval(double span) {
   return nice * magnitude;
 }
 
+/// One reading on the detail chart.
+typedef ChartPoint = ({DateTime time, double value});
+
+/// At most [maxPoints] of [points] (oldest first), for drawing. A day of
+/// readings every 6 s is some 14 400 points: far more than a phone screen can
+/// show, and slow to draw. The rest is cut into equal runs, and each run keeps
+/// its lowest and its highest reading, so spikes and dips stay visible. The
+/// first and the newest reading are always kept. Only input points come out:
+/// nothing is averaged or made up.
+List<ChartPoint> thinForChart(List<ChartPoint> points, {int maxPoints = 300}) {
+  if (points.length <= maxPoints || maxPoints < 4) return points;
+  final inner = points.length - 2;
+  final runs = (maxPoints - 2) ~/ 2;
+  final kept = <ChartPoint>[points.first];
+  for (var r = 0; r < runs; r++) {
+    final start = 1 + r * inner ~/ runs;
+    final end = 1 + (r + 1) * inner ~/ runs;
+    if (start >= end) continue;
+    var low = start, high = start;
+    for (var i = start + 1; i < end; i++) {
+      if (points[i].value < points[low].value) low = i;
+      if (points[i].value > points[high].value) high = i;
+    }
+    // In time order.
+    if (low != high) kept.add(points[low < high ? low : high]);
+    kept.add(points[low < high ? high : low]);
+  }
+  kept.add(points.last);
+  return kept;
+}
+
+/// Minutes between two labels of the time axis: a round step that gives at
+/// most four steps across [spanMinutes].
+double _labelStepMinutes(double spanMinutes) {
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];
+  for (final step in steps) {
+    if (spanMinutes / step <= 4) return step.toDouble();
+  }
+  return 1440;
+}
+
+/// "20 min", "1 h 23 min" or "24 hours", for the AI prompt.
+String _englishSpan(Duration span) {
+  if (span >= const Duration(hours: 23, minutes: 30)) return '24 hours';
+  final minutes = span.inMinutes < 1 ? 1 : span.inMinutes;
+  final h = minutes ~/ 60, m = minutes % 60;
+  if (h == 0) return '$m min';
+  return m == 0 ? '$h h' : '$h h $m min';
+}
+
 class MetricDetailScreen extends StatefulWidget {
   final SensorMetric metric;
   final List<SensorData> history;
@@ -93,9 +143,30 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
   String? _aiInsight;
   bool _isLoadingAi = true;
 
+  // The chart's "now": x is the time before it, in minutes.
+  final DateTime _now = DateTime.now();
+
   // Only the rows that have this reading: older rows have no soil values.
   late final List<SensorData> _points =
       widget.history.where((d) => widget.metric.valueOf(d) != null).toList();
+
+  // What the chart draws: the readings at their real time, thinned out for a
+  // long history. A NaN/infinite value would crash the chart painter.
+  late final List<ChartPoint> _chartPoints = thinForChart([
+    for (final d in _points)
+      if (widget.metric.valueOf(d)!.isFinite) (time: d.createdAt, value: widget.metric.valueOf(d)!),
+  ]);
+
+  double _minutesFromNow(DateTime time) => time.difference(_now).inMicroseconds / Duration.microsecondsPerMinute;
+
+  /// How far back the readings go, from the oldest one to now.
+  Duration _spanOf(Iterable<DateTime> times) {
+    DateTime? oldest;
+    for (final t in times) {
+      if (oldest == null || t.isBefore(oldest)) oldest = t;
+    }
+    return oldest == null || oldest.isAfter(_now) ? Duration.zero : _now.difference(oldest);
+  }
 
   @override
   void initState() {
@@ -118,9 +189,13 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
       }
     }
 
+    // The real period: a short history must not be called "the last 24 hours".
+    final readings = widget.history.length;
     final insight = await _aiService.getComprehensiveInsight(
       targetMetric: widget.metric.englishName,
       allMetricsSummary: summary,
+      period: 'the last ${_englishSpan(_spanOf(widget.history.map((d) => d.createdAt)))} '
+          '($readings ${readings == 1 ? 'reading' : 'readings'})',
     );
 
     if (mounted) {
@@ -246,6 +321,13 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
       floor: _getAxisFloor(),
     );
 
+    // Time axis: x is minutes before now, from the oldest reading to now.
+    final bool canDraw = _chartPoints.length >= 2;
+    final Duration span = _spanOf(_chartPoints.map((p) => p.time));
+    final double maxX = canDraw ? math.max(0.0, _minutesFromNow(_chartPoints.last.time)) : 0;
+    final double minX = canDraw ? math.min(_minutesFromNow(_chartPoints.first.time), maxX - 1) : -1;
+    final double labelStep = _labelStepMinutes(maxX - minX);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -336,7 +418,9 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  RU.trend24h,
+                  // The time the readings really cover; fewer than two
+                  // readings in the 24 hours: the panel below says so.
+                  canDraw ? S.current.trendFor(span) : RU.trend24h,
                   style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 10,
@@ -358,8 +442,12 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
               padding: const EdgeInsets.fromLTRB(8, 24, 16, 16),
               child: SizedBox(
                 height: 280, // Increased height for better visibility
-                child: LineChart(
+                child: !canDraw
+                    ? _buildNotEnoughData()
+                    : LineChart(
                   LineChartData(
+                    minX: minX,
+                    maxX: maxX,
                     minY: range.minY,
                     maxY: range.maxY,
                     // fl_chart draws outside the chart box unless told to clip.
@@ -376,7 +464,7 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                               const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
                               children: [
                                 TextSpan(
-                                  text: DateFormat('HH:mm').format(_points[spot.x.toInt()].createdAt.toLocal()),
+                                  text: DateFormat('HH:mm').format(_chartPoints[spot.spotIndex].time.toLocal()),
                                   style: TextStyle(color: widget.accentColor, fontWeight: FontWeight.normal, fontSize: 11),
                                 ),
                               ],
@@ -403,32 +491,15 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                         sideTitles: SideTitles(
                           showTitles: true,
                           reservedSize: 34,
-                          interval: 1,
+                          interval: labelStep,
                           getTitlesWidget: (value, meta) {
-                            final index = value.toInt();
-                            if (index < 0 || index >= _points.length) return const SizedBox();
-                            
-                            final Set<int> targetIndices = {
-                              0, 
-                              (_points.length / 4).floor(), 
-                              (_points.length / 2).floor(), 
-                              (3 * _points.length / 4).floor(), 
-                              _points.length - 1
-                            };
-                            if (!targetIndices.contains(index)) return const SizedBox();
-                            
-                            String label;
-                            if (index == 0) {
-                              label = '-24ч';
-                            } else if (index == (_points.length / 4).floor()) {
-                              label = '-18ч';
-                            } else if (index == (_points.length / 2).floor()) {
-                              label = '-12ч';
-                            } else if (index == (3 * _points.length / 4).floor()) {
-                              label = '-6ч';
-                            } else {
-                              label = 'СЕЙЧАС';
+                            // fl_chart also asks for both ends of the axis:
+                            // only round times before now get a label.
+                            final steps = value / labelStep;
+                            if (value > 1e-6 || (steps - steps.round()).abs() > 1e-6) {
+                              return const SizedBox();
                             }
+                            final label = S.current.minutesAgo(-value.round());
 
                             return SideTitleWidget(
                               meta: meta,
@@ -480,13 +551,9 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                     borderData: FlBorderData(show: false),
                     lineBarsData: [
                       LineChartBarData(
-                        spots: values
-                            .asMap()
-                            .entries
-                            // A NaN/infinite point would crash the chart painter.
-                            .where((e) => e.value.isFinite)
-                            .map((e) => FlSpot(e.key.toDouble(), e.value))
-                            .toList(),
+                        spots: [
+                          for (final p in _chartPoints) FlSpot(_minutesFromNow(p.time), p.value),
+                        ],
                         isCurved: true,
                         curveSmoothness: 0.35,
                         color: widget.accentColor,
@@ -629,6 +696,30 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
             const SizedBox(height: 48),
           ],
         ),
+      ),
+    );
+  }
+
+  /// In place of the chart when the 24 hours hold fewer than two readings:
+  /// one dot is not a trend, and nothing is made up to fill the chart.
+  Widget _buildNotEnoughData() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.show_chart_rounded, color: AppColors.textTertiary.withValues(alpha: 0.5), size: 40),
+          const SizedBox(height: 12),
+          Text(
+            S.current.notEnoughData,
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            S.current.notEnoughDataHint,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
+          ),
+        ],
       ),
     );
   }

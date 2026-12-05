@@ -7,10 +7,13 @@ import 'screens/auth/auth_gate.dart';
 
 import 'services/backend_service.dart';
 import 'services/language_service.dart';
+import 'services/redact.dart';
 import 'widgets/server_picker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Failed requests are logged with their URL; keep tokens out of the log.
+  redactLogs();
 
   // Set preferred orientations
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -41,7 +44,7 @@ Future<String?> _loadEnv() async {
   } catch (e) {
     debugPrint('CRITICAL INITIALIZATION ERROR: $e');
     return 'Could not load the .env file.\n'
-        'Copy archoai_app/.env.example to archoai_app/.env and fill in your keys.\n\n$e';
+        'Copy archoai_app/.env.example to archoai_app/.env and fill in your keys.\n\n${redactSecrets(e)}';
   }
 }
 

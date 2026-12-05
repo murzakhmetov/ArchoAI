@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../models/box_data.dart';
+import 'redact.dart';
 
 /// Database of the Box unit unless FIREBASE_DB_URL in .env names another one.
 const String defaultFirebaseDbUrl =
@@ -49,21 +51,35 @@ class BoxService {
 
   /// Fan state and control in one request.
   Future<FanSnapshot> fetch() async {
-    final response = await _client.get(_uri('box')).timeout(timeout);
+    final response = await _send(_client.get(_uri('box')), 'read');
     _check(response, 'read');
     return FanSnapshot.fromJson(jsonDecode(response.body));
   }
 
   /// Writes the fan command; the ESP32 picks it up on its next poll.
   Future<void> setControl(FanControl control) async {
-    final response = await _client
-        .patch(
-          _uri('box/control'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(control.toJson()),
-        )
-        .timeout(timeout);
+    final response = await _send(
+      _client.patch(
+        _uri('box/control'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode(control.toJson()),
+      ),
+      'write',
+    );
     _check(response, 'write');
+  }
+
+  /// Waits for [request] at most [timeout]. A failed or hanging request becomes
+  /// a BoxServiceException: the http error names the request URL, and that URL
+  /// carries the auth token (?auth=...), which must not reach the screen.
+  Future<http.Response> _send(Future<http.Response> request, String action) async {
+    try {
+      return await request.timeout(timeout);
+    } on TimeoutException {
+      throw BoxServiceException('Firebase не ответил за ${timeout.inSeconds} с ($action)');
+    } on http.ClientException catch (e) {
+      throw BoxServiceException('Firebase: ${redactSecrets(e.message)} ($action)');
+    }
   }
 
   void _check(http.Response response, String action) {

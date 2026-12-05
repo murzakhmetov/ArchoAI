@@ -84,12 +84,17 @@ def missing_rows(src_rows, dst_keys, guard, poison=()):
 
 
 def rejected_for_good(err):
-    """The server refuses this row for a reason that will not go away (a 4xx other than 408/429)."""
-    return err.kind == "http" and err.status is not None and 400 <= err.status < 500 and err.status not in (408, 429)
+    """The server refuses the reading itself, so it would refuse it again: a data exception (SQLSTATE class
+    22), a NULL where none is allowed (23502) or a CHECK violation (23514). Any other refusal is about the
+    server or the request (a read-only database 25006, a duplicate key 23505 after an id sequence was set
+    back, a policy, an unknown column) and goes away once that is fixed."""
+    code = err.code or ""
+    return err.kind == "http" and (code.startswith("22") or code in ("23502", "23514"))
 
 
 def _insert_one_by_one(dst, dst_side, chunk, state, log):
-    """Returns (copied, poisoned) readings; a reading refused for good is remembered and logged once."""
+    """Returns (copied, poisoned, stopped). A reading refused for good is remembered and logged once; any
+    other failure stops at once (stopped True): the rest is left for the next run."""
     done = poisoned = 0
     for key, row in chunk:
         try:
@@ -99,17 +104,20 @@ def _insert_one_by_one(dst, dst_side, chunk, state, log):
         except ServerError as err:
             if err.kind in FATAL:
                 raise
-            if rejected_for_good(err):
-                state.add_poison(dst_side, key)
-                poisoned += 1
-                log(f"reading from {row['created_at']} refused for good by {dst.name} and skipped from now on: {err}")
-            else:
-                log(f"skipped a reading from {row['created_at']}: {err}")
-    return done, poisoned
+            if not rejected_for_good(err):
+                log(f"{dst.name} did not take the reading from {row['created_at']} ({err}); the rest is left for the next run")
+                return done, poisoned, True
+            state.add_poison(dst_side, key)
+            poisoned += 1
+            log(f"reading from {row['created_at']} refused for good by {dst.name} and skipped from now on: {err}")
+    return done, poisoned, False
 
 
 def push(dst, dst_side, wanted, state, log):
-    """Inserts the readings (without id, with their created_at). Returns (copied, poisoned)."""
+    """Inserts the readings (without id, with their created_at). Returns (copied, poisoned).
+    Only a batch refused because of a reading in it is retried one reading at a time. Any other failure
+    (5xx, 408, 429, a refusal that is about the server) ends this direction for the run with one log
+    line: a request per pending reading would not help, and the next run tries again."""
     copied = poisoned = 0
     for start in range(0, len(wanted), BATCH):
         chunk = wanted[start:start + BATCH]
@@ -118,12 +126,18 @@ def push(dst, dst_side, wanted, state, log):
             for key, _ in chunk:
                 state.record_copied(dst_side, key)
             copied += len(chunk)
+            continue
         except ServerError as err:
             if err.kind in FATAL:
                 raise
+            if not rejected_for_good(err):
+                log(f"{dst.name} did not take {len(wanted) - start} reading(s) ({err}); left for the next run")
+                break
             log(f"batch of {len(chunk)} readings refused ({err}); retrying one by one")
-            done, bad = _insert_one_by_one(dst, dst_side, chunk, state, log)
-            copied, poisoned = copied + done, poisoned + bad
+        done, bad, stopped = _insert_one_by_one(dst, dst_side, chunk, state, log)
+        copied, poisoned = copied + done, poisoned + bad
+        if stopped:
+            break
     return copied, poisoned
 
 

@@ -8,6 +8,7 @@ import '../../services/local_storage_service.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/neon_button.dart';
 import 'model_viewer_screen.dart';
+import '../../services/redact.dart';
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key});
@@ -54,7 +55,8 @@ class _ScannerScreenState extends State<ScannerScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        // A failed download names its (signed) URL.
+        content: Text(redactSecrets(message)),
         backgroundColor: AppColors.red.withValues(alpha: 0.9),
       ),
     );

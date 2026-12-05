@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../widgets/app_logo.dart';
@@ -8,6 +9,7 @@ import '../../models/sensor_data.dart';
 import '../../models/sensor_metric.dart';
 import '../../services/box_readings_service.dart';
 import '../../services/box_service.dart';
+import '../../services/redact.dart';
 import '../../services/spike_data_source.dart';
 import '../../widgets/metric_card.dart';
 import '../chat/ai_chat_screen.dart';
@@ -68,7 +70,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   StreamSubscription<List<Map<String, dynamic>>>? _sensorSubscription;
   Timer? _clockTimer;
   Timer? _resubscribeTimer;
+  Timer? _retryTimer;
   bool _pollingLatest = false;
+  bool _loadingNow = false;
+  int _failedLoads = 0;
 
   @override
   void initState() {
@@ -87,6 +92,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _resubscribeTimer?.cancel();
+    _retryTimer?.cancel();
     _sensorSubscription?.cancel();
     super.dispose();
   }
@@ -120,32 +126,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> _loadData() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    setState(() => _isLoading = true);
+  /// Loads the newest reading and the 24-hour history, then starts the
+  /// realtime stream. A failed load is tried again by itself, with growing
+  /// pauses (5 s, 10 s, 20 s, 40 s, then every minute), so the readings and
+  /// the stream come back when the server does, without a tap.
+  Future<void> _loadData({bool retry = false}) async {
+    if (_loadingNow) return;
+    _loadingNow = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    // A retry keeps the error on screen until it has an answer.
+    if (!retry) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
       final latest = await _spike.latest();
       final history = await _spike.history(hours: 24);
-      
-      if (mounted) {
-        setState(() {
-          _latestData = latest;
-          _history = history;
-          _isLoading = false;
-        });
-        // Start stream only after initial load
-        _setupRealtimeStream();
-      }
+      if (!mounted) return;
+      _failedLoads = 0;
+      setState(() {
+        _latestData = latest;
+        // Own copy: the realtime stream appends to it.
+        _history = List.of(history);
+        _error = null;
+        _isLoading = false;
+      });
+      // Start stream only after initial load
+      _setupRealtimeStream();
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _isLoading = false;
-        });
-      }
+      if (!mounted) return;
+      _failedLoads++;
+      setState(() {
+        // A failed request names its URL; no key or token on screen.
+        _error = redactSecrets(e);
+        _isLoading = false;
+      });
+      final pause = math.min(60, 5 << math.min(_failedLoads - 1, 4));
+      _retryTimer = Timer(Duration(seconds: pause), () {
+        _retryTimer = null;
+        if (mounted) _loadData(retry: true);
+      });
+    } finally {
+      _loadingNow = false;
     }
   }
 
@@ -161,14 +186,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
             // Update latest data
             _latestData = newLatest;
 
-            // Only append to history if it's a new record by ID
-            if (_history.isEmpty || _history.last.id != newLatest.id) {
+            // Only a new, newer row: the history stays oldest first.
+            final last = _history.isEmpty ? null : _history.last;
+            if (last == null || (last.id != newLatest.id && !newLatest.createdAt.isBefore(last.createdAt))) {
               _history.add(newLatest);
-              // Keep history limited to last 200 points for performance
-              if (_history.length > 200) {
-                _history.removeAt(0);
-              }
             }
+            // Keep the 24-hour window, not a fixed number of rows: a day of
+            // readings every 6 s is some 14 400 rows.
+            final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+            var aged = 0;
+            while (aged < _history.length && _history[aged].createdAt.isBefore(cutoff)) {
+              aged++;
+            }
+            if (aged > 0) _history.removeRange(0, aged);
           });
         }
       },
@@ -182,16 +212,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   List<double> _extractSparkline(List<SensorData> data, SensorMetric metric) {
-    final values = data.map(metric.valueOf).whereType<double>().toList();
-    if (values.length > 20) {
-      return values.sublist(values.length - 20);
+    // The newest 20 values, read from the end: the history can hold a whole
+    // day (some 14 400 rows) and every card is rebuilt on each new reading.
+    final values = <double>[];
+    for (var i = data.length - 1; i >= 0 && values.length < 20; i--) {
+      final value = metric.valueOf(data[i]);
+      if (value != null) values.add(value);
     }
-    return values;
+    return values.reversed.toList();
   }
 
   void _navigateToDetail(SensorMetric metric) {
-    // Nothing to chart (e.g. no soil sensor yet).
-    if (!_history.any((d) => metric.valueOf(d) != null)) return;
+    // No reading of this metric in the 24 hours (e.g. no soil sensor yet, or
+    // the device was off): say so instead of doing nothing.
+    if (!_history.any((d) => metric.valueOf(d) != null)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(S.current.noReadings24h)));
+      return;
+    }
 
     Navigator.push(
       context,

@@ -56,10 +56,6 @@ class SensorData {
     };
   }
 
-  /// Air quality in ppm. Rows from before the ppm column only have the raw
-  /// sensor value, which is shown instead.
-  double get airQualityPpm => airPpm ?? airQuality;
-
   String get temperatureStatus {
     if (temperature < 15 || temperature > 30) return 'CRITICAL';
     if (temperature < 18 || temperature > 26) return 'WARNING';

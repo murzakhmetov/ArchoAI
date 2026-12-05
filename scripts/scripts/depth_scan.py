@@ -6,7 +6,7 @@ depth region at the centre of the picture; the colour photo refines its outline 
 also separates it from the table by colour). "Up" comes from the camera's accelerometer.
 
   find_object(depth, K)            -> Detection (mask at depth size, distance) or None
-  measure(detection, depth, K, up) -> height and visible width in mm for one view
+  measure(detection, depth, K, up) -> height and visible width in mm for one view (None: too steep)
   combine(measurements)            -> (length, width, height) mm over all views of one turn
   refine_mask(image, coarse)       -> mask at the photo size (GrabCut seeded by depth)
   square_box(masks, shape, margin) -> one square crop that holds the artifact in every view
@@ -44,18 +44,68 @@ class Detection:
 DEFAULT_K = np.array([[466.0, 0, 320], [0, 466.0, 240], [0, 0, 1]])  # OAK-D Lite colour camera at 640 x 480
 TABLE_TOLERANCE_MM = 7    # depth points this close to the table plane belong to the table
 MAX_TABLE_TILT_DEG = 20   # the table plane is (nearly) horizontal: its normal is within this of "up"
+MIN_TABLE_SHARE = 0.08    # the table holds at least this share of the depth points
+# A horizontal slice of the artifact (its flat top, a band of its wall, the bottom of a round body)
+# can hold as many depth points as the table, and a plain table top holds none (_table_or_none):
+BELOW_TABLE_MM = 2 * TABLE_TOLERANCE_MM  # nothing of the artifact is further below its table than this
+MAX_BELOW_SHARE = 0.05    # ... a plane with more of the middle of the picture that far below cuts it
+WALL_CELL_MM = 6          # horizontal cells for "is there depth straight above this point"
+WALL_CHECK_MM = 60        # ... looked for up to this height above the plane
+MAX_WALL_SHARE = 0.6      # a "table" with depth straight above more of its points is a band of a wall
+MAX_REFIT_TURN_DEG = 5    # the least-squares fit of a flat table turns its plane by less than this
 
 
-def table_plane(points, up, iterations=300, seed=0):
+def _horizontal_axes(up):
+    """Two unit vectors that span the plane perpendicular to ``up``."""
+    a = np.cross(up, [1.0, 0.0, 0.0])
+    if np.linalg.norm(a) < 0.5:
+        a = np.cross(up, [0.0, 0.0, 1.0])
+    a /= np.linalg.norm(a)
+    return a, np.cross(up, a)
+
+
+def _table_or_none(normal, offset, sample, height, column, up, artifact):
+    """The plane refined by least squares over its inliers, or None when it is a slice of the artifact
+    rather than the table it stands on (seen on the real turntable: none of these comes near its limit):
+    * the artifact cannot reach below its table: a real share of the depth in the middle of the picture
+      far below the plane means that the plane cuts through the artifact (its flat top, a round body);
+    * a table top has nothing straight above most of its visible points, while a band of the artifact's
+      upright wall has the rest of the wall straight above it (``column``: the vertical column of space,
+      along gravity, that each sample point is in);
+    * the table is flat: around the bottom of a round body the refined plane turns away."""
+    if artifact is not None and len(artifact):
+        if np.mean(artifact @ normal - offset < -BELOW_TABLE_MM) > MAX_BELOW_SHARE:
+            return None
+    inliers = np.abs(height) < TABLE_TOLERANCE_MM
+    above = (height > TABLE_TOLERANCE_MM + 3) & (height < WALL_CHECK_MM)
+    if above.any() and np.isin(column[inliers], column[above]).mean() > MAX_WALL_SHARE:
+        return None
+    points = sample[inliers]
+    centre = points.mean(0)
+    _, _, vt = np.linalg.svd(points - centre, full_matrices=False)
+    refined = vt[2] if vt[2] @ up > 0 else -vt[2]
+    if refined @ normal < np.cos(np.radians(MAX_REFIT_TURN_DEG)):
+        return None
+    return refined, float(refined @ centre)
+
+
+def table_plane(points, up, iterations=300, seed=0, artifact=None):
     """(unit normal pointing up, offset) of the turntable top: the plane with the most depth points
     whose normal is within MAX_TABLE_TILT_DEG of ``up`` (RANSAC), or None when the table shows no
-    depth (plain top seen from the side). Signed height of a point p above it: p @ normal - offset."""
+    depth (plain top seen from the side). Signed height of a point p above it: p @ normal - offset.
+    ``artifact``: depth points in the middle of the picture, where the artifact stands; planes that
+    are a slice of the artifact instead of the table are skipped (_table_or_none)."""
     up = np.asarray(up, float) / np.linalg.norm(up)
-    if len(points) < 300:
+    if len(points) < 300 or not np.all(np.isfinite(up)):
         return None
     rng = np.random.default_rng(seed)
     sample = points[rng.choice(len(points), size=min(len(points), 6000), replace=False)]
-    best, best_count = None, 0
+    if artifact is not None and len(artifact) > 2000:  # own generator: the plane search draws as before
+        artifact = artifact[np.random.default_rng(seed + 1).choice(len(artifact), size=2000, replace=False)]
+    a_axis, b_axis = _horizontal_axes(up)
+    cells = np.floor(np.stack([sample @ a_axis, sample @ b_axis], axis=1) / WALL_CELL_MM).astype(np.int64)
+    column = cells[:, 0] * 1_000_003 + cells[:, 1]  # one number per cell (|cells| stay far below 10^6)
+    best, best_count = None, int(np.ceil(MIN_TABLE_SHARE * len(sample))) - 1
     cos_limit = np.cos(np.radians(MAX_TABLE_TILT_DEG))
     for _ in range(iterations):
         a, b, c = sample[rng.choice(len(sample), 3, replace=False)]
@@ -69,17 +119,13 @@ def table_plane(points, up, iterations=300, seed=0):
         if normal @ up < cos_limit:
             continue
         offset = normal @ a
-        count = int((np.abs(sample @ normal - offset) < TABLE_TOLERANCE_MM).sum())
+        height = sample @ normal - offset
+        count = int((np.abs(height) < TABLE_TOLERANCE_MM).sum())
         if count > best_count:
-            best, best_count = (normal, offset), count
-    if best is None or best_count < 0.08 * len(sample):
-        return None
-    normal, offset = best
-    inliers = sample[np.abs(sample @ normal - offset) < TABLE_TOLERANCE_MM]  # refine by least squares
-    centre = inliers.mean(0)
-    _, _, vt = np.linalg.svd(inliers - centre, full_matrices=False)
-    normal = vt[2] if vt[2] @ up > 0 else -vt[2]
-    return normal, float(normal @ centre)
+            plane = _table_or_none(normal, offset, sample, height, column, up, artifact)
+            if plane is not None:
+                best, best_count = plane, count
+    return best
 
 
 def find_object(depth, K=None, up=None, centre=CENTRE):
@@ -96,11 +142,17 @@ def find_object(depth, K=None, up=None, centre=CENTRE):
     measured = valid.copy()
     table = np.zeros_like(valid)
     plane = None
+    cy0, cy1 = int(h * centre[0]), int(h * centre[1])
+    cx0, cx1 = int(w * centre[0]), int(w * centre[1])
     if up is not None and valid.sum() > 300:
         ys, xs = np.nonzero(valid)
         z = depth[ys, xs].astype(float)
         points = np.stack([(xs - K[0][2]) * z / K[0][0], (ys - K[1][2]) * z / K[1][1], z], axis=1)
-        plane = table_plane(points[z < 1000], up)
+        in_middle = (ys >= cy0) & (ys < cy1) & (xs >= cx0) & (xs < cx1)
+        artifact = None
+        if in_middle.any():  # the nearest depth in the middle of the picture: the artifact (and table)
+            artifact = points[in_middle & (z < np.percentile(z[in_middle], 5) + BACKGROUND_GAP_MM)]
+        plane = table_plane(points[z < 1000], up, artifact=artifact)
         if plane is not None:
             normal, offset = plane
             height = points @ normal - offset
@@ -109,8 +161,6 @@ def find_object(depth, K=None, up=None, centre=CENTRE):
             above[ys[keep], xs[keep]] = True
             table[ys[height <= TABLE_TOLERANCE_MM], xs[height <= TABLE_TOLERANCE_MM]] = True
             valid = above
-    cy0, cy1 = int(h * centre[0]), int(h * centre[1])
-    cx0, cx1 = int(w * centre[0]), int(w * centre[1])
     middle = depth[cy0:cy1, cx0:cx1][valid[cy0:cy1, cx0:cx1]]
     if middle.size < 0.02 * (cy1 - cy0) * (cx1 - cx0):
         return None
@@ -162,6 +212,10 @@ def tilt_degrees(up):
     return float(np.degrees(np.arcsin(np.clip(-up[2], -1, 1))))
 
 
+MAX_MEASURE_TILT_DEG = 60  # measure() refuses steeper views (the guide asks for 10..40 degrees)
+MIN_RAY_FORWARD = 0.1      # rays closer than ~84 degrees to the axis plane hardly meet it
+
+
 def axis_offset(points, up, across, forward, bins=12):
     """Where the vertical axis of a round artifact is, along the horizontal viewing direction
     (``forward``), from its visible front surface: circles with one common centre and a radius per
@@ -193,15 +247,19 @@ def axis_offset(points, up, across, forward, bins=12):
 
 
 def measure(det, depth, K, up=None):
-    """(height_mm, visible_width_mm) of the artifact in one view.
+    """(height_mm, visible_width_mm) of the artifact in one view, or None.
 
     The outline of a round artifact is not where its front surface is: the sides that form it lie
     in the plane of the turntable axis, behind the front. That axis is found by fitting circles to
     the front surface (axis_offset); outline pixels and pixels without stereo depth are placed in
     the axis plane. For a flat front (no circle fits) they are placed at the front's depth.
-    Height is the extent along "up", width along the horizontal direction across the view."""
+    Height is the extent along "up", width along the horizontal direction across the view.
+    None when the camera looks down (or up) more steeply than MAX_MEASURE_TILT_DEG: the axis plane is
+    then seen nearly edge-on, and rays that hardly meet it made the width kilometres (or zero)."""
     up = np.array([0.0, -1.0, 0.0]) if up is None else np.asarray(up, float)
     up = up / np.linalg.norm(up)
+    if not np.all(np.isfinite(up)) or abs(tilt_degrees(up)) > MAX_MEASURE_TILT_DEG:
+        return None
     ys, xs = np.nonzero(det.mask)
     if xs.size < 20:
         return None
@@ -228,9 +286,13 @@ def measure(det, depth, K, up=None):
     else:
         plane, radii = fit
         r_low, r_high = float(radii[0]), float(radii[-1])
-    # every ray meets the axis plane (points with p . forward = plane)
-    t = plane / np.maximum(rays @ forward, 1e-6)
-    on_plane = rays * t[:, None]
+    # every ray meets the axis plane (points with p . forward = plane), unless it runs (nearly) along
+    # it: such rays would put their pixel any distance away, so they are left out
+    along = rays @ forward
+    usable = along > MIN_RAY_FORWARD
+    if usable.sum() < 20:
+        return None
+    on_plane = rays[usable] * (plane / along[usable])[:, None]
     widths = on_plane @ across
     width = float(np.percentile(widths, 99.5) - np.percentile(widths, 0.5))
     # The lowest outline is the front of the base (one base radius before the axis), the highest the
@@ -242,9 +304,9 @@ def measure(det, depth, K, up=None):
         image_high = ys <= np.percentile(ys, 3)
         offset[image_low] = -r_low
         offset[image_high] = r_high
-    t_contour = (plane + offset) / np.maximum(rays @ forward, 1e-6)
+    t_contour = (plane + offset) / np.maximum(along, MIN_RAY_FORWARD)
     on_contour = rays * t_contour[:, None]
-    points = np.where(good[:, None], rays * z[:, None], on_contour)
+    points = np.where(good[:, None], rays * z[:, None], on_contour)[good | usable]
     if det.plane is not None and own.sum() > 100:
         # the artifact stands on the turntable top: its height is how far its highest depth points
         # are above that plane (no guess about the outline needed)

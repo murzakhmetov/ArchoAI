@@ -9,14 +9,16 @@ from .util import PUBLIC, Sides, is_loopback, managed, parse_public, parse_ts, r
 # are specific to one server (a path on a device, a row of this server's model_files).
 EXCLUDED = frozenset({"updated_at", "local_model_path", "model_file_id"})
 LINKS = ("image_path", "model_url")  # links into a server's storage; photo_urls is a list of such links
-# Columns of later migrations that the turntable scanner fills in and nothing ever empties. A server that
-# got their migration later has them empty in all its older rows, so an update never copies an empty
-# value over a filled one: the filled one is copied the other way instead.
-KEEP_FILLED = ("photo_urls", "length_mm", "width_mm", "height_mm")
+# Columns that nothing ever empties, so an update never copies an empty value over a filled one: the
+# filled one is copied the other way instead. photo_urls and the sizes come from later migrations (a server
+# that got them later has them empty in all its older rows). model_url is only ever set (scanner, app); a
+# row without it is a scan saved on both servers whose model could not be stored on one of them.
+KEEP_FILLED = ("photo_urls", "length_mm", "width_mm", "height_mm", "model_url")
+NO_MODEL_YET = "pending"  # the status the scanner gives a row without a model ("complete" with one)
 
 
 def _empty(value):
-    return value is None or value == []
+    return value is None or value == [] or value == ""
 
 
 def _photos(row):
@@ -69,13 +71,22 @@ def winner(local_row, remote_row):
     return "local" if _stamp(local_row) >= _stamp(remote_row) else "remote"
 
 
+def _lacking(new, changed):
+    """Changed columns in which the version `new` only lacks what the other one has: empty KEEP_FILLED
+    columns, and the scanner's "pending" of a row that lacks the other one's model."""
+    lacking = {name for name in changed if name in KEEP_FILLED and _empty(new[name])}
+    if "model_url" in lacking and new.get("status") == NO_MODEL_YET:
+        lacking.add("status")
+    return lacking
+
+
 def _source(local_row, remote_row, contents):
     """Side whose version overwrites the other: the newer one, unless all it would change is to empty
     KEEP_FILLED columns that the other one has filled (then the other one fills them in)."""
     newer = winner(local_row, remote_row)
     older = "remote" if newer == "local" else "local"
     changed = [name for name, value in contents[newer].items() if value != contents[older].get(name)]
-    return older if all(name in KEEP_FILLED and _empty(contents[newer][name]) for name in changed) else newer
+    return older if set(changed) <= _lacking(contents[newer], changed) else newer
 
 
 def _known(values, side):
@@ -105,6 +116,10 @@ def push(row, existing, src, dst, sides, log):
         for name in KEEP_FILLED:
             if _empty(content.get(name)) and not _empty(existing.get(name)):
                 content.pop(name, None)  # the target keeps its value
+        if "model_url" not in content:  # the target keeps its model, with its registry id and its status
+            content.pop("model_file_id", None)
+            if content.get("status") == NO_MODEL_YET:
+                content.pop("status")
         if not dst.server.patch("artifacts", _guard(existing), _known(content, dst)):
             return False
     else:

@@ -155,6 +155,43 @@ class SaveToServerTests(unittest.TestCase):
         self.assertEqual(row["name"], GEMINI_OK["name"])
         self.assertNotIn("and size", line)
 
+    def save_with_model(self, model, stored_url=None):
+        """save_to_server with the scan's model step: model() gives (glb or None, task id) like the scan's
+        Tripo wait; store_model answers stored_url (None: the upload failed)."""
+        stored = types.SimpleNamespace(url=stored_url) if stored_url else None
+        with mock.patch.object(ts, "store_model", lambda *args, **kwargs: stored), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return ts.save_to_server("Raspberry Pi", "http://pi.lan:54321", "sb_publishable_test", "20261204-120000",
+                                     "6f1c2d3e-0000-4000-8000-000000000001", b"JPEG-analyzed", [b"J0", b"J1"],
+                                     model, None, dict(GEMINI_OK), dict(SIZES))
+
+    def test_a_paid_model_that_did_not_reach_the_server_keeps_its_tripo_task(self):
+        # failover-11: Tripo made (and billed) the model, but the download or the upload failed. The app
+        # fetches a model again only through artifacts.tripo_task_id, so the row must carry it.
+        for label, model, stored_url in (("download failed", lambda: (None, "task-paid-123"), None),
+                                         ("upload failed", lambda: (b"glTF-model", "task-paid-123"), None)):
+            with self.subTest(label):
+                self.server.rows.clear()
+                self.save_with_model(model, stored_url)
+                row = self.server.rows[0]
+                self.assertEqual(row.get("tripo_task_id"), "task-paid-123")
+                self.assertEqual((row["status"], row.get("model_url")), ("pending", None))
+
+    def test_a_stored_model_needs_no_tripo_task_in_the_row(self):
+        url = "http://pi.lan:54321/storage/v1/object/public/models-0/artifact_model_1.glb"
+        self.save_with_model(lambda: (b"glTF-model", "task-paid-123"), url)
+        row = self.server.rows[0]
+        self.assertEqual((row["model_url"], row["status"]), (url, "complete"))
+        self.assertNotIn("tripo_task_id", row)
+
+    def test_a_project_without_the_tripo_task_column_still_gets_the_row(self):
+        old_columns = ARTIFACT_COLUMNS - {"tripo_task_id"}
+        with mock.patch(f"{__name__}.ARTIFACT_COLUMNS", old_columns):
+            line = self.save_with_model(lambda: (None, "task-paid-123"))
+        self.assertEqual(len(self.server.rows), 1)
+        self.assertNotIn("tripo_task_id", self.server.rows[0])
+        self.assertIn("without columns tripo_task_id", line)
+
 
 class RecordingTripo:
     """Stands in for TripoClient. The token of an uploaded photo is its content, e.g. "a240"."""

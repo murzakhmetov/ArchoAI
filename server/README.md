@@ -75,12 +75,17 @@ supabase status                                       # addresses (the gateway s
   `CAMERA_INDEX` selects the webcam (`0` for the single USB camera; `check_camera.py` lists them).
 
 **Give the Pi a fixed address** (a DHCP reservation in the router). If the address changes anyway:
-run `bash server/setup.sh` (updates the app `.env`), change `monitoring.cpp`, rebuild the app, and
-rewrite the stored links:
 
 ```bash
-supabase db query "update public.artifacts set image_path = replace(image_path, 'http://OLD:54321', 'http://NEW:54321'), model_url = replace(model_url, 'http://OLD:54321', 'http://NEW:54321')"
+bash server/change_address.sh              # the address the Pi has now
+bash server/change_address.sh 10.0.0.5     # or a given one
 ```
+
+It rewrites the photo and model links stored in the database and every address of this Pi in
+`archoai_app/.env` (`SUPABASE_URL` or `SUPABASE_FALLBACK_URL`), `server/replica.env`
+(`REPLICA_LOCAL_PUBLIC_URL`), both copies of `monitoring.cpp` and, when it pointed at this Pi,
+`box_fans/box_fans.ino`; a cloud address is never changed. It checks everything first and changes
+nothing when a check fails. Then rebuild the app with the new `.env` and flash the ESP32 boards.
 
 ## Storage limits
 
@@ -98,9 +103,14 @@ python3 server/backup.py create                       # -> ~/archoai-backups/<da
 python3 server/backup.py restore ~/archoai-backups/<folder>   # into a fresh server (after setup.sh)
 ```
 
-A backup holds the rows (artifacts, sensor data, model files, accounts) and every stored file with
-its SHA-256. A daily backup, for example: `crontab -e` and add
-`30 3 * * * python3 /home/parallax/ArchoAI/server/backup.py create`.
+A backup holds the rows (artifacts, their GPS locations, sensor and Box readings, model files,
+accounts) and every stored file with its SHA-256. Every backup is a full copy of all stored files, so
+`create` then deletes the oldest backups of the same folder and keeps the newest 3, the new one
+included (`--keep N`; `--keep 0` keeps them all). It deletes only complete backups named
+`<date-time>`, never other folders, and nothing when the backup fails (a failed backup removes its
+own folder). A daily backup, for example: `crontab -e` and add
+`30 3 * * * python3 /home/parallax/ArchoAI/server/backup.py create --keep 3`.
+The card needs room for one more backup than you keep (`du -sh ~/archoai-backups/*`, `df -h /`).
 
 ## Cloud, Pi, or both
 
@@ -135,6 +145,7 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
 * `REPLICA_LOCAL_PUBLIC_URL` is the Pi address that phones use (the `SUPABASE_URL` of
   `archoai_app/.env`). It is written into the photo and model links of artifacts copied to the Pi.
   If it is left out, the replicator takes the address that the Pi's existing artifacts already use.
+  `server/change_address.sh` keeps it in step when the Pi's address changes.
 * The Pi side uses `ARCHOAI_SECRET_KEY` of `supabase/.env`, as `backup.py` does.
 * `archoai-replicate.timer` runs the replicator 2 minutes after boot and then every 2 minutes. The
   service has `ConditionPathExists=server/replica.env`, so it stays inert until the file exists. If
@@ -178,7 +189,16 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
   photo, and their links are rewritten too. The columns that only the turntable scanner fills
   (`photo_urls`, `length_mm`, `width_mm`, `height_mm`) are never emptied by an update: when the newer
   version has them empty and the other one has them filled (a server that got their migration later),
-  the filled values are kept and copied to the other server.
+  the filled values are kept and copied to the other server. The same holds for `model_url`.
+* **Scans saved on both servers.** `turntable_scan.py` saves every scan on the Pi and on the cloud
+  under one id, each row with its own links and its own copy of the 3D model (named
+  `artifact_model_<time>_<sha>.glb` on each server; above 50 MB the cloud gets a smaller copy).
+  All scanner models of one artifact count as the same model: each server keeps its own copy (the
+  Pi the full-quality original, the cloud its smaller copy), and no model is stored twice. A row
+  saved without the model (status `pending`, for example when the smaller copy could not be made)
+  does not take the model away from the other server; the model is copied to it instead (over 50 MB
+  the cloud then links the Pi's file, as for any model that does not fit). A model attached later in
+  the app (`<artifact id>.glb`) is a real change and travels like any other edit.
 * **A column on one server only** (a migration applied to one server only, for example the size
   columns of `20261203000001_artifact_dimensions.sql`) is not compared and not written to the other
   server; everything else is replicated. Every run logs the column names ("... only on local: not
@@ -211,9 +231,13 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
 * **Configuration errors.** A 404 without a table error (a wrong `REPLICA_URL`, path `PGRST125`,
   or something that is not PostgREST) and a server with neither table end the run with exit code 2
   and "check REPLICA_URL". A single missing table only skips that part.
-* **Readings a server refuses for good** (a 4xx other than 408/429, for example a CHECK violation)
-  are logged once, remembered (at most 1000 per server, within the scan window) and skipped from then
-  on, so they do not hold the watermark back.
+* **Readings a server refuses for good** (the reading itself is wrong: a CHECK violation `23514`, a
+  missing value `23502`, a data error `22xxx`) are logged once, remembered (at most 1000 per server,
+  within the scan window) and skipped from then on, so they do not hold the watermark back. Any other
+  failure of a reading insert is about the server, not the reading (5xx, 408, 429, a project switched
+  to read-only `25006`, a duplicate key `23505` after an id sequence was set back, a policy): that
+  direction stops for the run with one log line, the watermark stays, and the next run tries again,
+  so those readings arrive once the server takes them.
   Only links to the buckets `artifact-images`, `3d1` and `models-NN` with a normal path are followed;
   other links are copied as plain text and never requested.
 
@@ -238,6 +262,9 @@ bash server/check_all.sh            # the whole system, about 10 minutes
 QUICK=1 bash server/check_all.sh    # without the app end-to-end run, the web build and the ESP32 build
 ```
 
+A test suite in which every test was skipped (no server, keys, Docker access or AI packages) shows
+SKIP with the reason, a suite that finds no test at all FAIL, and PASS says how many tests were skipped.
+
 | Test | What it proves |
 | --- | --- |
 | `server/tests/test_server_api.py` | The API contracts of all clients against the live server: ESP32 readings (ranges, rate limit), scanner uploads and `store_model`, app sign-up / sign-in / updates / model upload / RPCs, realtime delivery; only port 54321 is reachable from the network; demo keys get no more than anonymous access |
@@ -247,7 +274,12 @@ QUICK=1 bash server/check_all.sh    # without the app end-to-end run, the web bu
 | `server/tests/test_replicate.py` | The replicator against in-memory fakes of both servers: inert without config, readings and artifacts both ways, no duplicates, a second run writes nothing, deleted readings stay deleted, newer version wins, models refused by a full target are skipped and finished later, changed files, timeouts, races, traversal, `--dry-run` writes nothing |
 | `server/tests/test_replicate_drift.py` | A column on one server only (a migration applied to one of them): everything else is still copied both ways, the column is never emptied and its name is logged; artifacts a server refuses end the run with exit code 1, passing failures do not |
 | `server/tests/test_replicate_photo_urls.py` | The angle photos (`photo_urls`) are copied and linked to the target's storage, also for scans saved on both servers and for copies finished by a later run |
+| `server/tests/test_replicate_dual_save.py` | A scan saved on both servers by `turntable_scan.py` is one model: each server keeps its own copy (the cloud's smaller one above 50 MB, the Pi's original), none is stored twice, and a row saved without the model never takes it from the other server; a model attached later in the app still reaches the other server |
+| `server/tests/test_replicate_sensor_errors.py` | Only a reading the server refuses for good (a CHECK, NOT NULL or data error) is skipped from then on; a read-only database, a duplicate id or a 5xx leaves the readings for the next run, with one request and one log line, not one per reading |
 | `server/tests/test_backup.py` | A backup holds every row and file, and its SQL rebuilds every row (checked in a rolled-back transaction, which leaves the live id sequence alone) |
+| `server/tests/test_backup_offline.py` | Without a server: every table of the migrations is backed up (except the limits they fill themselves); `create` keeps the newest backups (`--keep`), deletes only complete `<date-time>` backups and nothing when it fails, and a failed backup removes its folder |
+| `server/tests/test_change_address.py` | `change_address.sh` on a copy of the files: every address of this Pi follows the new one (app `.env`, `replica.env`, firmware), a cloud address never; a failed check says why and changes nothing |
+| `server/tests/test_check_all_steps.py` | `check_all.sh` shows SKIP, not PASS, for a suite whose tests were all skipped, and FAIL for one that finds no test (`server/tests/run_suite.py`) |
 | `server/tests/test_live_test_cleanup.py` | Without a server: the live tests delete only what they created (a test scan saved without Gemini is found by the id that `scan_harness.py` reports, never by its name), and the restore check never sets the live `sensor_data` ids back |
 | `server/tests/test_check_all_camera.py` | The camera step of `check_all.sh` reads `CAMERA_INDEX` like the scanner (a number or a device path, default 1) |
 | `server/tests/test_esp32_build.py` | `esp32.sh` and the ESP32 step of `check_all.sh` build with the Wi-Fi settings of `secrets.h`, never with an old copy, and leave no copy in the logs folder |

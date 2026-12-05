@@ -9,6 +9,7 @@ import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -87,6 +88,152 @@ class CrackBoxTests(unittest.TestCase):
                 # the box starts at the crack's top left end, (60, 70) at 256 px: its corner is green
                 corner = out[int(70 * s) - 3:int(70 * s) + 4, int(60 * s) - 3:int(60 * s) + 4]
                 self.assertTrue((corner == GREEN).all(axis=-1).any(), f"no crack box drawn at {size} px")
+
+
+def band(fused, length, width, angle, centre=None):
+    """Draws one straight slanted crack on a crack map: a white band ``length`` x ``width`` px, turned
+    by ``angle`` degrees from the horizontal (positive: rising to the right, "/")."""
+    h, w = fused.shape[:2]
+    c = np.array(centre if centre is not None else (w / 2, h / 2), float)
+    a = np.radians(angle)
+    along, across = np.array([np.cos(a), -np.sin(a)]) * length / 2, np.array([np.sin(a), np.cos(a)]) * width / 2
+    corners = np.array([c - along - across, c + along - across, c + along + across, c - along + across])
+    cv2.fillPoly(fused, [np.rint(corners * 16).astype(np.int32)], (255, 255, 255), shift=4)
+    return fused
+
+
+def blank(width=256, height=None):
+    return np.zeros((height or width, width, 3), np.uint8)
+
+
+def horizontal(fused=None, x=28, y=126, length=200, width=4):
+    fused = blank() if fused is None else fused
+    fused[y:y + width, x:x + length] = 255
+    return fused
+
+
+def vertical(fused=None, x=126, y=28, length=200, width=4):
+    fused = blank() if fused is None else fused
+    fused[y:y + length, x:x + width] = 255
+    return fused
+
+
+def measured(fused, real_width=None, real_height=None, confidence=0.5):
+    """(texts written on the picture, the picture) of getContours for a crack map whose picture is
+    real_width x real_height mm (default: 1 mm per pixel)."""
+    h, w = fused.shape[:2]
+    with mock.patch.object(cv2, "putText", wraps=cv2.putText) as put_text:
+        out = iu.getContours(fused, np.zeros_like(fused), real_height or h, real_width or w, "mm",
+                             np.float64(confidence))
+    return [call.args[1] for call in put_text.call_args_list], out
+
+
+def number(texts, key):
+    (text,) = [t for t in texts if t.startswith(key + "=")]
+    return float(text[len(key) + 1:].replace("mm", ""))
+
+
+def category(texts):
+    (text,) = [t for t in texts if t.startswith("cat=")]
+    return text[4:6]
+
+
+@unittest.skipIf(iu is None, "imutils, Pillow or scipy is not installed")
+class CrackMeasureTests(unittest.TestCase):
+    """capture-3: the main crack's length along it, its width across it and its type (H/V, L/R) on
+    synthetic crack maps of known size. The width was the count of the whole map row through the
+    crack's middle (a horizontal crack's length), only the left-most crack was measured, and every
+    horizontal crack was called 'V'."""
+
+    def test_horizontal_crack(self):
+        texts, _ = measured(horizontal(length=200, width=4))
+        self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+        self.assertAlmostEqual(number(texts, "W"), 4, delta=0.5)
+        self.assertEqual(category(texts), "HR")
+        self.assertAlmostEqual(number(texts, "angle"), 0, delta=1)
+
+    def test_vertical_crack(self):
+        texts, _ = measured(vertical(length=200, width=4))
+        self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+        self.assertAlmostEqual(number(texts, "W"), 4, delta=0.5)
+        self.assertEqual(category(texts), "VR")
+        self.assertAlmostEqual(number(texts, "angle"), 90, delta=1)
+
+    def test_wide_and_thin_cracks(self):
+        for width in (2, 8, 20):
+            with self.subTest(width=width):
+                texts, _ = measured(horizontal(y=118, width=width))
+                self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+                self.assertAlmostEqual(number(texts, "W"), width, delta=0.5)
+
+    def test_slanted_cracks(self):
+        for angle in (-80, -60, -45, -20, -10, 10, 20, 45, 60, 80):
+            for width in (3, 8):
+                with self.subTest(angle=angle, width=width):
+                    fused = band(blank(), 180, width, angle)
+                    texts, _ = measured(fused)
+                    thickness = np.count_nonzero(fused[:, :, 0]) / 180  # of the drawn (pixelated) band
+                    self.assertAlmostEqual(number(texts, "L"), 180, delta=0.03 * 180)
+                    self.assertAlmostEqual(number(texts, "W"), thickness, delta=0.5)
+                    self.assertAlmostEqual(number(texts, "angle"), abs(angle), delta=1.5)
+                    self.assertEqual(category(texts), ("H" if abs(angle) < 30 else "V") + ("L" if angle > 0 else "R"))
+
+    def test_the_longest_crack_is_measured(self):
+        fused = vertical(x=28, y=50, length=60)  # short, on the left
+        horizontal(fused, x=40, y=178, length=200)
+        texts, _ = measured(fused)
+        self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+        self.assertEqual(category(texts), "HR")
+
+    def test_other_cracks_in_the_row_do_not_widen_the_crack(self):
+        fused = vertical(x=78, length=200, width=4)
+        vertical(fused, x=187, y=68, length=120, width=6)
+        texts, _ = measured(fused)
+        self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+        self.assertAlmostEqual(number(texts, "W"), 4, delta=0.5)
+
+    def test_each_direction_at_its_own_scale(self):
+        # the picture is 256 mm wide and 512 mm tall: 1 mm per pixel across, 2 mm per pixel down
+        texts, _ = measured(vertical(length=200, width=4), real_width=256, real_height=512)
+        self.assertAlmostEqual(number(texts, "L"), 400, delta=8)
+        self.assertAlmostEqual(number(texts, "W"), 4, delta=0.5)
+        texts, _ = measured(horizontal(length=200, width=4), real_width=256, real_height=512)
+        self.assertAlmostEqual(number(texts, "L"), 200, delta=4)
+        self.assertAlmostEqual(number(texts, "W"), 8, delta=1)
+
+    def test_turntable_map_in_millimetres(self):
+        # scan_views.CRACK_SIZE: 512 x 512 px for the square crop, here 128 mm wide (0.25 mm per pixel)
+        fused = band(blank(512), 400, 8, angle=-20)
+        texts, _ = measured(fused, real_width=128, real_height=128)
+        thickness = np.count_nonzero(fused[:, :, 0]) / 400
+        self.assertAlmostEqual(number(texts, "L"), 100, delta=3)
+        self.assertAlmostEqual(number(texts, "W"), 0.25 * thickness, delta=0.15)
+        self.assertEqual(category(texts), "HR")
+
+    def test_length_is_drawn_along_the_crack_in_the_stored_style(self):
+        texts, out = measured(vertical(length=200, width=4))
+        blue = np.nonzero((out == (255, 0, 0)).all(axis=-1))
+        self.assertGreater(np.ptp(blue[0]), 150, "the blue length line runs along the vertical crack")
+        for colour in ((0, 255, 0), (0, 0, 255), (36, 255, 12)):  # box, measurements, label
+            self.assertTrue((out == colour).all(axis=-1).any(), colour)
+        self.assertTrue(any(t.startswith("angle=") for t in texts))
+
+    def test_no_crack_no_drawing(self):
+        texts, out = measured(blank())
+        self.assertEqual(texts, [])
+        self.assertFalse(out.any())
+
+
+@unittest.skipIf(iu is None, "imutils, Pillow or scipy is not installed")
+class CrackLabelTests(unittest.TestCase):
+    """capture-2: the label said "Crack percentage=0.52", but the number is not a share of anything:
+    DeepCrack's fused output is 2p - 1 of its highest crack probability p (here p = 0.76)."""
+
+    def test_label_gives_the_crack_confidence(self):
+        texts, _ = measured(horizontal(), confidence=0.52)
+        (label,) = [t for t in texts if t.startswith("cat=")]
+        self.assertEqual(label, "cat=HR Crack confidence=0.76")
+        self.assertFalse(any("percentage" in t for t in texts))
 
 
 if __name__ == "__main__":

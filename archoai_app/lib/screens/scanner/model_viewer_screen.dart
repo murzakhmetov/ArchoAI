@@ -9,6 +9,7 @@ import '../../services/local_storage_service.dart';
 import '../../services/model_storage.dart';
 import '../../services/supabase_service.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../services/redact.dart';
 
 class ModelViewerScreen extends StatefulWidget {
   final ArtifactModel artifact;
@@ -155,7 +156,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
       setState(() => _isDownloading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Download failed: ${e.toString()}'),
+          content: Text('Download failed: ${redactSecrets(e)}'),
           backgroundColor: AppColors.red.withValues(alpha: 0.9),
         ),
       );

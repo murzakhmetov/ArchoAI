@@ -5,6 +5,9 @@ import 'supabase_service.dart';
 /// fake one.
 abstract class SpikeDataSource {
   Future<SensorData?> latest();
+
+  /// Every real reading of the last [hours], oldest first: empty when there
+  /// is none, never filled up with made-up points.
   Future<List<SensorData>> history({int hours = 24});
 
   /// Newest rows of the realtime channel, newest first.

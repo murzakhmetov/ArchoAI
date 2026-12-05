@@ -61,10 +61,9 @@ def getContours(npImage, overlay_img, realHeight, realWidth, unit, confidence, a
     if not cnts or len(cnts) == 0:
         return overlay_img
 
-    try:
-        (cnts, _) = contours.sort_contours(cnts)
-    except Exception:
-        pass
+    # the main crack is the one measured: the one with the longest outline (they were sorted left to
+    # right, and only the left-most crack was measured)
+    cnts = sorted(cnts, key=lambda c: cv2.arcLength(c, True), reverse=True)
 
     pixelsPerMetricHeight = realHeight/imgHeight
     pixelsPerMetricWidth = realWidth/imgWidth
@@ -92,55 +91,55 @@ def getContours(npImage, overlay_img, realHeight, realWidth, unit, confidence, a
         (tlblX, tlblY) = midpoint(tl, bl)
         (trbrX, trbrY) = midpoint(tr, br)
 
-        cv2.line(orig, (int(tlblX), int(tlblY)), (int(trbrX), int(trbrY)), (255, 0, 0), 1)
-        
+        # the crack runs along the long sides of its box, between the middles of its short sides (the
+        # left and right middles were taken: at one height for a horizontal crack, so always 'V')
+        if dist.euclidean(tl, tr) >= dist.euclidean(tl, bl):
+            ends = [(tlblX, tlblY), (trbrX, trbrY)]
+        else:
+            ends = [(tltrX, tltrY), (blbrX, blbrY)]
+        (P1, P2) = sorted(ends, key=lambda p: p[0])
+        cv2.line(orig, (int(P1[0]), int(P1[1])), (int(P2[0]), int(P2[1])), (255, 0, 0), 1)
+        # the angle is written where it always was: below the higher of the box's left and right middles
         top_p = min([(int(tlblX), int(tlblY)), (int(trbrX), int(trbrY))], key=lambda x : x[1])
-        bot_p = max([(int(tlblX), int(tlblY)), (int(trbrX), int(trbrY))], key=lambda x : x[1])
-        D_ad = ((top_p[1] - bot_p[1]) ** 2 + (top_p[0] - bot_p[0])**2) ** 0.5 + 1e-7
-    
-        P1 = min(top_p, bot_p, key=lambda x:x[0])
-        P2 = max(top_p, bot_p, key=lambda x:x[0])
-        
+
         # ЗАЩИТА №1: Блокировка деления на ноль при вертикальных трещинах
-        try:
-            slope = (P1[1] - P2[1]) / (P2[0] - P1[0])
-        except ZeroDivisionError:
-            slope = 0
-            
+        slope = (P1[1] - P2[1]) / (P2[0] - P1[0]) if P2[0] != P1[0] else 0
+
         cat = ''
-        angle = 0        
+        # the angle between the crack and the horizontal, 0..90 degrees
+        angle = math.degrees(math.atan2(abs(P2[1] - P1[1]), abs(P2[0] - P1[0])))
         if slope > 0:
-            angle = np.arccos((top_p[0] - bot_p[0])/D_ad) * 180 / math.pi
             cv2.putText(orig, "angle={:.1f}".format(angle), (max(top_p[0]-100, 0), top_p[1] + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
         else:
-            angle = np.arccos((bot_p[0] - top_p[0])/D_ad) * 180 / math.pi  
             cv2.putText(orig, "angle={:.1f}".format(angle), (top_p[0], top_p[1] + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
-        
-        dA = dist.euclidean((tltrX, tltrY), (blbrX, blbrY))
-        dB = dist.euclidean((tlblX, tlblY), (trbrX, trbrY))
-        length = cv2.arcLength(c, True) / 2. * pixelsPerMetricWidth
-        
+
+        # Length along the crack and width across it (the width was the count of the whole map row
+        # through the crack's middle: a horizontal crack's length, plus any other crack in that row).
+        # The crack is a band: its outline (smoothed, so that the pixel steps of a slanted crack do not
+        # count) is twice length plus width, and its map pixels (>= 40, as for its box) cover length
+        # times width. Each axis at its own scale.
+        inside = np.zeros(gray.shape, np.uint8)
+        cv2.drawContours(inside, [c], -1, 1, -1)
+        area_px = np.count_nonzero(inside & (cv2.cvtColor(npImage, cv2.COLOR_BGR2GRAY) >= 40))
+        outline = cv2.approxPolyDP(c, 1.5, True).reshape(-1, 2).astype(float)
+        scale = np.array([pixelsPerMetricWidth, pixelsPerMetricHeight])
+        half = np.linalg.norm((np.roll(outline, -1, axis=0) - outline) * scale, axis=1).sum() / 2
+        area = area_px * scale[0] * scale[1]
+        length = (half + math.sqrt(max(half ** 2 - 4 * area, 0))) / 2
+        width = area / max(length, 1e-9)
+        width_px = width / math.sqrt(scale[0] * scale[1])
+
         M = cv2.moments(c)
         # ЗАЩИТА №2: Блокировка деления на ноль, если площадь маски нулевая
         if M["m00"] == 0:
             continue
         cX = int(M["m10"] / M["m00"])
         cY = int(M["m01"] / M["m00"])
-    
-        mask_gray = gray.copy()
-        mask_gray[mask_gray < 40] = 0
-        
-        try:
-            width = cv2.countNonZero(mask_gray[cY][:])
-            right_most_x = np.max(np.nonzero(mask_gray[cY][:]))
-            left_most_x = np.min(np.nonzero(mask_gray[cY][:]))
-            cv2.line(orig, (int(left_most_x), int(cY)), (int(right_most_x), int(cY)), (255, 0, 0), 1)
-            width *= pixelsPerMetricWidth 
-        except Exception:
-            width = dB * pixelsPerMetricWidth
-
-        dimA = dA * pixelsPerMetricHeight
-        dimB = dB * pixelsPerMetricWidth
+        # the width drawn across the crack at its middle
+        normal = np.array([P1[1] - P2[1], P2[0] - P1[0]]) / max(dist.euclidean(P1, P2), 1e-9)
+        half_across = normal * width_px / 2
+        (ax, ay), (bx, by) = np.rint([(cX, cY) - half_across, (cX, cY) + half_across]).astype(int)
+        cv2.line(orig, (int(ax), int(ay)), (int(bx), int(by)), (255, 0, 0), 1)
         
         if angle < angle_th:
             cat += 'H'
@@ -155,8 +154,9 @@ def getContours(npImage, overlay_img, realHeight, realWidth, unit, confidence, a
             cat += 'L'
         else:
             cat += 'R'
-            
-        cv2.putText(orig, "cat="+cat + " Crack percentage={:.2f}".format(confidence.item()), (x1, max(0, y1-5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (36,255,12), 1)
+        # the network's highest crack probability p (fused is 2p - 1); it said "Crack percentage", but
+        # it is no share of the surface (the artifact's crack_percentage in the database is Gemini's)
+        cv2.putText(orig, "cat="+cat + " Crack confidence={:.2f}".format((confidence.item() + 1) / 2), (x1, max(0, y1-5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (36,255,12), 1)
         return orig
     return overlay_img
 

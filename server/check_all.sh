@@ -21,7 +21,9 @@ step() {   # name, command...
   local log="$LOGS/$(echo "$name" | tr -c 'A-Za-z0-9' '_').log"
   printf '%-48s' "$name"
   if ( "$@" ) >"$log" 2>&1; then   # a subshell: "cd" and "exit" stay inside the step
-    echo "PASS"; results+=("PASS  $name")
+    local skipped
+    skipped="$(tail -1 "$log" | grep -oE '[0-9]+ skipped' || true)"
+    echo "PASS${skipped:+ ($skipped)}"; results+=("PASS  $name")
   elif [ $? -eq 77 ]; then
     echo "SKIP ($(tail -1 "$log"))"; results+=("SKIP  $name")
   else
@@ -29,6 +31,9 @@ step() {   # name, command...
   fi
 }
 skip() { echo "$1"; exit 77; }   # only used inside steps, which run in a subshell
+# A unittest suite: SKIP when every test was skipped (a live suite without its server, keys or packages),
+# FAIL when it finds no test; PASS says how many were skipped (server/tests/run_suite.py).
+suite() { "$PY" -B "$REPO/server/tests/run_suite.py" "$@"; }
 
 services() {
   systemctl is-active --quiet archoai-supabase.service || { echo "archoai-supabase.service is not active"; return 1; }
@@ -128,12 +133,12 @@ turntable_firmware() {
 echo "ArchoAI system check ($(date '+%Y-%m-%d %H:%M')), logs in $LOGS"
 step "server services and network exposure"       services
 step "camera"                                      camera
-step "python unit tests (scripts)"                 "$PY" -B -m unittest discover -s "$REPO/scripts/scripts/tests"
-step "server API: ESP32, scanner and app contracts" "$PY" -B -m unittest discover -s "$REPO/server/tests" -p test_server_api.py
-step "scanner end to end (withbutton*.py)"         "$PY" -B -m unittest discover -s "$REPO/server/tests" -p test_scan_pipeline.py
-step "crack detection API (main.py)"               "$PY" -B -m unittest discover -s "$REPO/server/tests" -p test_crack_api.py
-step "backup and restore"                          "$PY" -B -m unittest discover -s "$REPO/server/tests" -p test_backup.py
-step "replicator cloud <-> Pi (fake servers)"       "$PY" -B -m unittest discover -s "$REPO/server/tests" -p "test_replicate*.py"
+step "python unit tests (scripts)"                 suite "$REPO/scripts/scripts/tests" "test*.py"
+step "server API: ESP32, scanner and app contracts" suite "$REPO/server/tests" test_server_api.py
+step "scanner end to end (withbutton*.py)"         suite "$REPO/server/tests" test_scan_pipeline.py
+step "crack detection API (main.py)"               suite "$REPO/server/tests" test_crack_api.py
+step "backup and restore"                          suite "$REPO/server/tests" test_backup.py
+step "replicator cloud <-> Pi (fake servers)"       suite "$REPO/server/tests" "test_replicate*.py"
 step "database policies (supabase/tests/smoke.sh)" bash "$REPO/supabase/tests/smoke.sh"
 step "migrations describe the database (drift)"   python3 "$REPO/supabase/tests/migration_drift.py"
 step "web UI (web-deepcrack)"                      web_ui

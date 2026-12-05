@@ -85,10 +85,24 @@ def parse_public(url, sides) -> Optional[PublicRef]:
     return None
 
 
+# Models stored by the scanner scripts (supabase_models.store_model: artifact_model_<seconds>_<sha8>.glb).
+# turntable_scan.py stores the model of one scan on each server separately, under its own name there, and
+# above 50 MB the cloud gets a smaller copy. A new scan always gets a new artifact id, so every scanner
+# model of one artifact is the same model; a model attached later in the app is named <artifact id>.glb.
+SCAN_MODEL = re.compile(r"artifact_model_[^/]+[.]glb")
+
+
+def is_scan_model(ref):
+    return ref is not None and MODEL_BUCKET.match(ref.bucket) is not None and SCAN_MODEL.fullmatch(ref.path) is not None
+
+
 def ref_text(ref):
     """Server independent name of a stored file. A model keeps its path only: the bucket (batch) may
-    differ between servers when one of them put it into another batch."""
-    return f"model:{ref.path}" if MODEL_BUCKET.match(ref.bucket) else f"{ref.bucket}/{ref.path}"
+    differ between servers when one of them put it into another batch. The scanner's models of one
+    artifact all have the same name here (see SCAN_MODEL)."""
+    if not MODEL_BUCKET.match(ref.bucket):
+        return f"{ref.bucket}/{ref.path}"
+    return "model:scan" if SCAN_MODEL.fullmatch(ref.path) else f"model:{ref.path}"
 
 
 BUCKET_OK = re.compile(r"(artifact-images|3d1|models-\d{2})")

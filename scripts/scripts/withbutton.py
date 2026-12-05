@@ -15,7 +15,7 @@ from main import Parameters
 from tripo_client import TripoClient, TripoError
 import gemini_call
 from supabase_models import store_model, clamp_crack_percentage
-from backend_select import server_from_env
+from backend_select import ServerConfigError, load_server_config, select_server, server_from_env
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '..', 'archoai_app', '.env'))
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', 'archoai_app', '.env'))
@@ -46,6 +46,23 @@ if SUPABASE_URL is None or not SUPABASE_KEY:
 
 SUPABASE_DB_URL = f"{SUPABASE_URL}/rest/v1/artifacts"
 SUPABASE_STORAGE_URL = f"{SUPABASE_URL}/storage/v1/object/{BUCKET_NAME}"
+
+
+def pick_server():
+    """Picks the server again before every scan (with two servers: one quick request, see
+    backend_select), so a server that went down after the start is not used for the next scan, and
+    the first one is used again once it is back."""
+    global SUPABASE_URL, SUPABASE_KEY, SUPABASE_DB_URL, SUPABASE_STORAGE_URL
+    try:
+        server = select_server(load_server_config())
+    except ServerConfigError:  # the settings worked at the start: keep that server
+        return
+    if server.url != SUPABASE_URL:
+        print(tr(f"Сервер для этого сканирования: {server.label}", f"Server for this scan: {server.label}"))
+    SUPABASE_URL, SUPABASE_KEY = server.url, server.key
+    SUPABASE_DB_URL = f"{SUPABASE_URL}/rest/v1/artifacts"
+    SUPABASE_STORAGE_URL = f"{SUPABASE_URL}/storage/v1/object/{BUCKET_NAME}"
+
 
 # Номер веб-камеры зависит от компьютера (одна USB-камера на Raspberry Pi это 0): доступные номера
 # показывает check_camera.py. Задаётся через CAMERA_INDEX в .env или в окружении: номер (0, 1, ...) или путь
@@ -168,16 +185,18 @@ def print_tripo_progress(progress, status):
 
 
 def generate_3d_model_with_tripo(images_bytes_list):
+    """(model link or None, Tripo task id or None). The task id comes only when the model did not reach
+    the server's storage (a Tripo link is temporary): with it the app fetches the model again."""
     if not TRIPO_API_KEY:
         print("TRIPO_API_KEY не найден в .env. Пропуск генерации 3D-модели.")
-        return None
+        return None, None
 
     if isinstance(images_bytes_list, bytes):
         images_bytes_list = [images_bytes_list]
 
     if not images_bytes_list:
         print("Нет фотографий для генерации 3D-модели. Пропуск.")
-        return None
+        return None, None
 
     if len(images_bytes_list) > len(TRIPO_VIEW_ORDER):
         extra = len(images_bytes_list) - len(TRIPO_VIEW_ORDER)
@@ -234,15 +253,15 @@ def generate_3d_model_with_tripo(images_bytes_list):
         elif e.maybe_created:
             print("  Tripo мог принять задачу, хотя ответ не получен. Повторный запрос не отправлялся, чтобы не списать кредиты дважды.")
         print("Генерация 3D-модели пропущена.")
-        return None
+        return None, task_id
     except Exception as e:
         print(f"\nНепредвиденная ошибка при работе с Tripo: {e}")
-        return None
+        return None, task_id
 
     if not UPLOAD_GLB_TO_SUPABASE:
         print("Режим экономии памяти Supabase Storage (UPLOAD_GLB_TO_SUPABASE=False). Использована прямая ссылка Tripo.")
         print(TRIPO_TEMP_LINK_WARNING)
-        return model_tripo_url
+        return model_tripo_url, task_id
 
     print(f"4. Перенос 3D GLB файла в Supabase Storage (бакет выбирает сервер; '{MODEL_BUCKET_NAME}' только для проекта без выбора бакетов)...")
     try:
@@ -256,13 +275,13 @@ def generate_3d_model_with_tripo(images_bytes_list):
         )
         if stored is not None:
             print(f"3D модель сохранена в Supabase Storage (бакет '{stored.bucket_id}')!\nПубличная ссылка: {stored.url}")
-            return stored.url
+            return stored.url, None
         print(TRIPO_COPY_FAILED_WARNING)
-        return model_tripo_url
+        return model_tripo_url, task_id
     except Exception as e:
         print(f"Ошибка при переносе GLB файла в Supabase: {e}")
         print(TRIPO_COPY_FAILED_WARNING)
-        return model_tripo_url
+        return model_tripo_url, task_id
 
 
 def analyze_artifact_with_gemini(original_bytes, note=None):
@@ -299,7 +318,7 @@ def analyze_artifact_with_gemini(original_bytes, note=None):
     return gemini_call.normalize_analysis(gemini_call.parse_json_object(response.text))
 
 
-def save_all_to_supabase(gemini_data, image_url, model_url=None):
+def save_all_to_supabase(gemini_data, image_url, model_url=None, tripo_task_id=None):
     print("\n[5/5] Сохранение агрегированных данных в таблицу public.artifacts...")
     
     final_payload = gemini_data
@@ -307,6 +326,10 @@ def save_all_to_supabase(gemini_data, image_url, model_url=None):
     if model_url:
         final_payload["model_url"] = model_url
     final_payload["status"] = "complete" if model_url else "pending"
+    if tripo_task_id:
+        # The paid model is not in the server's storage (a Tripo link expires): with the task id the app
+        # fetches it again from Tripo.
+        final_payload["tripo_task_id"] = tripo_task_id
     
     # В БД crack_percentage должен быть в пределах 0..100, иначе вставка всей записи отклоняется
     final_payload["crack_percentage"] = clamp_crack_percentage(final_payload.get("crack_percentage"))
@@ -321,6 +344,9 @@ def save_all_to_supabase(gemini_data, image_url, model_url=None):
     print(f"Payload для отправки в БД:\n{json.dumps(final_payload, indent=2, ensure_ascii=False)}")
     
     response = requests.post(SUPABASE_DB_URL, headers=headers, json=final_payload, timeout=60)
+    if response.status_code == 400 and "'tripo_task_id'" in response.text and final_payload.pop("tripo_task_id", None):
+        # A project without the column (migration 20261113000001): the row is stored without the task id.
+        response = requests.post(SUPABASE_DB_URL, headers=headers, json=final_payload, timeout=60)
     
     if response.status_code in [200, 201]:
         if model_url:
@@ -334,14 +360,15 @@ def save_all_to_supabase(gemini_data, image_url, model_url=None):
 def start_pipeline():
     print("\nЗапуск сканирования артефакта (4 ракурса)...")
     try:
+        pick_server()
         raw_photos = capture_images_from_webcam(count=4)
         primary_photo_bytes = raw_photos[0]
         
         analyzed_photo_bytes = analyze_cracks_with_ml(primary_photo_bytes)
         storage_image_url = upload_to_supabase_storage(analyzed_photo_bytes)
-        model_url = generate_3d_model_with_tripo(raw_photos)
+        model_url, tripo_task_id = generate_3d_model_with_tripo(raw_photos)
         artifact_info = analyze_artifact_with_gemini(primary_photo_bytes)
-        save_all_to_supabase(artifact_info, storage_image_url, model_url)
+        save_all_to_supabase(artifact_info, storage_image_url, model_url, tripo_task_id)
     except Exception as e:
         print(f"\nОшибка в конвейере: {e}")
 

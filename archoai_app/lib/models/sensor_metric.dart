@@ -61,7 +61,9 @@ enum SensorMetric {
   double? valueOf(SensorData d) => switch (this) {
         airTemperature => d.temperature,
         airHumidity => d.humidity,
-        airQuality => d.airQualityPpm,
+        // Only the ppm value: the raw MQ-135 value (0..4095) of rows without
+        // ppm is not a ppm reading and must not be shown as one.
+        airQuality => d.airPpm,
         soilTemperature => d.soilTemperature,
         soilMoisture => d.soilMoisture,
       };
@@ -70,7 +72,7 @@ enum SensorMetric {
   String? statusOf(SensorData d) => switch (this) {
         airTemperature => d.temperatureStatus,
         airHumidity => d.humidityStatus,
-        airQuality => d.airPpmStatus,
+        airQuality => d.airPpm == null ? null : d.airPpmStatus,
         soilTemperature => d.soilTemperatureStatus,
         soilMoisture => d.soilMoistureStatus,
       };

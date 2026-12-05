@@ -81,6 +81,11 @@ def prepare(shots, log=print):
         if det is not None:
             mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
             measurements.append(ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up))
+            if measurements[-1] is None:
+                tilt = 0.0 if shot.up is None else ds.tilt_degrees(shot.up)
+                reason = (f"the camera looks down {tilt:.0f} degrees, sizes need {ds.MAX_MEASURE_TILT_DEG} or less"
+                          if abs(tilt) > ds.MAX_MEASURE_TILT_DEG else "too little of the artifact in view")
+                notes.append(f"view {i + 1}: no size ({reason})")
         else:
             mask = ds.colour_mask(image)
             measurements.append(None)

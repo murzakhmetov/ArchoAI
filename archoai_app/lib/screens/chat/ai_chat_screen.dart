@@ -5,6 +5,7 @@ import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../services/ai_service.dart';
 import '../../services/supabase_service.dart';
+import '../../services/redact.dart';
 
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key});
@@ -49,16 +50,16 @@ class _AiChatScreenState extends State<AiChatScreen> {
     _contextLoading = true;
     // Only load context, don't generate a welcome message anymore
     try {
-      // Real data only: the sample points and demo artifacts that the screens
-      // use must not reach the AI as if they were measurements.
-      final history =
-          await _supabaseService.getSensorDataHistory(sampleFallback: false);
+      // Real data only: the newest reading of the last 24 hours, and no demo
+      // artifacts, must reach the AI as measurements.
+      final latest = await _supabaseService.getLatestSensorData();
       final artifacts =
           await _supabaseService.getArtifacts(seedIfEmpty: false);
       
-      String env = history.isNotEmpty
+      String env = latest != null &&
+              DateTime.now().difference(latest.createdAt) <= const Duration(hours: 24)
           ? SensorMetric.values
-              .map((m) => (m, m.valueOf(history.last)))
+              .map((m) => (m, m.valueOf(latest)))
               .where((e) => e.$2 != null)
               .map((e) => '${e.$1.englishName}: ${e.$2}${e.$1.unit}')
               .join(', ')
@@ -113,7 +114,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
     } catch (e) {
       // _isTyping must be reset on every path, or the guard above locks the chat.
       debugPrint('AI chat: request failed: $e');
-      response = 'Error connecting to AI advisor: $e';
+      response = 'Error connecting to AI advisor: ${redactSecrets(e)}';
     }
     
     if (mounted) {

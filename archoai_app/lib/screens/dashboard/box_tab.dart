@@ -8,6 +8,7 @@ import '../../config/localization.dart';
 import '../../models/box_data.dart';
 import '../../services/box_readings_service.dart';
 import '../../services/box_service.dart';
+import '../../services/redact.dart';
 import '../../widgets/fan_control_card.dart';
 import '../../widgets/metric_card.dart';
 
@@ -135,7 +136,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
       debugPrint('Box readings failed: $e');
       if (!mounted) return;
       setState(() {
-        _readingsError = e.toString();
+        _readingsError = redactSecrets(e);
         _readingsLoaded = true;
       });
     } finally {
@@ -163,7 +164,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _fansError = e.toString();
+        _fansError = redactSecrets(e);
         _fansLoaded = true;
       });
     } finally {
@@ -186,7 +187,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _control = previous);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось отправить команду: $e')),
+        SnackBar(content: Text('Не удалось отправить команду: ${redactSecrets(e)}')),
       );
     } finally {
       if (mounted) setState(() => _writing = false);

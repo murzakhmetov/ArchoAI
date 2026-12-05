@@ -50,6 +50,52 @@ The project is divided into four main components:
 3. Install dependencies: `pip install -r requirements.txt`.
 4. Ensure your `pretrained_net_G.pth` model is in the root of the scripts folder.
 
+### Turntable scanner: no terminal, and scans kept on the Pi
+`scripts/scripts/turntable_scan.py` also runs without a terminal (systemd, cron `@reboot`, `nohup`): the
+start button (GPIO17) and the camera window, if there is one, start a scan. With neither of them it stops
+at once with an error. A systemd unit (change the user and the paths; the user needs the `gpio`,
+`dialout` and `video` groups, which the first Pi user has):
+
+```ini
+# /etc/systemd/system/archoai-scanner.service
+[Unit]
+Description=ArchoAI turntable scanner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/ArchoAI/scripts/scripts
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/ArchoAI/scripts/scripts/venv/bin/python turntable_scan.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`sudo systemctl enable --now archoai-scanner` starts it now and at every boot, `journalctl -u archoai-scanner -f`
+shows its output, `sudo systemctl stop archoai-scanner` stops it.
+
+A scan that no server took (network down, or the Pi stack and the cloud both unreachable) is not lost:
+it stays in `scripts/scripts/scans/outbox/<scan id>/` (the artifact row, the photos and, once Tripo
+delivers it, the 3D model). The scanner sends it at its next start (in a separate process, so the
+scanner is ready at once); to send it now (also while the scanner runs), in `scripts/scripts`:
+
+```bash
+./venv/bin/python turntable_scan.py --send-outbox   # exit code 1: scans still wait for a server
+```
+
+Every attempt uses the scan's own artifact id and file paths, so a scan is never saved twice, and a
+server that has the scan is enough (`server/replicate.py` copies it to the other one). Right after a
+boot the servers may not answer yet: then the scans wait for the next start or for the command above.
+Delete a folder in the outbox only if that scan is not wanted. A test scan of `server/check_all.sh`
+that could not be saved also lands there (its `scan.json` says "Selftest scan"): delete that folder.
+
+The webcam scanners (`withbutton.py`, `withbutton_manual.py`) pick the server again before every scan:
+with `SUPABASE_FALLBACK_URL` set, a Pi stack that went down after the start is not used for the next scan.
+
 ### Mobile App
 1. Ensure Flutter is installed.
 2. Run `flutter pub get` inside `archoai_app`.

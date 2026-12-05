@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'account_mirror.dart';
 import 'backend_config.dart';
 import 'session_store.dart';
+import 'redact.dart';
 
 /// Owns the connection to the active server (cloud or Raspberry Pi) and the
 /// switch between them. Listeners are told after every switch; the app then
@@ -20,6 +21,22 @@ class BackendService extends ChangeNotifier {
 
   static const String choicePreferenceKey = 'archoai.server_choice';
   static const Duration probeTimeout = Duration(milliseconds: 2500);
+
+  /// How long the fallback (the cloud) may take to answer when a server is
+  /// picked. On congested mobile data its DNS + TLS + request can take longer
+  /// than [probeTimeout], and it is only waited for when the first server has
+  /// not answered: picking that one would leave the app on a server that
+  /// cannot be reached.
+  static const Duration fallbackProbeTimeout = Duration(seconds: 6);
+
+  /// The probe [selectEndpoint] uses: [fallbackProbeTimeout] for the fallback.
+  Future<bool> _probeToPick(BackendConfig config, BackendEndpoint endpoint) => isReachable(
+        endpoint,
+        timeout: endpoint.url == config.fallback?.url ? fallbackProbeTimeout : probeTimeout,
+      );
+
+  /// Longest wait for one PostgREST request attempt.
+  static const Duration postgrestTimeout = Duration(seconds: 15);
 
   /// Turned off by tests that must not create accounts on the other server.
   static bool mirrorAccounts = true;
@@ -63,7 +80,8 @@ class BackendService extends ChangeNotifier {
       await _migrateLegacySession(endpoint);
     }
     _choice = await _savedChoice() ?? _config!.defaultChoice;
-    return _connect(await selectEndpoint(_config!, _choice, isReachable));
+    final config = _config!;
+    return _connect(await selectEndpoint(config, _choice, (e) => _probeToPick(config, e)));
   }
 
   /// Reconnects for [choice] and, when [remember] is true and the connection
@@ -74,7 +92,8 @@ class BackendService extends ChangeNotifier {
     if (_busy) return 'The server is already being switched.';
     _busy = true;
     try {
-      return await _switchEndpoint(await selectEndpoint(config, choice, isReachable), choice, remember);
+      return await _switchEndpoint(
+          await selectEndpoint(config, choice, (e) => _probeToPick(config, e)), choice, remember);
     } finally {
       _busy = false;
     }
@@ -134,7 +153,7 @@ class BackendService extends ChangeNotifier {
   /// connect alone is not enough: a wrong key or a stopped API must count as down.
   /// Same headers as supabase_flutter's own requests and the ESP32, which the
   /// Pi's gateway is known to accept (the cloud accepts them too).
-  Future<bool> isReachable(BackendEndpoint endpoint) async {
+  Future<bool> isReachable(BackendEndpoint endpoint, {Duration timeout = probeTimeout}) async {
     try {
       final response = await http
           .get(
@@ -144,7 +163,7 @@ class BackendService extends ChangeNotifier {
               'Authorization': 'Bearer ${endpoint.publishableKey}',
             },
           )
-          .timeout(probeTimeout);
+          .timeout(timeout);
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -196,13 +215,16 @@ class BackendService extends ChangeNotifier {
         authOptions: FlutterAuthClientOptions(
           localStorage: SharedPreferencesLocalStorage(persistSessionKey: endpoint.sessionStorageKey),
         ),
+        // PostgREST has no timeout by default: a server that never answers
+        // would keep the dashboard and the collection loading for minutes.
+        postgrestOptions: const PostgrestClientOptions(requestTimeout: postgrestTimeout, retryCount: 1),
       );
     } catch (e) {
       debugPrint('CRITICAL INITIALIZATION ERROR: $e');
       // supabase_flutter marks itself initialized before its auth part is
       // ready; without this a retry would silently keep the broken client.
       await _disposeQuietly();
-      return _fail('Could not initialize Supabase.\n\n$e');
+      return _fail('Could not initialize Supabase.\n\n${redactSecrets(e)}');
     }
     // initialize() returns the existing client when the old one could not be
     // closed; never label that client with the new server.
@@ -226,7 +248,7 @@ class BackendService extends ChangeNotifier {
       return null;
     } catch (e) {
       debugPrint('Could not close the connection: $e');
-      return _fail('Could not close the connection to the previous server.\n\n$e');
+      return _fail('Could not close the connection to the previous server.\n\n${redactSecrets(e)}');
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +8,7 @@ import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/artifact_location.dart';
 import '../../models/artifact_model.dart';
+import '../../services/artifacts_source.dart';
 import '../../services/supabase_service.dart';
 import '../../services/phone_location.dart';
 import '../../services/ai_service.dart';
@@ -17,12 +19,16 @@ import '../scanner/model_viewer_screen.dart';
 import '../../widgets/angle_gallery.dart';
 import '../../widgets/artifact_location_row.dart';
 import '../../widgets/glass_card.dart';
+import '../../services/redact.dart';
 
 class ArtifactsScreen extends StatefulWidget {
-  const ArtifactsScreen({super.key, this.locationSource});
+  const ArtifactsScreen({super.key, this.locationSource, this.artifactsSource});
 
   /// Phone GPS; tests pass a fake one.
   final PhoneLocationSource? locationSource;
+
+  /// The artifact list and its realtime stream; tests pass a fake one.
+  final ArtifactsSource? artifactsSource;
 
   @override
   State<ArtifactsScreen> createState() => _ArtifactsScreenState();
@@ -34,6 +40,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   final ImagePicker _picker = ImagePicker();
   
   late final PhoneLocationSource _locator = widget.locationSource ?? const GeolocatorLocationSource();
+  late final ArtifactsSource _source = widget.artifactsSource ?? const SupabaseArtifacts();
 
   /// Saved locations by artifact id (public.artifact_locations).
   Map<String, ArtifactLocation> _locations = const {};
@@ -58,6 +65,8 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   String _aiStatus = '';
   String? _uploadingArtifactId;
   StreamSubscription? _artifactsSubscription;
+  Timer? _resubscribeTimer;
+  int _streamFailures = 0;
 
   @override
   void initState() {
@@ -124,21 +133,44 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   }
 
   void _setupRealtime() {
-    _artifactsSubscription = _supabaseService.streamArtifacts().listen(
+    _resubscribeTimer?.cancel();
+    _resubscribeTimer = null;
+    // Never two channels at once.
+    _artifactsSubscription?.cancel();
+    _artifactsSubscription = _source.stream().listen(
       (updatedList) {
         if (!mounted) return;
+        _streamFailures = 0;
         setState(() {
           _artifacts = updatedList;
           _isLoading = false;
         });
       },
       // A realtime hiccup must not become an unhandled async error.
-      onError: (Object e) => debugPrint('Artifacts stream error: $e'),
+      onError: (Object e) {
+        debugPrint('Artifacts stream error: $e');
+        _scheduleResubscribe();
+      },
+      onDone: _scheduleResubscribe,
     );
+  }
+
+  /// The Supabase stream closes for good after one failed re-fetch, and the
+  /// list would stop updating. Subscribe again after 5 s, 10 s, 20 s, 40 s,
+  /// then every minute while it keeps failing.
+  void _scheduleResubscribe() {
+    if (!mounted || _resubscribeTimer != null) return;
+    _streamFailures++;
+    final pause = Duration(seconds: math.min(60, 5 << math.min(_streamFailures - 1, 4)));
+    _resubscribeTimer = Timer(pause, () {
+      _resubscribeTimer = null;
+      if (mounted) _setupRealtime();
+    });
   }
 
   @override
   void dispose() {
+    _resubscribeTimer?.cancel();
     _artifactsSubscription?.cancel();
     super.dispose();
   }
@@ -146,18 +178,21 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   Future<void> _loadArtifacts() async {
     setState(() => _isLoading = true);
     try {
-      final data = await _supabaseService.getArtifacts();
+      final data = await _source.load();
       if (!mounted) return;
       setState(() {
         _artifacts = data;
         _isLoading = false;
       });
+      // The server answers again: a realtime stream waiting for its retry
+      // does not have to wait any longer.
+      if (_resubscribeTimer != null) _setupRealtime();
       unawaited(_loadLocations());
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибка загрузки: $e')),
+        SnackBar(content: Text('Ошибка загрузки: ${redactSecrets(e)}')),
       );
     }
   }
@@ -320,7 +355,8 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   void _showSnack(String message, {Color? background}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: background),
+      // Error texts can name a request URL with a key or a signed link.
+      SnackBar(content: Text(redactSecrets(message)), backgroundColor: background),
     );
   }
 

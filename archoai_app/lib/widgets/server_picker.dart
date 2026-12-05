@@ -4,6 +4,7 @@ import '../config/app_colors.dart';
 import '../config/localization.dart';
 import '../services/backend_config.dart';
 import '../services/backend_service.dart';
+import '../services/redact.dart';
 
 /// "Supabase Cloud" or "Raspberry Pi".
 String serverName(BackendEndpoint endpoint) =>
@@ -40,7 +41,7 @@ Future<void> showServerPicker(BuildContext context) async {
   Navigator.of(context, rootNavigator: true).pop();
   if (error != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${S.current.serverSwitchFailed}: $error'),
+      content: Text('${S.current.serverSwitchFailed}: ${redactSecrets(error)}'),
       backgroundColor: AppColors.red.withValues(alpha: 0.9),
     ));
   }

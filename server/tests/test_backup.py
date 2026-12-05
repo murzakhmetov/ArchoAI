@@ -7,6 +7,7 @@ live sensor_data ids back (test_live_test_cleanup.py checks this without a serve
     scripts/scripts/venv/bin/python -m unittest discover -s server/tests -p test_backup.py -v
 """
 import hashlib
+import importlib.util
 import json
 import pathlib
 import subprocess
@@ -17,6 +18,9 @@ import unittest
 from test_server_api import ROOT, ServerTestCase
 
 BACKUP = ROOT / "server" / "backup.py"
+_spec = importlib.util.spec_from_file_location("archoai_backup", BACKUP)
+backup = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(backup)
 
 
 def psql(sql):
@@ -29,20 +33,17 @@ def psql(sql):
 
 
 def restore_check_script(data_sql):
-    """SQL of the restore check: empty the tables, load data.sql, read the counts, roll back. Without the
-    setval lines of pg_dump: they would move the live id sequences back (setval survives the rollback),
-    and the next ESP32 readings would get ids that are already taken."""
+    """SQL of the restore check: empty every table of the backup (rows left in place would collide with
+    the backup's), load data.sql, read the counts as backup.py does, roll back. Without the setval lines
+    of pg_dump: they would move the live id sequences back (setval survives the rollback), and the next
+    ESP32 readings would get ids that are already taken."""
     rows = "".join(line for line in data_sql.splitlines(keepends=True) if not line.startswith("SELECT pg_catalog.setval("))
     return ("begin;\n"
             "set local session_replication_role = replica;\n"
-            "delete from auth.identities; delete from auth.users; delete from public.model_files;\n"
-            "delete from public.artifacts; delete from public.sensor_data;\n"
+            + "".join(f"delete from {table};\n" for table in backup.TABLES)
             + rows
-            + "\nselect row_to_json(c) from (select (select count(*) from public.artifacts) as artifacts, "
-              "(select count(*) from public.sensor_data) as sensor_data, "
-              "(select count(*) from public.model_files) as model_files, "
-              "(select count(*) from auth.users) as users) c;\n"
-            "rollback;\n")
+            + "\n" + backup.COUNTS
+            + "rollback;\n")
 
 
 class BackupTests(ServerTestCase):

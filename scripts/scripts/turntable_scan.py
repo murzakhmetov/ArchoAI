@@ -23,6 +23,12 @@ SCAN_STEPS (default 6 photos per turn), SCAN_SETTLE_SECONDS (pause after each mo
 SCAN_TIME_LIMIT (whole scan, default 240 s: a model Tripo delivers later is added to the artifact then),
 SCAN_SAVE_RAW (default 1: the OAK-D photos, depth maps and the model stay in scans/<scan id>/ for
 scan_accuracy.py).
+A scan that no server took (network or servers down) stays on the Pi in scans/outbox/<scan id>/ and is
+saved at the next start of the scanner (in the background), or at once (also while the scanner runs) with:
+    ./venv/bin/python turntable_scan.py --send-outbox
+Started without a terminal (a systemd service, cron @reboot, nohup), the scanner runs on the start button
+(and the camera window, if there is one); it stops with Ctrl+C or systemctl stop (at once, with an error,
+when there is neither a start button nor a window).
 Hardware: Arduino Uno + CNC Shield V3 + NEMA 17 with the firmware turntable/turntable.ino.
 
 Camera: an OAK-D Lite when one is connected (SCAN_CAMERA=auto, the default; oak: only it; webcam:
@@ -32,10 +38,13 @@ measured in mm (stored as length_mm / width_mm / height_mm, the 3D model is scal
 cracks are measured in mm) and cropped so that it fills the stored photos. The window shows the
 distance and how to place the camera.
 """
+import fcntl
 import json
 import struct
 import os
 import select
+import shutil
+import subprocess
 import sys
 import termios
 import threading
@@ -53,7 +62,7 @@ import requests
 # The scanner pipeline (DeepCrack, Tripo, Gemini, server upload) lives in withbutton.py; importing it
 # loads the configuration and the models once.
 import withbutton as pipeline
-from backend_select import load_server_config
+from backend_select import Server, load_server_config, probe_server
 from gemini_call import normalize_analysis
 from supabase_models import store_model
 from tripo_client import TripoClient, TripoError, hint_text
@@ -228,45 +237,68 @@ def upload_photo(base_url, key, image_bytes, path):
     headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "image/jpeg"}
     response = requests.post(f"{base_url}/storage/v1/object/{pipeline.BUCKET_NAME}/{path}", headers=headers,
                              data=image_bytes, timeout=60)
-    if response.status_code not in (200, 201):
+    # Every path belongs to one scan (scans/<scan id>/...): "already exists" means an earlier attempt of
+    # this scan stored the file (a scan sent again from the outbox), so it is there.
+    stored_before = response.status_code == 409 or "Duplicate" in response.text
+    if response.status_code not in (200, 201) and not stored_before:
         raise RuntimeError(f"upload {path}: HTTP {response.status_code} {response.text[:200]}")
     return f"{base_url}/storage/v1/object/public/{pipeline.BUCKET_NAME}/{path}"
 
 
-def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None):
+def angle_name(i, step=None):
+    """File name of the i-th photo of a turn, e.g. angle_060.jpg (step: degrees per photo, default STEP_DEGREES)."""
+    return f"angle_{int(i * (STEP_DEGREES if step is None else step)):03d}.jpg"
+
+
+def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None,
+                   step=None, stored_models=None):
     """Photos, model and the artifact row on one server. Returns a short result line.
 
     glb may be a function returning (glb bytes or None, task id): it is called after the photos are
-    uploaded, so the uploads run while Tripo is still generating."""
+    uploaded, so the uploads run while Tripo is still generating. step: degrees between the photos
+    (default STEP_DEGREES). stored_models ({server: model link}) collects the models this scan has
+    stored, so another attempt does not upload one again. Saving the same scan again is safe: the files
+    keep their paths, and an artifact id the server already has counts as saved."""
     image_url = upload_photo(base_url, key, analyzed, f"scans/{scan_id}/analyzed.jpg")
-    photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/angle_{int(i * STEP_DEGREES):03d}.jpg")
+    photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/{angle_name(i, step)}")
                   for i, photo in enumerate(photos)]
     if callable(glb):
         glb, task_id = glb()
-    model_url = None
-    if glb is not None:
+    stored_models = {} if stored_models is None else stored_models
+    model_url = stored_models.get(base_url)
+    if model_url is None and glb is not None:
         stored = store_model(glb, base_url, key, tripo_task_id=task_id, fallback_bucket=pipeline.MODEL_BUCKET_NAME,
                              log=lambda line: print("  " + line))
         model_url = stored.url if stored else None
+        if model_url:
+            stored_models[base_url] = model_url
     # Only the analysis columns of info: one extra key or a missing name would make the database
     # refuse the whole row (gemini_call.normalize_analysis).
     row = dict(normalize_analysis(info), **(extra or {}), id=artifact_id, image_path=image_url,
                photo_urls=photo_urls, status="complete" if model_url else "pending")
     if model_url:
         row["model_url"] = model_url
+    elif task_id:
+        # Tripo made (and billed) a model that did not reach this server: with the task id the app can
+        # still fetch it (the model viewer downloads it from the task).
+        row["tripo_task_id"] = task_id
     headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json",
                "Prefer": "return=minimal"}
     response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
     missing = []
-    # A project without the newer migrations (photo_urls: 20261128000001, sizes: 20261203000001) lacks
-    # those columns: the row is stored without them (the photos are uploaded anyway).
-    while response.status_code == 400 and len(missing) < 6:
+    # A project without the newer migrations (tripo_task_id: 20261113000001, photo_urls: 20261128000001,
+    # sizes: 20261203000001) lacks those columns: the row is stored without them (the photos are uploaded anyway).
+    while response.status_code == 400 and len(missing) < len(OPTIONAL_COLUMNS):
         column = next((c for c in OPTIONAL_COLUMNS if c in row and f"'{c}'" in response.text), None)
         if column is None:
             break
         row.pop(column)
         missing.append(column)
         response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
+    if response.status_code == 409 and "23505" in response.text:
+        # The server already has this artifact id: an earlier attempt of this scan stored the row (its
+        # answer was lost, or the scan was sent again from the outbox). The scanner's key cannot change rows.
+        return "already there, an earlier attempt saved it"
     if response.status_code not in (200, 201):
         raise RuntimeError(f"artifacts row: HTTP {response.status_code} {response.text[:200]}")
     note = f", without columns {', '.join(missing)} (migration needed)" if missing else ""
@@ -276,7 +308,7 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
     return f"{len(photo_urls)} photos{sizes}, 3D model: {'yes' if model_url else 'no'}{note}"
 
 
-OPTIONAL_COLUMNS = ("photo_urls", "length_mm", "width_mm", "height_mm")
+OPTIONAL_COLUMNS = ("photo_urls", "length_mm", "width_mm", "height_mm", "tripo_task_id")
 
 
 def unanalyzed_info(scan_id):
@@ -300,6 +332,205 @@ def save_raw_shots(shots, folder):
         np.savez_compressed(os.path.join(raw, f"view_{i}.npz"), depth=shot.depth, K=shot.intrinsics, up=shot.up)
 
 
+# A scan stays on the Pi's disk until a server has its artifact row: scans/outbox/<scan id>/ holds
+# scan.json (the artifact's fields and id, the Tripo task, the models already stored), analyzed.jpg,
+# angle_<degrees>.jpg and, once Tripo delivered it, model.glb. It is written before the uploads start
+# and removed when a server confirms the row, so a failed save, Ctrl+C or a power cut leaves the scan
+# there. The scanner sends what it finds at its next start (start_outbox_sender); --send-outbox sends it
+# at once.
+OUTBOX_DIR = os.path.join(SCANS_DIR, "outbox")
+
+
+def write_file(path, data):
+    """Writes data to path through a temporary file and waits until it is on the disk: after a power
+    cut the file is there completely or not at all."""
+    temporary = path + ".tmp"
+    with open(temporary, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temporary, path)
+
+
+def lock_folder(folder):
+    """An open descriptor that holds the lock of folder/.lock, or None when another holder has it (a
+    scanner still saving that scan) or the folder is gone. Closing it, or the end of the process
+    (also a crash or a power cut), releases the lock."""
+    try:
+        fd = os.open(os.path.join(folder, ".lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+class OutboxEntry:
+    """This scanner's copy of one scan in the outbox (OUTBOX_DIR) while it saves the scan. It holds the
+    scan's lock, so send_outbox() (at the same time, or in another process) leaves the scan alone."""
+
+    def __init__(self, scan_id, state, files):
+        """Writes files ({name: bytes}) and scan.json (state); the folder appears complete or not at all."""
+        self.folder = os.path.join(OUTBOX_DIR, scan_id)
+        self.state = dict(state)
+        self.lock = threading.Lock()
+        part = self.folder + ".part"  # send_outbox() skips folders that are still being written
+        shutil.rmtree(part, ignore_errors=True)
+        os.makedirs(part)
+        self.fd = os.open(os.path.join(part, ".lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
+            for name, data in files.items():
+                write_file(os.path.join(part, name), data)
+            write_file(os.path.join(part, "scan.json"), self.state_json())
+            os.rename(part, self.folder)
+        except BaseException:
+            os.close(self.fd)
+            shutil.rmtree(part, ignore_errors=True)
+            raise
+
+    def state_json(self):
+        return json.dumps(self.state, indent=1, ensure_ascii=False, default=str).encode("utf-8")
+
+    def update(self, glb=None, **fields):
+        """Adds the 3D model and changed fields (tripo_task_id, models) to the kept scan. A disk error is
+        reported, not raised: it must not stop the scan or the Tripo download."""
+        with self.lock:
+            if self.fd is None:
+                return
+            try:
+                if glb is not None:
+                    write_file(os.path.join(self.folder, "model.glb"), glb)
+                    fields["model"] = "model.glb"
+                self.state.update(fields)
+                write_file(os.path.join(self.folder, "scan.json"), self.state_json())
+            except OSError as exc:
+                print(f"  WARNING: the copy of the scan in {self.folder} could not be updated: {exc}")
+
+    def close(self, saved):
+        """saved: a server has the artifact row, so the copy goes. Else it stays for send_outbox()."""
+        with self.lock:
+            if self.fd is None:
+                return
+            if saved:
+                shutil.rmtree(self.folder, ignore_errors=True)
+            os.close(self.fd)
+            self.fd = None
+
+
+def kept_scans():
+    """The scan ids in the outbox, oldest first."""
+    try:
+        names = os.listdir(OUTBOX_DIR)
+    except OSError:  # no outbox yet
+        return []
+    return sorted(name for name in names
+                  if not name.endswith(".part") and os.path.isfile(os.path.join(OUTBOX_DIR, name, "scan.json")))
+
+
+def send_kept_scan(folder, targets):
+    """One scan from the outbox to every server of targets. True when a server has its row now."""
+    try:
+        with open(os.path.join(folder, "scan.json"), encoding="utf-8") as f:
+            state = json.load(f)
+        files = {}
+        for name in ["analyzed.jpg", *state["photos"], *([state["model"]] if state.get("model") else [])]:
+            with open(os.path.join(folder, name), "rb") as f:
+                files[name] = f.read()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"    It cannot be read ({exc}); it stays in {folder}.")
+        return False
+    glb = files.get(state.get("model"))
+    photos = [files[name] for name in state["photos"]]
+    models = dict(state.get("models") or {})
+    smaller, saved = {}, False
+    for name, base_url, key in targets:
+        try:
+            line = save_to_server(name, base_url, key, state["scan_id"], state["artifact_id"], files["analyzed.jpg"],
+                                  photos, model_for_server(name, glb, smaller), state.get("tripo_task_id"),
+                                  state["info"], state.get("extra"), step=state.get("step"), stored_models=models)
+            print(f"    {name}: saved ({line}).")
+            saved = True
+        except Exception as exc:  # the other server may still take it
+            print(f"    {name}: ERROR: {exc}")
+    if not saved and models != (state.get("models") or {}):
+        state["models"] = models  # a model stored now is not uploaded again next time
+        try:
+            write_file(os.path.join(folder, "scan.json"), json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))
+        except OSError:
+            pass
+    return saved
+
+
+def send_outbox():
+    """Sends the scans kept in the outbox (OUTBOX_DIR) to every server that answers. A scan leaves the
+    outbox as soon as a server has its row (server/replicate.py copies it to the other one). Files and
+    a row that an earlier attempt stored count as saved (same paths, same artifact id), so nothing is
+    saved twice. Scans that a running scanner is still saving are left alone. Returns how many scans
+    still wait."""
+    locks = {}
+    for name in kept_scans():
+        folder = os.path.join(OUTBOX_DIR, name)
+        fd = lock_folder(folder)
+        if fd is None:
+            continue
+        if os.path.isfile(os.path.join(folder, "scan.json")):
+            locks[name] = fd
+        else:  # saved and removed by its scanner meanwhile: only the lock file is left
+            os.close(fd)
+            shutil.rmtree(folder, ignore_errors=True)
+    if not locks:
+        return 0
+    try:
+        print(f"\nOutbox: {len(locks)} scan(s) not saved on any server yet (scans/outbox), sending...")
+        targets = [target for target in servers() if probe_server(Server("primary", target[1], target[2]))]
+        if not targets:
+            print("Outbox: no server answers; the scans stay on the Pi.")
+            return len(locks)
+        waiting = 0
+        for name in locks:
+            folder = os.path.join(OUTBOX_DIR, name)
+            print(f"  Scan {name}:")
+            if send_kept_scan(folder, targets):
+                shutil.rmtree(folder, ignore_errors=True)
+            else:
+                waiting += 1
+        print(f"Outbox: {len(locks) - waiting} saved, {waiting} still waiting.")
+        return waiting
+    finally:
+        for fd in locks.values():
+            os.close(fd)
+
+
+def start_outbox_sender():
+    """Sends the kept scans in a separate process (turntable_scan.py --send-outbox). The scanner is
+    ready at once (the uploads may take minutes), and a program that runs the scanner and watches what
+    it saves never sees the kept scans: server/tests/scan_harness.py reports every artifact row the
+    scanner process writes, and the live tests then delete those rows."""
+    if not kept_scans():
+        return
+    print("\nOutbox: scans that no server took are kept in scans/outbox; they are sent in the background.")
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--send-outbox"], stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        print(f"Outbox: sending failed to start ({exc}); send them with: ./venv/bin/python turntable_scan.py --send-outbox")
+
+
+def send_outbox_command():
+    """turntable_scan.py --send-outbox: sends the kept scans now, also while a scanner runs (the scans it
+    is saving itself are left to it). Returns the exit code: 1 when scans still wait for a server."""
+    waiting = send_outbox()
+    left = len(kept_scans())
+    if left:
+        print(f"Outbox: {left} scan(s) left in {OUTBOX_DIR}" + ("." if waiting else " (a running scanner is saving them)."))
+    else:
+        print("Outbox: empty, every scan is saved.")
+    return 1 if waiting else 0
+
+
 # Whole scan (photos, cut-outs, cracks, Gemini, 3D model, saving) in at most this many seconds.
 SCAN_TIME_LIMIT = float(os.getenv("SCAN_TIME_LIMIT") or 240)
 
@@ -307,7 +538,8 @@ SCAN_TIME_LIMIT = float(os.getenv("SCAN_TIME_LIMIT") or 240)
 def scan(table, view, camera=None):
     """One scan. Tripo starts as soon as the photos are ready; DeepCrack, Gemini and the photo uploads
     run while it generates. If Tripo is not done within the time limit the scan returns (the next one
-    can start) and the artifact row is written with the model as soon as Tripo delivers."""
+    can start) and the artifact row is written with the model as soon as Tripo delivers. Until a server
+    has the row, the scan is kept in the outbox (OutboxEntry)."""
     started = time.monotonic()
     shots = capture_turn(table, view, camera)
     scan_id = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
@@ -327,14 +559,23 @@ def scan(table, view, camera=None):
 
     model = {"glb": None, "task_id": None, "progress": 0}
     model_ready = threading.Event()
+    kept = {"entry": None}  # this scan's copy in the outbox, once written
+    kept_lock = threading.Lock()
 
     def progress(value, status):
         model["progress"] = value
 
+    def task_created(task_id):
+        # The paid task goes into the kept copy at once: the app can fetch its model even if the scanner
+        # stops before Tripo delivers.
+        with kept_lock:
+            model["task_id"] = task_id
+            if kept["entry"] is not None:
+                kept["entry"].update(tripo_task_id=task_id)
+
     def tripo():
         try:
-            glb, task_id = make_3d_model(tripo_views(views.tripo), on_progress=progress,
-                                         on_task=lambda tid: model.update(task_id=tid))
+            glb, task_id = make_3d_model(tripo_views(views.tripo), on_progress=progress, on_task=task_created)
             if glb is not None and views.height_m:
                 try:
                     glb, factor = scale_glb_to_height(glb, views.height_m)
@@ -371,6 +612,17 @@ def scan(table, view, camera=None):
         view.set_info("2-artifact", "Artifact condition (Gemini): not available, saved as pending", (255, 210, 90))
     print(f"  {condition_line(info)}")
     print(f"\n[5/5] Saving: {info.get('name', '?')} (photos upload while Tripo builds the model)")
+    extra = views.row_fields()
+    names = [angle_name(i) for i in range(len(photos))]
+    with kept_lock:
+        try:
+            kept["entry"] = OutboxEntry(scan_id, {
+                "scan_id": scan_id, "artifact_id": artifact_id, "info": info, "extra": extra, "step": STEP_DEGREES,
+                "photos": names, "tripo_task_id": model["task_id"], "model": None, "models": {},
+            }, dict(zip(names, photos), **{"analyzed.jpg": analyzed}))
+        except OSError as exc:
+            print(f"  WARNING: the scan could not be kept on the Pi ({exc}): if no server takes it, it is lost.")
+    entry = kept["entry"]
 
     smaller = {}
     smaller_lock = threading.Lock()
@@ -385,11 +637,12 @@ def scan(table, view, camera=None):
 
     targets = servers()
     results = [None] * len(targets)
+    stored_models = {}  # {server: model link}: another attempt does not upload the model again
 
     def save(i, name, base_url, key):
         try:
             line = save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, model_for(name),
-                                  None, info, views.row_fields())
+                                  None, info, extra, stored_models=stored_models)
             print(f"  {name}: saved ({line}).")
             results[i] = True
             seconds = time.monotonic() - started
@@ -399,9 +652,23 @@ def scan(table, view, camera=None):
             print(f"  {name}: ERROR: {exc}")
             results[i] = False
 
+    def finish():
+        # After the saves: the kept copy goes once a server has the scan. Else it also gets the paid
+        # model and stays in the outbox for send_outbox().
+        for thread in threads:
+            thread.join()
+        saved = any(results)
+        if entry is not None:
+            if not saved:
+                model_ready.wait()
+                entry.update(glb=model["glb"], tripo_task_id=model["task_id"], models=stored_models)
+            entry.close(saved)
+
     threads = [threading.Thread(target=save, args=(i, *target), daemon=True) for i, target in enumerate(targets)]
     for thread in threads:
         thread.start()
+    job = threading.Thread(target=finish, daemon=True)
+    job.start()
     deadline = started + SCAN_TIME_LIMIT
     for thread in threads:
         thread.join(max(0.0, deadline - time.monotonic()))
@@ -411,14 +678,25 @@ def scan(table, view, camera=None):
         # the model: the photos are uploaded, the row follows as soon as Tripo delivers.
         print(f"\nThe 3D model is still being built ({model['progress']}%, {seconds:.0f} s): the photos are on the servers, the artifact "
               "will be added together with the model automatically. You can scan the next one.")
-        LATE_SAVES.extend(thread for thread in threads if thread.is_alive())
+        LATE_SAVES.append(job)
         return
+    if any(results) or model_ready.is_set():
+        job.join()  # quick: the kept copy is removed, or gets the model
+    else:
+        LATE_SAVES.append(job)  # the kept copy gets the model when Tripo delivers it
     if all(results):
         print(f"\nSUCCESS! Scan saved on all servers in {seconds:.0f} s ({seconds / 60:.1f} min).")
     elif any(results):
         print(f"\nScan not saved everywhere (see above), {seconds:.0f} s.")
     else:
         print(f"\nScan not saved on any server ({seconds:.0f} s).")
+        if entry is None:
+            print("It could not be kept on the Pi either (see the warning above): this scan is lost.")
+        else:
+            print(f"It is kept on this Pi in scans/outbox/{scan_id}"
+                  + ("" if model_ready.is_set() else " (the 3D model is added when Tripo delivers it)")
+                  + ". It is saved at the next start of the scanner, or now with:\n"
+                  "    ./venv/bin/python turntable_scan.py --send-outbox")
 
 
 def condition_line(info):
@@ -435,11 +713,24 @@ LATE_SAVES = []  # saves still waiting for a Tripo model; main() waits for them 
 
 class KeyReader:
     """Single key presses without ENTER. The terminal stays in that mode for the whole session (keys
-    typed early are not lost); keys pressed during a scan are dropped (an extra ENTER/R starts no second scan)."""
+    typed early are not lost); keys pressed during a scan are dropped (an extra ENTER/R starts no second scan).
+    Without a terminal, stdin gives one command per line and its end quits (piped commands). A stdin that
+    is empty from the start, unreadable or missing (systemd, cron @reboot, nohup, '< /dev/null') means
+    there is no keyboard: the start button and the camera window still work."""
 
     def __init__(self):
-        self.fd = sys.stdin.fileno() if sys.stdin.isatty() else None
+        self.closed = False  # nothing more comes from stdin
+        self.lines = 0  # command lines read from a stdin that is not a terminal
         self.saved = None
+        try:
+            self.fd = sys.stdin.fileno() if sys.stdin.isatty() else None
+        except (AttributeError, OSError, ValueError):  # no stdin at all (None) or not a real file
+            self.fd = None
+            self.no_keyboard()
+
+    def no_keyboard(self):
+        self.closed = True
+        print("No keyboard input (no terminal): the start button or the camera window starts a scan.", flush=True)
 
     def __enter__(self):
         if self.fd is not None:
@@ -456,14 +747,37 @@ class KeyReader:
             termios.tcflush(self.fd, termios.TCIFLUSH)
 
     def poll(self):
-        """'r' (ENTER or R) or 'q' (Q, Esc, end of piped input) when such a key is waiting, else None."""
-        ready, _, _ = select.select([sys.stdin], [], [], 0)
-        if not ready:
+        """'r' (ENTER or R) or 'q' (Q, Esc, end of piped commands) when such a key is waiting, else None."""
+        if self.closed:
             return None
-        if self.fd is None:  # not a terminal (piped input): one line per command
-            line = sys.stdin.readline()
-            return "q" if not line or line.strip().lower() == "q" else "r"
-        for key in os.read(self.fd, 16).decode("utf-8", "ignore").lower():
+        try:
+            ready, _, _ = select.select([sys.stdin], [], [], 0)
+            if not ready:
+                return None
+            if self.fd is None:  # not a terminal (piped input): one line per command
+                line = sys.stdin.readline()
+            else:
+                keys = os.read(self.fd, 16).decode("utf-8", "ignore").lower()
+        except (OSError, ValueError):  # unreadable (nohup) or closed stdin: no keyboard from now on
+            if self.fd is None:
+                self.no_keyboard()
+            else:
+                self.closed = True  # the terminal is gone (nothing is printed to it)
+            return None
+        if self.fd is None:
+            if line:
+                self.lines += 1
+                return "q" if line.strip().lower() == "q" else "r"
+            # The end of the input. After piped commands it quits; an input that was empty from the start
+            # only means there is no keyboard.
+            if self.lines:
+                self.closed = True
+                return "q"
+            self.no_keyboard()
+            return None
+        if not keys:  # the terminal is gone
+            self.closed = True
+        for key in keys:
             if key in ("\n", "\r", "r", "к"):  # ENTER or R (also R with the Russian keyboard layout)
                 return "r"
             if key in ("q", "й", "\x1b"):
@@ -493,6 +807,9 @@ def main():
         worker = None
         button = scan_button.open_button()
         try:
+            # Scans that no server took before (scans/outbox), e.g. during a network outage. Only once the
+            # turntable and the camera work: a service that restarts until they do starts no sender each time.
+            start_outbox_sender()
             with KeyReader() as keys:
                 print(PROMPT, flush=True)
                 view.set_status(READY)
@@ -513,6 +830,11 @@ def main():
                     if key == "r":
                         worker = threading.Thread(target=run_scan, args=(table, view, cap), daemon=True)
                         worker.start()
+                    elif keys.closed and button.description is None and not view.window_open:
+                        # Waiting would be useless: say so and stop (a systemd service with Restart= tries again).
+                        raise RuntimeError("no keyboard (no terminal), no start button and no camera window: nothing "
+                                           "can start a scan. Connect the start button (SCAN_BUTTON_GPIO, see "
+                                           "scan_button.py) or start the scanner in a terminal")
         except KeyboardInterrupt:
             pass
         finally:
@@ -521,7 +843,8 @@ def main():
                 while worker.is_alive():
                     view.update()
             if any(t.is_alive() for t in LATE_SAVES):
-                print("\nWaiting for the Tripo 3D model to save the artifact (Ctrl+C: do not wait)...")
+                print("\nWaiting for the Tripo 3D model to save the artifact (Ctrl+C: do not wait; the scan stays "
+                      "in scans/outbox and is saved at the next start)...")
                 try:
                     while any(t.is_alive() for t in LATE_SAVES):
                         view.update()
@@ -538,8 +861,10 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--send-outbox"]:  # the kept scans only, no scan
+        sys.exit(send_outbox_command())
     try:
         main()
-    except RuntimeError as exc:  # turntable or camera missing / busy: a clear message, no traceback
+    except RuntimeError as exc:  # turntable or camera missing / busy, nothing can start a scan: a clear message
         print(f"\nError: {exc}")
         sys.exit(1)

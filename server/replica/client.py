@@ -17,10 +17,20 @@ TABLES = ("artifacts", "sensor_data")
 
 
 class ServerError(Exception):
-    def __init__(self, kind, message, status=None):
+    def __init__(self, kind, message, status=None, code=None):
         super().__init__(message)
         self.kind = kind  # "unreachable" | "auth" | "config" | "http" | "item"
         self.status = status  # HTTP status of an "http" error
+        self.code = code  # its PostgREST error code: an SQLSTATE such as "23514", or "PGRSTnnn"
+
+
+def _error_code(body):
+    """The "code" of a PostgREST error answer, None when the answer has none."""
+    try:
+        code = json.loads(body or b"null").get("code")
+    except (ValueError, AttributeError):
+        return None
+    return code if isinstance(code, str) else None
 
 
 class Info(NamedTuple):
@@ -130,7 +140,8 @@ class Server:
     def _ok(self, response, what):
         if response.status >= 300:
             detail = response.body[:200].decode("utf-8", "replace")
-            raise ServerError("http", f"{self.name}: {what}: HTTP {response.status} {detail}", response.status)
+            raise ServerError("http", f"{self.name}: {what}: HTTP {response.status} {detail}", response.status,
+                              _error_code(response.body))
         return response
 
     def _transient(self, response, what):

@@ -115,13 +115,16 @@ void main() {
       await tester.pump(const Duration(seconds: 31));
     });
 
-    List<SensorData> history(double Function(int i) airQuality) => [
+    // [airPpm] is the air quality the chart plots (contract-6: rows without
+    // ppm have no air quality reading).
+    List<SensorData> history(double Function(int i) airPpm) => [
           for (var i = 0; i < 25; i++)
             SensorData(
               id: i,
               temperature: 20.0 + (i % 5),
               humidity: 45.0 + (i % 10),
-              airQuality: airQuality(i),
+              airQuality: 300,
+              airPpm: airPpm(i),
               createdAt: DateTime(2026, 5, 1).add(Duration(hours: i)),
             ),
         ];
@@ -154,7 +157,7 @@ void main() {
       expect(chart.clipData.top && chart.clipData.bottom, isTrue);
     });
 
-    testWidgets('detail chart: raw ADC values up to 4080 get a matching axis', (tester) async {
+    testWidgets('detail chart: ppm values up to 4080 get a matching axis', (tester) async {
       final chart = await pumpDetail(tester, SensorMetric.airQuality, history((i) => i * 170.0));
 
       expect(chart.maxY, greaterThanOrEqualTo(4080));

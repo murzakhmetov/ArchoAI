@@ -67,16 +67,18 @@ void main() {
       expect(data.airPpm, 612.0);
       expect(data.soilMoisture, 37.5);
       expect(data.soilTemperature, 18.25);
-      expect(data.airQualityPpm, 612.0);
+      expect(SensorMetric.airQuality.valueOf(data), 612.0);
     });
 
-    test('older rows have no soil values and show the raw air value', () {
+    test('older rows have no soil values and no air ppm value (contract-6)', () {
       final data = SensorData.fromJson({'temperature': 21, 'humidity': 40, 'air_quality': 170});
 
       expect(data.soilMoisture, isNull);
       expect(data.soilTemperature, isNull);
       expect(data.airPpm, isNull);
-      expect(data.airQualityPpm, 170.0);
+      // The raw MQ-135 value is not a ppm value: no reading, not 170 "PPM".
+      expect(SensorMetric.airQuality.valueOf(data), isNull);
+      expect(SensorMetric.airQuality.statusOf(data), isNull);
       expect(data.soilMoistureStatus, isNull);
       expect(data.soilTemperatureStatus, isNull);
       expect(SensorMetric.soilMoisture.valueOf(data), isNull);

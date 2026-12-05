@@ -50,13 +50,17 @@ class SupabaseService {
   /// same account is signed in there in the background (BackendService).
   /// When that server gives no answer (the Pi's local address on mobile
   /// data) and Auto is on, signs in on the other server and switches to it.
+  /// gotrue has no timeout of its own: without one a server that never
+  /// answers would keep the spinner going until the OS gives up (minutes).
   Future<AuthResponse> signIn(String email, String password) async {
     final AuthResponse response;
     try {
-      response = await _client.auth.signInWithPassword(
-        email: email,
-        password: password,
-      );
+      response = await _client.auth
+          .signInWithPassword(
+            email: email,
+            password: password,
+          )
+          .timeout(AuthFailover.timeout);
     } catch (e) {
       final moved = await _onOtherServer(e, email, password, register: false);
       if (moved == null) rethrow;
@@ -69,10 +73,12 @@ class SupabaseService {
   Future<AuthResponse> signUp(String email, String password) async {
     final AuthResponse response;
     try {
-      response = await _client.auth.signUp(
-        email: email,
-        password: password,
-      );
+      response = await _client.auth
+          .signUp(
+            email: email,
+            password: password,
+          )
+          .timeout(AuthFailover.timeout);
     } catch (e) {
       final moved = await _onOtherServer(e, email, password, register: true);
       if (moved == null) rethrow;
@@ -164,51 +170,65 @@ class SupabaseService {
         .limit(20);
   }
 
-  /// With [sampleFallback] a sparse history (fewer than 10 rows) is replaced by
-  /// generated sample points so the demo charts are never empty. Callers that
-  /// feed the data to something that treats it as real (the AI chat) must pass
-  /// false.
-  Future<List<SensorData>> getSensorDataHistory({
-    int hours = 24,
-    bool sampleFallback = true,
-  }) async {
-    final since = DateTime.now().subtract(Duration(hours: hours));
-    // PostgREST caps a response at ~1000 rows. Ask for the NEWEST rows and
-    // flip them afterwards: an ascending query would return the oldest
-    // 1000 rows of the window and the chart would stop in the past.
-    final response = await _client
-        .from('sensor_data')
-        .select()
-        .gte('created_at', since.toUtc().toIso8601String())
-        .order('created_at', ascending: false)
-        .limit(1000);
+  /// Rows per request. PostgREST returns at most this many (max_rows in
+  /// supabase/config.toml; the cloud project has the same default).
+  static const int _historyPageSize = 1000;
 
-    final list = (response as List)
-        .map((json) => SensorData.fromJson(json))
-        .toList()
-        .reversed
-        .toList();
-    
-    // Fallback: if data is too sparse (less than 10 points), generated some points for a beautiful graph
-    if (sampleFallback && list.length < 10) {
-      final samples = <SensorData>[];
-      final now = DateTime.now();
-      for (int i = hours; i >= 0; i--) {
-        final time = now.subtract(Duration(hours: i));
-        samples.add(SensorData(
-          id: i,
-          temperature: 20.0 + (i % 5),
-          humidity: 45.0 + (i % 10),
-          airQuality: 400.0 + (i * 20),
-          airPpm: 450.0 + (i % 6) * 25,
-          soilMoisture: 42.0 - (i % 8),
-          soilTemperature: 18.0 + (i % 4) * 0.5,
-          createdAt: time,
-        ));
-      }
-      return samples;
+  /// The history window is read as this many time slices at the same time.
+  static const int _historySlices = 6;
+
+  /// Every reading of the last [hours], oldest first. Only the real rows: a
+  /// sparse or empty window gives a short or empty list, never made-up points.
+  ///
+  /// The ESP32 posts about every 6 s (some 14 400 rows a day), but PostgREST
+  /// returns at most [_historyPageSize] rows per request. So the window is cut
+  /// into time slices that are read in parallel, each one page by page.
+  Future<List<SensorData>> getSensorDataHistory({int hours = 24}) async {
+    final now = DateTime.now().toUtc();
+    final since = now.subtract(Duration(hours: hours));
+    final step = Duration(hours: hours) ~/ _historySlices;
+    final slices = await Future.wait([
+      for (var i = 0; i < _historySlices; i++)
+        _sensorRowsBetween(
+          since.add(step * i),
+          // The newest slice is open-ended: rows that arrive meanwhile count too.
+          i == _historySlices - 1 ? null : since.add(step * (i + 1)),
+        ),
+    ]);
+
+    // A row that moved to the next page while paging comes back twice.
+    final seen = <int>{};
+    final rows = [
+      for (final slice in slices)
+        for (final row in slice)
+          if (row.id == null || seen.add(row.id!)) row,
+    ];
+    rows.sort((a, b) {
+      final byTime = a.createdAt.compareTo(b.createdAt);
+      return byTime != 0 ? byTime : (a.id ?? 0).compareTo(b.id ?? 0);
+    });
+    return rows;
+  }
+
+  /// All rows with [from] <= created_at < [to] (no upper bound when [to] is
+  /// null), newest first, read page by page.
+  Future<List<SensorData>> _sensorRowsBetween(DateTime from, DateTime? to) async {
+    final rows = <SensorData>[];
+    for (var offset = 0;; offset += _historyPageSize) {
+      var query = _client
+          .from('sensor_data')
+          .select()
+          .gte('created_at', from.toUtc().toIso8601String());
+      if (to != null) query = query.lt('created_at', to.toUtc().toIso8601String());
+      // id orders the rows that share one timestamp, so the pages neither
+      // skip nor repeat them.
+      final page = await query
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .range(offset, offset + _historyPageSize - 1);
+      rows.addAll(page.map(SensorData.fromJson));
+      if (page.length < _historyPageSize) return rows;
     }
-    return list;
   }
 
   //  Artifacts 

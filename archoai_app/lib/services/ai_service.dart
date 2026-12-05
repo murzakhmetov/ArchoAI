@@ -4,6 +4,7 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 import 'dart:convert';
 
 import 'groq_client.dart';
+import 'redact.dart';
 
 /// Gemini answer to a text prompt (tests replace it).
 typedef GeminiText = Future<String?> Function(String prompt);
@@ -159,13 +160,16 @@ Return ONLY the JSON object.
     };
   }
 
+  /// [period] is the time the summary really covers, e.g. "the last 20 min
+  /// (3 readings)".
   Future<String> getComprehensiveInsight({
     required String targetMetric,
     required Map<String, dynamic> allMetricsSummary,
+    String period = 'the last 24 hours',
   }) async {
     final prompt = '''
 You are the ArchoAI Senior Conservator. You have access to the museum's environmental database.
-Analyze the following environmental summary for the last 24 hours:
+Analyze the following environmental summary for $period:
 
 TARGET ANALYSIS: $targetMetric
 
@@ -187,7 +191,7 @@ Instruction:
     try {
       return await _text(prompt, emptyMessage: 'Analysis unavailable.');
     } catch (e) {
-      return 'AI Error: ${e.toString()}';
+      return 'AI Error: ${redactSecrets(e)}';
     }
   }
 
@@ -214,7 +218,7 @@ Be professional, analytical, and concise.
     try {
       return await _text(prompt, emptyMessage: 'Global analysis unavailable.');
     } catch (e) {
-      return 'AI Error: ${e.toString()}';
+      return 'AI Error: ${redactSecrets(e)}';
     }
   }
 
@@ -223,7 +227,7 @@ Be professional, analytical, and concise.
     try {
       return await _text(prompt, emptyMessage: 'I could not process that question.');
     } catch (e) {
-      return 'Error connecting to AI advisor: ${e.toString()}';
+      return 'Error connecting to AI advisor: ${redactSecrets(e)}';
     }
   }
 

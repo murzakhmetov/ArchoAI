@@ -25,6 +25,19 @@ abstract class AppStrings {
   
   String get trend24h;
   String get safeZone;
+
+  /// Detail chart: fewer than two readings, and the hint below it.
+  String get notEnoughData;
+  String get notEnoughDataHint;
+
+  /// A metric with no reading in the 24 hours the dashboard loads.
+  String get noReadings24h;
+
+  /// Header of the detail chart whose readings go back [span] from now.
+  String trendFor(Duration span);
+
+  /// Label of the chart's time axis, [minutes] before now (0 is now).
+  String minutesAgo(int minutes);
   String get globalAiChat;
   String get askAi;
   String get dynamicInsight;
@@ -96,6 +109,15 @@ abstract class AppStrings {
   String translate(String value);
 }
 
+/// Readings that go back this far are labelled as the full 24 hours.
+const Duration _almostADay = Duration(hours: 23, minutes: 30);
+
+/// Whole hours and minutes of [span], at least one minute.
+(int, int) _hoursMinutes(Duration span) {
+  final minutes = span.inMinutes < 1 ? 1 : span.inMinutes;
+  return (minutes ~/ 60, minutes % 60);
+}
+
 class RuStrings extends AppStrings {
   @override String get dashboard => 'Дашборд';
   @override String get artifacts => 'Артефакты';
@@ -120,6 +142,19 @@ class RuStrings extends AppStrings {
   @override String get belowRecommended => 'НИЖЕ НОРМЫ';
   
   @override String get trend24h => 'ТРЕНД ЗА 24 ЧАСА';
+  @override String get notEnoughData => 'Мало данных для графика';
+  @override String get notEnoughDataHint => 'Для графика нужно хотя бы два показания за 24 часа';
+  @override String get noReadings24h => 'Нет показаний за последние 24 часа';
+  @override String trendFor(Duration span) {
+    if (span >= _almostADay) return trend24h;
+    final (h, m) = _hoursMinutes(span);
+    return 'ТРЕНД ЗА ${h > 0 ? '$h Ч' : ''}${h > 0 && m > 0 ? ' ' : ''}${m > 0 ? '$m МИН' : ''}';
+  }
+  @override String minutesAgo(int minutes) {
+    if (minutes == 0) return 'СЕЙЧАС';
+    final h = minutes ~/ 60, m = minutes % 60;
+    return '-${h > 0 ? '$hч' : ''}${h > 0 && m > 0 ? ' ' : ''}${m > 0 ? '$m мин' : ''}';
+  }
   @override String get safeZone => 'ЗОНА СОХРАННОСТИ';
   @override String get globalAiChat => 'ЧАТ С ИИ-ЭКСПЕРТОМ';
   @override String get askAi => 'СПРОСИТЬ ИИ-СОВЕТНИКА';
@@ -239,6 +274,19 @@ class EnStrings extends AppStrings {
   @override String get belowRecommended => 'BELOW NORMAL';
   
   @override String get trend24h => '24H TREND';
+  @override String get notEnoughData => 'Not enough data for a chart';
+  @override String get notEnoughDataHint => 'A chart needs at least two readings in 24 hours';
+  @override String get noReadings24h => 'No readings in the last 24 hours';
+  @override String trendFor(Duration span) {
+    if (span >= _almostADay) return trend24h;
+    final (h, m) = _hoursMinutes(span);
+    return '${h > 0 ? '${h}H' : ''}${h > 0 && m > 0 ? ' ' : ''}${m > 0 ? '$m MIN' : ''} TREND';
+  }
+  @override String minutesAgo(int minutes) {
+    if (minutes == 0) return 'NOW';
+    final h = minutes ~/ 60, m = minutes % 60;
+    return '-${h > 0 ? '${h}h' : ''}${h > 0 && m > 0 ? ' ' : ''}${m > 0 ? '$m min' : ''}';
+  }
   @override String get safeZone => 'PRESERVATION ZONE';
   @override String get globalAiChat => 'AI EXPERT CHAT';
   @override String get askAi => 'ASK AI ADVISOR';
