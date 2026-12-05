@@ -9,12 +9,23 @@ import contextlib
 import io
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import generate_smooth_data as gsd  # noqa: E402
+try:
+    import dotenv  # noqa: F401
+    import generate_smooth_data as gsd  # noqa: E402
+except ImportError:
+    # CI's scanner job has no python-dotenv (.github/ci/requirements-scanner.txt): import the
+    # script with a stand-in that reads no .env file, as test_withbutton does.
+    stand_in = types.ModuleType("dotenv")
+    stand_in.load_dotenv = lambda *args, **kwargs: False
+    stand_in.dotenv_values = lambda *args, **kwargs: {}
+    with mock.patch.dict(sys.modules, {"dotenv": stand_in}):
+        import generate_smooth_data as gsd  # noqa: E402
 
 
 def reply(status, text=""):
