@@ -247,7 +247,8 @@ class ScanPipelineTests(ServerTestCase):
         self.assertIn("busy", output)
 
     def test_turntable_scan_is_kept_when_gemini_stays_down(self):
-        # Every Gemini call answers 503: the photos and the model are still saved, as "pending".
+        # Every Gemini call answers 503: the photos and the model are still saved, named
+        # "Scan <time> (not analyzed)" (status complete once the model is stored).
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_GEMINI_BUSY="99",
                                            GEMINI_FALLBACK_MODELS="gemini-2.5-flash-lite")
         self.assertIn("not analyzed", output, output[-2000:])

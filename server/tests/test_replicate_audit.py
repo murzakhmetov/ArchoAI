@@ -239,8 +239,13 @@ class ReplacedAtSamePathTests(ReplicateCase):
                                                   image_path=f"{LOCAL_PUBLIC}{self.PUBLIC}artifacts/a1.jpg?v=2")
         self.net.remote.artifacts["a1"] = artifact("a1", "Vase", updated_at="2026-12-01T10:00:00+00:00", base=REMOTE,
                                                    image_path=f"{REMOTE}{self.PUBLIC}artifacts/a1.jpg")
-        self.assertEqual(self.run_main()[0], 0)
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
         self.assertEqual(self.net.remote.artifacts["a1"]["updated_at"], "2026-12-01T10:00:00+00:00")
+        # The log says what happened: no "updated" line and no write counted for a run that wrote nothing.
+        self.assertIn("artifact a1 (Vase): remote already has these values, nothing written", out)
+        self.assertNotIn("updated local->remote", out)
+        self.assertIn("artifacts: 1 local, 1 remote, 0 written, 0 failed", out)
         self.assertQuiet()
 
     def test_the_later_token_wins_even_when_the_other_row_was_written_later(self):

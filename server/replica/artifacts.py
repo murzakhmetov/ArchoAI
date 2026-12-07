@@ -105,9 +105,13 @@ def _guard(row):
     return {"id": row["id"], **({"updated_at": row["updated_at"]} if row.get("updated_at") else {})}
 
 
+NOTHING_TO_WRITE = "nothing to write"  # push(): the target row already holds every value
+
+
 def push(row, existing, src, dst, sides, log):
     """Writes one artifact to dst (insert, or update of the existing row), files first.
-    False when the target row changed since it was read (nothing written; the next run plans again)."""
+    False when the target row changed since it was read (nothing written; the next run plans again);
+    NOTHING_TO_WRITE when the target row already holds every value (no PATCH was sent)."""
     content = {name: value for name, value in row.items() if name not in EXCLUDED}
     defer = []  # replacements of different files: only after the row was written, never before
     image = carry_image(row, existing, src, dst, sides, log, defer)
@@ -131,7 +135,7 @@ def push(row, existing, src, dst, sides, log):
             # Nothing differs (e.g. only a "?v=" token, and its photo could not be copied): a PATCH would
             # only move updated_at, on every run.
             _replace_files(defer, dst, log)
-            return True
+            return NOTHING_TO_WRITE
         if not dst.server.patch("artifacts", _guard(existing), values):
             return False
     else:
@@ -242,6 +246,9 @@ def _run_action(action, rows, sides, refs, log):
     target = "remote" if source == "local" else "local"
     row = rows[source][art_id]
     done = push(row, existing, sides[source], sides[target], refs, log)
+    if done is NOTHING_TO_WRITE:
+        log(f"artifact {art_id} ({row.get('name')}): {target} already has these values, nothing written")
+        return False  # not counted as written
     log(f"artifact {art_id} ({row.get('name')}): " + (f"{'updated' if existing else 'copied'} {source}->{target}"
                                                       if done else f"{target} changed meanwhile, left for the next run"))
     return done

@@ -653,10 +653,12 @@ def scan(table, view, camera=None):
         view.set_info("2-artifact", condition_line(info), (140, 255, 140))
     except Exception as exc:
         # Gemini stayed busy on every model: the photos and the model must not be lost. The artifact
-        # is saved as "pending" with placeholder data; edit the details later in the app.
-        print(f"  Gemini unavailable ({str(exc)[:160]}).\n  The scan is saved without a description (status pending).")
+        # is saved without a description, named "Scan <id> (not analyzed)" (its status still follows the
+        # 3D model, like any scan); edit the details later in the app.
         info = unanalyzed_info(scan_id)
-        view.set_info("2-artifact", "Artifact condition (Gemini): not available, saved as pending", (255, 210, 90))
+        print(f"  Gemini unavailable ({str(exc)[:160]}).\n"
+              f"  The scan is saved without a description, named '{info['name']}'.")
+        view.set_info("2-artifact", "Artifact condition (Gemini): not analyzed, scan still saved", (255, 210, 90))
     print(f"  {condition_line(info)}")
     print(f"\n[5/5] Saving: {info.get('name', '?')} (photos upload while Tripo builds the model)")
     extra = views.row_fields()

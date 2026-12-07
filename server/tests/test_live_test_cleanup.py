@@ -40,7 +40,8 @@ NAMED_SCAN = {"id": "33333333-3333-4333-8333-333333333333", "name": "Selftest sc
               "image_path": PUBLIC + "artifact-images/artifact_analyzed_1764843300.jpg", "model_url": None,
               "photo_urls": []}
 # What turntable_scan.py prints when Gemini stays down (webcam: no "Raw photos and depth" line).
-GEMINI_DOWN = ("  Gemini unavailable (503 UNAVAILABLE).\n  The scan is saved without a description (status pending).\n"
+GEMINI_DOWN = ("  Gemini unavailable (503 UNAVAILABLE).\n"
+               "  The scan is saved without a description, named 'Scan 20261204_101500 (not analyzed)'.\n"
                "[5/5] Saving: Scan 20261204_101500 (not analyzed) (photos upload while Tripo builds the model)\n")
 
 

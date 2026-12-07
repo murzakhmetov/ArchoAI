@@ -71,7 +71,8 @@ _CAMERA_SETTING = (os.getenv("CAMERA_INDEX") or "").strip()
 CAMERA_INDEX = int(_CAMERA_SETTING) if _CAMERA_SETTING.isdigit() else (_CAMERA_SETTING or 2)
 
 print("Инициализация API клиента Gemini и локальной ML модели...")
-# Without a key the artifact is saved as "pending" by the caller (analyze_artifact_with_gemini raises).
+# Without a key the artifact is saved without a description, named "Scan (not analyzed)", by the caller
+# (analyze_artifact_with_gemini raises).
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 if client is None:
     print("ВНИМАНИЕ: GEMINI_API_KEY не задан: описание артефакта не будет создано.")

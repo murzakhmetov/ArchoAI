@@ -220,6 +220,32 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(self.send(), 0)
         self.assertEqual(sum(len(rows) for rows in self.net.rows.values()), 2)
 
+    def test_a_scan_gemini_cannot_analyze_is_reported_as_not_analyzed_not_pending(self):
+        # The row is saved complete (the model arrived) under "Scan <id> (not analyzed)": the scanner
+        # window and the terminal must say that too, not "pending" (round-5 post-fix review).
+        infos = []
+
+        class RecordingView(FakeView):
+            def set_info(self, key, text, *args):
+                infos.append((key, text))
+
+        def gemini_down(*args, **kwargs):
+            raise RuntimeError("503 UNAVAILABLE")
+
+        with mock.patch.object(ts.pipeline, "analyze_artifact_with_gemini", gemini_down, create=True), \
+                contextlib.redirect_stdout(self.out):
+            ts.scan(FakeTable(), RecordingView())
+        output = self.out.getvalue()
+        for base in (PI, CLOUD):
+            row = self.only_row(base)
+            self.assertRegex(row["name"], r"^Scan \S+ \(not analyzed\)$")
+            self.assertEqual((row["condition"], row["status"]), ("Not analyzed", "complete"))
+        self.assertIn(f"The scan is saved without a description, named '{row['name']}'.", output)
+        gemini_lines = [text for key, text in infos if key == "2-artifact"]
+        self.assertTrue(gemini_lines, infos)
+        self.assertIn("not analyzed", gemini_lines[-1])
+        self.assertNotIn("pending", output.lower() + " ".join(text.lower() for _, text in infos))
+
     def test_a_row_stored_with_a_lost_answer_is_not_saved_twice(self):
         # The Pi stores the row but the answer never arrives (and the cloud is down): the scanner cannot
         # know the scan is saved, so it keeps it. The later send finds the same artifact id: no copy.
