@@ -56,9 +56,11 @@ With the scanner code of 7 December a coloured line under "Ready" says how the l
 - grey, while a slow scan finishes in the background: `Last scan: the find is added when its 3D model is ready`
   or `Last scan: still being saved (see the terminal)`.
 
-The end of the terminal output says it too. A good scan ends with `SUCCESS! Scan saved on all servers …`, or,
-while the cloud is paused, with `Scan saved on Raspberry Pi only …` (older code: `Scan not saved everywhere
-(see above)`; that is also a good scan). A failed scan ends with `Scan error: …` or `Scan not saved on any server`.
+The end of the terminal output says whether the scan is saved, but not whether it has its 3D model (the amber
+line tells that, or `3D model: no` in the terminal). A saved scan ends with `SUCCESS! Scan saved on all servers …`,
+or, while the cloud is paused, with `Scan saved on Raspberry Pi only …` (older code: `Scan not saved everywhere
+(see above)`, also saved). A failed scan ends with `Scan error: …` or `Scan not saved on any server`; a scan that
+fails after the time limit shows only `ERROR` lines in the terminal, and the red line on the screen.
 
 **In the app:** the new find appears at the top of the **Artifacts** list **by itself** (no refresh needed),
 at the moment the scan is saved, together with its 3D model. It does not appear earlier, unless Tripo fails:

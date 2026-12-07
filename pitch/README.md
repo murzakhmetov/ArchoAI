@@ -34,6 +34,7 @@ Written on 7 December 2026, the day before the WRO International Final (8–10 D
 | [scan-timing.md](scan-timing.md) | How long the analysis takes, step by step; what the screen shows; plans A, B, C; the network at the venue | Alikhan, coach |
 | [slide-fixes.md](slide-fixes.md) | Slide by slide: what is wrong and what to write instead | Whoever edits the Canva deck |
 | [qa-prep.md](qa-prep.md) | Likely judge questions with short honest answers, and who answers | Both presenters |
+| [proof-links.md](proof-links.md) | For each judge question: the answer and the GitHub link to open on the phone (code lines, measurements, test logs) | Both presenters |
 | [problem-research.md](problem-research.md) | Research on the problem: what happens to finds after the dig, material by material, famous cases, our region, sources | Both presenters, coach |
 | [wro-judging.md](wro-judging.md) | WRO Future Innovators 2026 rules and judging, and ArchoAI against each criterion | Coach |
 
@@ -59,7 +60,7 @@ Written on 7 December 2026, the day before the WRO International Final (8–10 D
 | 3D shape accuracy | 97 % (median error 2.6 mm on a 99 mm vessel) | same |
 | 3D size accuracy (say it if asked) | 83–92 % (the model is too large, mostly in height) | same |
 | Crack AI (public DeepCrack weights) | F1 85 % on 237 hand-labelled photos | [crack evidence](../docs/evidence/2026-12-05-deepcrack-metrics/README.md) |
-| Automated tests | 1158, run on GitHub for every code change | [CI](../.github/workflows/ci.yml) |
+| Automated tests | 1172 passed in the run on `main` of 7 December, 7 of 7 jobs green (the website still shows 1158, an earlier run) | [that run](https://github.com/murzakhmetov/ArchoAI/actions/runs/47822772044), [the log lines](proof-links.md#5-tests), [all runs](https://github.com/murzakhmetov/ArchoAI/actions/workflows/ci.yml) |
 
 ## Questions only the team can answer
 

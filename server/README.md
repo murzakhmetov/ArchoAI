@@ -1,7 +1,8 @@
 # ArchoAI server on the Raspberry Pi
 
 The database and the file storage of ArchoAI run on the Raspberry Pi itself. They replace the
-Supabase cloud project (`wvhdhfddtusppjmsgmvn`, which is no longer used). The Pi runs the
+Supabase cloud project (`wvhdhfddtusppjmsgmvn`) as the main server; the cloud project can stay as an optional
+second copy (see [Cloud, Pi, or both](#cloud-pi-or-both)). The Pi runs the
 open-source Supabase stack in Docker, so the mobile app, the ESP32 board and the scanner scripts
 speak exactly the same API as before; only the address and the key changed.
 

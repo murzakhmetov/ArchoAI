@@ -10,6 +10,9 @@ Either of you: why, who uses it, what is next. If the other one is stuck, add on
 know: "We have not measured that yet. It is our next test." Every claim below is checked against the code and
 the evidence on GitHub; if your robot now does more, change the answer and push the code.
 
+**To show the proof on the phone:** [proof-links.md](proof-links.md) gives, for each question, the GitHub link
+that opens the exact code lines, measurement or test log.
+
 ## The scan and the AI (Alikhan)
 
 **How long does one scan take?**
@@ -47,7 +50,8 @@ On the Raspberry Pi's own database, and a copy in the Supabase cloud. The app us
 and the cloud otherwise.
 
 **How do you know your code works?**
-We measured the results above, and 1158 automated tests run on GitHub for every code change.
+We measured the results above, and GitHub runs our automated tests on every code change: 1172 tests passed in the run
+of 7 December, all green. ([that run](https://github.com/murzakhmetov/ArchoAI/actions/runs/47822772044))
 
 ## The TidalSpike and the box (Sauran)
 
@@ -90,8 +94,8 @@ Archaeologists in the field, small expeditions and museums with no conservator o
 digs are far from a laboratory.
 
 **What is new compared with what exists?**
-Today finds are protected with passive tools (bags, silica gel, cool boxes) and recorded by hand. Professional
-3D scanners cost hundreds to tens of thousands of dollars and only scan. ArchoAI measures the soil, keeps the find
+Today finds are protected with passive tools (bags with silica gel, damp cloths, cool shade) and recorded by
+hand. Professional 3D scanners cost hundreds to tens of thousands of dollars and are mainly scanners. ArchoAI measures the soil, keeps the find
 in a monitored box and makes a digital record in about 3 minutes, for a few hundred dollars.
 
 **Where are your facts from?**

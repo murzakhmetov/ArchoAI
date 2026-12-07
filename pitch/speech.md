@@ -66,8 +66,8 @@ of soil.
 
 ## Slide 7, old solutions (1:38–1:50), Sauran
 
-**S:** Today people use plastic bags, cool boxes or foil. They help, but none of them copies the conditions
-in the soil.
+**S:** Today people use plastic bags with silica gel, damp cloths and cool shade. They help, but none of them
+copies the conditions in the soil.
 
 ## Slide 8, recording (1:50–2:04), Alikhan
 

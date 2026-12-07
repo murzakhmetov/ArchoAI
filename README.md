@@ -11,10 +11,11 @@ ArchoAI is a comprehensive ecosystem designed for the digital preservation, anal
 | One printable page: timeline, cuts, what to do if something fails | [pitch/run-sheet.md](pitch/run-sheet.md) |
 | What to change on each slide | [pitch/slide-fixes.md](pitch/slide-fixes.md) |
 | Likely judge questions with short answers | [pitch/qa-prep.md](pitch/qa-prep.md) |
+| **Proof for the judges:** each question with the GitHub link to open on the phone | [pitch/proof-links.md](pitch/proof-links.md) |
 | Proof: scan time 191 s and 218 s, 3D shape 97 % accurate | [docs/evidence/2026-12-03-oak-turntable](docs/evidence/2026-12-03-oak-turntable/README.md) |
 | Proof: crack AI F1 85 % on 237 labelled photos | [docs/evidence/2026-12-05-deepcrack-metrics](docs/evidence/2026-12-05-deepcrack-metrics/README.md) |
 | Proof: how the crack AI was trained (public weights, not by us) | [docs/evidence/2026-12-05-deepcrack-training](docs/evidence/2026-12-05-deepcrack-training/README.md) |
-| Proof: the automated tests GitHub runs on every change | [GitHub Actions: CI](https://github.com/murzakhmetov/ArchoAI/actions/workflows/ci.yml) |
+| Proof: the automated tests GitHub runs on every change (1172 passed on 7 December) | [the run on main](https://github.com/murzakhmetov/ArchoAI/actions/runs/47822772044), [all runs](https://github.com/murzakhmetov/ArchoAI/actions/workflows/ci.yml) |
 
 ##  Project Overview
 
@@ -47,7 +48,7 @@ The project is divided into four main components:
 .
  archoai_app/          # Flutter mobile application
  docs/                 # Project website (index.html, css/, js/, assets/) and evidence/ (measured results)
- pitch/                # WRO 2026 pitch kit: speech, run sheet, slide fixes, judge questions, research
+ pitch/                # WRO 2026 pitch kit: speech, run sheet, slide fixes, judge questions, proof links, research
  scripts/              # AI inference and utility scripts
     main.py           # Main processing script
     withbutton.py     # Tripo 3D generation integration
