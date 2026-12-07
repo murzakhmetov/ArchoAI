@@ -595,21 +595,30 @@ def new_scan_number(view):
         return _last_scan["number"]
 
 
-def show_result(view, number, text, color):
-    """Result line of scan ``number``; a late save of an older scan leaves a newer scan's line alone."""
+def show_result(view, number, line):
+    """Result line of scan ``number``: ``line()`` gives its (text, colour). It runs under the lock, so a
+    late save of an older scan leaves a newer scan's line alone, and of two saves that end together the
+    one that writes last also sees the other's result."""
     with _last_scan_lock:
         if number == _last_scan["number"]:
-            view.set_info(RESULT_LINE, text, color)
+            try:
+                view.set_info(RESULT_LINE, *line())
+            except Exception as exc:  # only a screen line: it must not fail a save or keep a saved scan
+                print(f"  (the result line could not be shown: {exc})")
 
 
-def saved_line(targets, saved_at, with_model):
-    """(text, colour) of the result line from the servers that have the scan so far (saved_at: the
-    seconds after the press when each server took it, None for not yet)."""
-    where = [target[0] for target, at in zip(targets, saved_at) if at is not None]
-    place = "all servers" if len(where) == len(targets) > 1 else ", ".join(where)
-    if not with_model:
+def saved_line(targets, saved_at, has_model):
+    """(text, colour) of the result line from the servers that have the scan so far. saved_at: the
+    seconds after the press when each server took it (None: not yet); has_model: whether that server's
+    row got the 3D model (Tripo can deliver it and one server still fail to store it)."""
+    saved = [(target[0], at, model) for target, at, model in zip(targets, saved_at, has_model) if at is not None]
+    place = "all servers" if len(saved) == len(targets) > 1 else ", ".join(name for name, _, _ in saved)
+    missing = [name for name, _, model in saved if not model]
+    if len(missing) == len(saved):
         return f"Last scan saved WITHOUT its 3D model on {place}", RESULT_WARN
-    return f"Last scan saved on {place} ({max(at for at in saved_at if at is not None):.0f} s)", RESULT_OK
+    if missing:
+        return f"Last scan saved; no 3D model on {', '.join(missing)}", RESULT_WARN
+    return f"Last scan saved on {place} ({max(at for _, at, _ in saved):.0f} s)", RESULT_OK
 
 
 def scan(table, view, camera=None):
@@ -722,30 +731,44 @@ def scan(table, view, camera=None):
     targets = servers()
     results = [None] * len(targets)
     saved_at = [None] * len(targets)  # seconds after the press when each server took the scan
+    has_model = [False] * len(targets)  # whether that server's row got the 3D model
     stored_models = {}  # {server: model link}: another attempt does not upload the model again
+
+    def result_line(done=False):
+        # (text, colour) of this scan's line under READY. done: no save is running any more.
+        if any(at is not None for at in saved_at):
+            return saved_line(targets, saved_at, has_model)
+        if done or all(result is not None for result in results):
+            return "Last scan NOT saved on a server" + (": kept on the Pi" if entry is not None else ""), RESULT_BAD
+        if model_ready.is_set():
+            return "Last scan: still being saved (see the terminal)", RESULT_WAIT
+        return "Last scan: the find is added when its 3D model is ready", RESULT_WAIT
 
     def save(i, name, base_url, key):
         try:
             line = save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, model_for(name),
                                   None, info, extra, stored_models=stored_models)
-            print(f"  {name}: saved ({line}).")
-            seconds = time.monotonic() - started
-            saved_at[i] = seconds
-            results[i] = True
-            if seconds > SCAN_TIME_LIMIT:  # saved after the scan returned (Tripo was late)
-                with_model = model["glb"] is not None
-                print(f"\nSUCCESS! {name}: artifact saved {'with its 3D model' if with_model else 'WITHOUT a 3D model'} "
-                      f"after {seconds:.0f} s.", flush=True)
-                show_result(view, number, *saved_line(targets, saved_at, with_model))
         except Exception as exc:  # the other server still gets its copy
             print(f"  {name}: ERROR: {exc}")
             results[i] = False
+            return
+        seconds = time.monotonic() - started
+        has_model[i] = bool(stored_models.get(base_url))
+        saved_at[i] = seconds
+        results[i] = True
+        print(f"  {name}: saved ({line}).")
+        if seconds > SCAN_TIME_LIMIT:  # saved after the scan returned (Tripo was late)
+            print(f"\nSUCCESS! {name}: artifact saved {'with its 3D model' if has_model[i] else 'WITHOUT a 3D model'} "
+                  f"after {seconds:.0f} s.", flush=True)
+            show_result(view, number, result_line)
 
     def finish():
         # After the saves: the kept copy goes once a server has the scan. Else it also gets the paid
         # model and stays in the outbox for send_outbox().
         for thread in threads:
             thread.join()
+        if returned.is_set():  # the scan ended before its saves: their outcome replaces the waiting line
+            show_result(view, number, lambda: result_line(done=True))
         saved = any(results)
         if entry is not None:
             if not saved:
@@ -763,6 +786,9 @@ def scan(table, view, camera=None):
         thread.join(max(0.0, deadline - time.monotonic()))
     seconds = time.monotonic() - started
     if any(thread.is_alive() for thread in threads):
+        # First: once returned is set, finish() writes the line when the last save ends, so the line
+        # below cannot be the last word on a scan whose saves end right now.
+        returned.set()
         if model_ready.is_set():
             # Tripo delivered: a slow server is still taking its copy (another one may have it already).
             print(f"\nThe scan is still being saved ({seconds:.0f} s): the rest is done in the background. "
@@ -772,28 +798,19 @@ def scan(table, view, camera=None):
             # the model: the photos are uploaded, the row follows as soon as Tripo delivers.
             print(f"\nThe 3D model is still being built ({model['progress']}%, {seconds:.0f} s): the photos are on the servers, the artifact "
                   "will be added together with the model automatically. You can scan the next one.")
-        if any(at is not None for at in saved_at):
-            show_result(view, number, *saved_line(targets, saved_at, model["glb"] is not None))
-        elif model_ready.is_set():
-            show_result(view, number, "Last scan: still being saved (see the terminal)", RESULT_WAIT)
-        else:
-            show_result(view, number, "Last scan: the find is added when its 3D model is ready", RESULT_WAIT)
+        show_result(view, number, result_line)
         LATE_SAVES.append(job)
-        returned.set()
         return
     if any(results) or model_ready.is_set():
         job.join()  # quick: the kept copy is removed, or gets the model
     else:
         LATE_SAVES.append(job)  # the kept copy gets the model when Tripo delivers it
-    if any(at is not None for at in saved_at):
-        show_result(view, number, *saved_line(targets, saved_at, model["glb"] is not None))
-    else:
-        show_result(view, number, "Last scan NOT saved on a server" + (": kept on the Pi" if entry is not None else ""),
-                    RESULT_BAD)
+    show_result(view, number, lambda: result_line(done=True))
     if all(results):
         print(f"\nSUCCESS! Scan saved on all servers in {seconds:.0f} s ({seconds / 60:.1f} min).")
     elif any(results):
-        print(f"\nScan not saved everywhere (see above), {seconds:.0f} s.")
+        where = ", ".join(target[0] for target, result in zip(targets, results) if result)
+        print(f"\nScan saved on {where} only (the other server: see its error above), {seconds:.0f} s.")
     else:
         print(f"\nScan not saved on any server ({seconds:.0f} s).")
         if entry is None:
@@ -924,7 +941,7 @@ def run_scan(table, view, camera=None):
         scan(table, view, camera)
     except Exception as exc:  # one failed scan must not end the session
         print(f"\nScan error: {exc}")
-        show_result(view, _last_scan["number"], "Last scan FAILED: see the terminal", RESULT_BAD)
+        show_result(view, _last_scan["number"], lambda: ("Last scan FAILED: see the terminal", RESULT_BAD))
 
 
 def stop_on_signal(signum, frame):

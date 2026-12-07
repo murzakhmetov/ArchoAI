@@ -47,10 +47,18 @@ The scanner screen (the camera window on the Pi's monitor) shows a live picture 
 | ~50–178 s | `3D model (Tripo): N%` (the number grows) |
 | ~191 s | `Ready: ENTER, R or the button scans, Q quits` (the scan has ended) |
 
-"Ready" alone does not say whether the scan was saved: a failed scan also ends with "Ready", only earlier. The
-terminal says `SUCCESS!` or `not saved`. With the scanner code of 7 December a line under "Ready" says it too:
-`Last scan saved on all servers (191 s)` (or `on Raspberry Pi` while the cloud is paused),
-`Last scan saved WITHOUT its 3D model …`, `Last scan NOT saved on a server …` or `Last scan FAILED: see the terminal`.
+"Ready" alone does not say whether the scan was saved: a failed scan also ends with "Ready", only earlier.
+With the scanner code of 7 December a coloured line under "Ready" says how the last scan ended:
+
+- green: `Last scan saved on all servers (191 s)`, or `on Raspberry Pi` while the cloud is paused;
+- amber: `Last scan saved WITHOUT its 3D model …` or `Last scan saved; no 3D model on …`;
+- red: `Last scan NOT saved on a server …` or `Last scan FAILED: see the terminal`;
+- grey, while a slow scan finishes in the background: `Last scan: the find is added when its 3D model is ready`
+  or `Last scan: still being saved (see the terminal)`.
+
+The end of the terminal output says it too. A good scan ends with `SUCCESS! Scan saved on all servers …`, or,
+while the cloud is paused, with `Scan saved on Raspberry Pi only …` (older code: `Scan not saved everywhere
+(see above)`; that is also a good scan). A failed scan ends with `Scan error: …` or `Scan not saved on any server`.
 
 **In the app:** the new find appears at the top of the **Artifacts** list **by itself** (no refresh needed),
 at the moment the scan is saved, together with its 3D model. It does not appear earlier, unless Tripo fails:

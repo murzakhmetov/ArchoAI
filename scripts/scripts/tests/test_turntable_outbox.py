@@ -286,9 +286,12 @@ class OutboxTests(unittest.TestCase):
     def test_with_the_cloud_down_the_screen_names_the_server_that_has_the_find(self):
         self.net.down.add(CLOUD)
         view = LineView()
-        self.scan_with(view)
+        output = self.scan_with(view)
         self.only_row(PI)
         self.assertRegex(view.result()[0], r"^Last scan saved on Raspberry Pi \(\d+ s\)$")
+        # The terminal says the same: the scan is saved, only not on every server.
+        self.assertRegex(output, r"\nScan saved on Raspberry Pi only \(the other server: see its error above\), \d+ s\.")
+        self.assertNotIn("SUCCESS!", output)
 
     def test_a_scan_no_server_takes_says_so_on_the_screen(self):
         self.net.down.update({PI, CLOUD})
@@ -380,6 +383,71 @@ class OutboxTests(unittest.TestCase):
                 job.join(10)
         self.only_row(CLOUD)
         self.assertRegex(view.result()[0], r"^Last scan saved on all servers \(\d+ s\)$")
+
+    def test_a_late_save_that_fails_everywhere_replaces_the_waiting_line(self):
+        # Tripo is late, so the screen waits for the model; then no server takes the scan. The waiting
+        # line must not stay for good: the scan is kept for the next start (round-6 review).
+        gate = threading.Event()
+        self.gates.append(gate)
+        view = LineView()
+        with mock.patch.object(ts, "SCAN_TIME_LIMIT", 0.5):
+            self.scan_with(view, tripo(gate))
+            self.assertEqual(view.result(),
+                             ("Last scan: the find is added when its 3D model is ready", ts.RESULT_WAIT))
+            self.net.down.update({PI, CLOUD})  # e.g. the hotspot drops while Tripo finishes
+            with contextlib.redirect_stdout(self.out):
+                gate.set()
+                for job in ts.LATE_SAVES:
+                    job.join(10)
+        self.assertEqual(view.result(), ("Last scan NOT saved on a server: kept on the Pi", ts.RESULT_BAD))
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_a_model_one_server_could_not_store_is_not_reported_as_saved_there(self):
+        # Tripo delivered, but the Pi could not store the model (e.g. its disk is full): its row has no
+        # model, so the screen must not say the find is saved with it everywhere (round-6 review).
+        store = self.net.store_model
+
+        def store_model(glb, base_url, key, **kwargs):
+            return None if base_url == PI else store(glb, base_url, key, **kwargs)
+
+        view = LineView()
+        with mock.patch.object(ts, "store_model", store_model):
+            self.scan_with(view)
+        self.assertEqual(self.only_row(PI)["status"], "pending")
+        self.assertEqual(self.only_row(CLOUD)["status"], "complete")
+        self.assertEqual(view.result(), ("Last scan saved; no 3D model on Raspberry Pi", ts.RESULT_WARN))
+
+    def test_a_model_no_server_could_store_is_reported_as_missing(self):
+        view = LineView()
+        with mock.patch.object(ts, "store_model", lambda *args, **kwargs: None):
+            self.scan_with(view)
+        self.assertEqual(self.only_row(CLOUD)["status"], "pending")
+        self.assertEqual(view.result(), ("Last scan saved WITHOUT its 3D model on all servers", ts.RESULT_WARN))
+
+    def test_a_screen_error_does_not_fail_a_save_or_keep_a_saved_scan(self):
+        # The result line is only a screen line: if drawing it fails, the late saves still count and the
+        # saved scan leaves the outbox (round-6 review).
+        class BrokenScreen(LineView):
+            def set_info(self, key, text, color=(255, 255, 255)):
+                if key == ts.RESULT_LINE and text:
+                    raise RuntimeError("window closed")
+                super().set_info(key, text, color)
+
+        gate = threading.Event()
+        self.gates.append(gate)
+        with mock.patch.object(ts, "SCAN_TIME_LIMIT", 0.5):
+            self.scan_with(BrokenScreen(), tripo(gate))
+            with contextlib.redirect_stdout(self.out):
+                gate.set()
+                for job in ts.LATE_SAVES:
+                    job.join(10)
+        output = self.out.getvalue()
+        self.assertIn("(the result line could not be shown: window closed)", output)
+        self.assertNotIn("ERROR", output)
+        self.assertNotIn("Scan error", output)
+        self.only_row(PI)
+        self.only_row(CLOUD)
+        self.assertEqual(self.kept(), {}, "a saved scan must not stay in the outbox")
 
     def test_a_row_stored_with_a_lost_answer_is_not_saved_twice(self):
         # The Pi stores the row but the answer never arrives (and the cloud is down): the scanner cannot

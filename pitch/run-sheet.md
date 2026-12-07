@@ -50,9 +50,9 @@ Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the 
 | What you see | What you do |
 | --- | --- |
 | At 4:25 the new find is in the app | Show it (the normal plan), whatever the scanner screen says. |
-| At 4:25 the new find is not in the app yet, and the scanner screen still shows "3D model (Tripo): …%" | Say: "The 3D model is almost ready. We will show it to you in a minute." Show this morning's test scan now. The judges' questions start right after 5:00: show the new scan then. |
-| "Ready" comes back much earlier than about 3 minutes after the press (before about 2:30), or the turntable stopped or did not move | The scan failed or was not saved. The reason is in the scanner terminal ("Scan error" or "not saved"). With the scanner code of 7 December the screen also says "Last scan FAILED" or "Last scan NOT saved" under "Ready". Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
-| The new find has **no 3D model** (it often appears early; the scanner screen may say "Last scan saved WITHOUT its 3D model") | Tripo failed (no credits, or the network; the reason is in the scanner terminal). Do not press **CREATE 3D** in the app: it takes minutes. Show what the find has (photos, size, cracks, passport), then this morning's test scan for the 3D model. |
+| At 4:25 the new find is not in the app yet, and the scanner screen still shows "3D model (Tripo): …%" (or "Ready" with a grey line under it: "Last scan: the find is added when its 3D model is ready" or "… still being saved") | Say: "The 3D model is almost ready. We will show it to you in a minute." Show this morning's test scan now. The judges' questions start right after 5:00: show the new scan then. |
+| "Ready" comes back before 2:30 on the stopwatch (about 2 minutes after the press), or the turntable stopped or did not move | If the new find is already in the app, or the screen says "saved WITHOUT its 3D model", use the next row. Otherwise the scan failed or was not saved. The terminal ends with "Scan error: …" or "Scan not saved on any server". With the scanner code of 7 December the screen also says, in red under "Ready": "Last scan FAILED" or "Last scan NOT saved". Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
+| The new find has **no 3D model** (it often appears early; with the scanner code of 7 December the screen says, in amber, "Last scan saved WITHOUT its 3D model …" or "Last scan saved; no 3D model on …") | Tripo failed, or a server could not store the model (the reason is in the scanner terminal). Do not tap the 3D button of that find (it reads **CREATE 3D** or **3D MODEL**): CREATE 3D takes minutes, and 3D MODEL can end in a red download error. Show what the find has (photos, size, cracks, passport), then this morning's test scan for the 3D model. |
 | More than 10 s late at a clock check | Cut, in this order: slides 11–14 (click through), slide 18, the second example on slide 5, slide 6. |
 | The Spike shows no numbers | Say "It shows the soil temperature and moisture here." Show the **Spike** tab in the app with the last readings. Move on. |
 | The new find is named "Scan … (not analyzed)", condition "Not analyzed" | Gemini (the passport AI) did not answer in time. The photos (the main photo shows the crack map), the size and the 3D model are saved. The passport fields are empty, and the crack badge reads 0.0 % because that number comes from the passport AI. Say: "The passport AI did not answer in time, but the crack map, the size and the 3D model are here." Point at the marked main photo, not at the 0.0 % badge. |
@@ -74,12 +74,14 @@ Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the 
       showing "3D model (Tripo): …%" on the scanner screen until about 5:52, instead of switching to "Ready" about
       4 minutes after the press (about 4:22). With the scanner code of 7 December the terminal prints
       `Scan time limit: 330 s` at start.
-- [ ] Optional, and only the day before: update the scanner code on the Pi (it adds the "Last scan …" line under
-      "Ready"). In the ArchoAI folder on the Pi: `git rev-parse --short HEAD` (write it down: your way back), then
-      `git fetch origin alikhan/dreamy-lamport-9acy7t` and `git checkout FETCH_HEAD` (if git refuses because of
-      local changes, stop and keep the old code). Restart the scanner and do one full test scan: it must reach the
-      app with its 3D model. If anything is wrong, `git checkout <the version you wrote down>` and restart the
-      scanner.
+- [ ] Optional, and only the day before: update the code on the Pi (it adds the coloured "Last scan …" line
+      under "Ready"). Skip it if any check fails: the old code works, the line is only a help. In the ArchoAI
+      folder on the Pi, `git branch --show-current` must print `alikhan/dreamy-lamport-9acy7t` and
+      `git status --short` must print nothing. Write down what `git rev-parse --short HEAD` prints (your way
+      back). Then `git pull --ff-only origin alikhan/dreamy-lamport-9acy7t` (if git refuses, stop: nothing
+      changed). This updates the whole folder, the Pi's server code too, which only runs after a restart: restart
+      the Pi (`sudo reboot`), start the scanner and do one full test scan. It must reach the app with its 3D
+      model. If anything is wrong: `git checkout <the version you wrote down>` and restart the Pi again.
 - [ ] Two full rehearsals with a stopwatch and a real scan started at 0:22. Write down when it was ready.
 
 **The network (decide before you travel)**
