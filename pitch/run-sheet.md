@@ -49,12 +49,13 @@ Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the 
 
 | What you see | What you do |
 | --- | --- |
-| At 4:25 the new find is in the app | Show it (the normal plan). |
-| At 4:25 the scanner screen still shows "3D model (Tripo): …%" | Say: "The 3D model is almost ready. We will show it to you in a minute." Show this morning's test scan now. The judges' questions start right after 5:00: show the new scan then. |
-| The scanner screen shows an error, or the turntable did not move | Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
+| At 4:25 the new find is in the app | Show it (the normal plan), whatever the scanner screen says. |
+| At 4:25 the new find is not in the app yet, and the scanner screen still shows "3D model (Tripo): …%" | Say: "The 3D model is almost ready. We will show it to you in a minute." Show this morning's test scan now. The judges' questions start right after 5:00: show the new scan then. |
+| "Ready" comes back much earlier than about 3 minutes after the press (before about 2:30), or the turntable stopped or did not move | The scan failed or was not saved. The reason is in the scanner terminal ("Scan error" or "not saved"). With the scanner code of 7 December the screen also says "Last scan FAILED" or "Last scan NOT saved" under "Ready". Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
+| The new find has **no 3D model** (it often appears early; the scanner screen may say "Last scan saved WITHOUT its 3D model") | Tripo failed (no credits, or the network; the reason is in the scanner terminal). Do not press **CREATE 3D** in the app: it takes minutes. Show what the find has (photos, size, cracks, passport), then this morning's test scan for the 3D model. |
 | More than 10 s late at a clock check | Cut, in this order: slides 11–14 (click through), slide 18, the second example on slide 5, slide 6. |
 | The Spike shows no numbers | Say "It shows the soil temperature and moisture here." Show the **Spike** tab in the app with the last readings. Move on. |
-| The new find is named "Scan … (not analyzed)", condition "Not analyzed" | Gemini (the passport AI) did not answer in time. The photos, size, cracks and 3D model are saved. Say: "The passport AI did not answer in time, but the size, the cracks and the 3D model are here." Show those. |
+| The new find is named "Scan … (not analyzed)", condition "Not analyzed" | Gemini (the passport AI) did not answer in time. The photos (the main photo shows the crack map), the size and the 3D model are saved. The passport fields are empty, and the crack badge reads 0.0 % because that number comes from the passport AI. Say: "The passport AI did not answer in time, but the crack map, the size and the 3D model are here." Point at the marked main photo, not at the 0.0 % badge. |
 | The Spike tab says "No fresh data" | The Spike has not sent a reading for 2 minutes (no Wi-Fi). Point at the Spike's own screen instead. |
 
 ## Before the pitch
@@ -68,8 +69,17 @@ Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the 
 - [ ] Do **not** re-flash the TidalSpike or the box before the final. Their new firmware fixes were only tested
       on a PC. Flash them only after a real compile in the Arduino IDE and a test at home.
 - [ ] Tripo account: enough credits for every run (rehearsals, every judging session, 2 spare).
-- [ ] On the Pi, in `archoai_app/.env`, add the line `SCAN_TIME_LIMIT=330`. Then a slow scan keeps showing
-      "3D model (Tripo): …%" on the scanner screen, instead of switching to "Ready" at 4:00.
+- [ ] On the Pi, in `archoai_app/.env`, add the line `SCAN_TIME_LIMIT=330` (a plain number, no "s"). Then
+      **restart the scanner** (Q, then start it again): it reads the setting only at start. A slow scan then keeps
+      showing "3D model (Tripo): …%" on the scanner screen until about 5:52, instead of switching to "Ready" about
+      4 minutes after the press (about 4:22). With the scanner code of 7 December the terminal prints
+      `Scan time limit: 330 s` at start.
+- [ ] Optional, and only the day before: update the scanner code on the Pi (it adds the "Last scan …" line under
+      "Ready"). In the ArchoAI folder on the Pi: `git rev-parse --short HEAD` (write it down: your way back), then
+      `git fetch origin alikhan/dreamy-lamport-9acy7t` and `git checkout FETCH_HEAD` (if git refuses because of
+      local changes, stop and keep the old code). Restart the scanner and do one full test scan: it must reach the
+      app with its 3D model. If anything is wrong, `git checkout <the version you wrote down>` and restart the
+      scanner.
 - [ ] Two full rehearsals with a stopwatch and a real scan started at 0:22. Write down when it was ready.
 
 **The network (decide before you travel)**
@@ -78,9 +88,9 @@ The TidalSpike, the box and the app were built with a fixed Wi-Fi name, password
 place they only work if one of these is true:
 
 - [ ] You bring your own Wi-Fi (travel router or phone hotspot) with the **same name and password** as in the
-      ESP32 `secrets.h`, it has internet, and the Pi gets the **same address** as before (the scanner prints it
-      at start: `Server: Raspberry Pi (http://…)`). A travel router can reserve that address; a phone hotspot
-      usually cannot.
+      ESP32 `secrets.h`, it has internet, and the Pi gets the **same address** as before (the scanner prints the
+      address it uses at start: `Server: Raspberry Pi (http://…)`; at the venue `hostname -I` on the Pi must show
+      the same one). A travel router can reserve that address; a phone hotspot usually cannot.
 - [ ] Or the Supabase **cloud** project is active: then the scanner also saves there and the app uses it when
       it cannot reach the Pi. **On 7 December it was paused: restore it** (supabase.com → the project →
       Restore). In the cloud copy the size may be missing (migration `20261203000001`), and the Spike tab stays

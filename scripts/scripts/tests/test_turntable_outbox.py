@@ -114,6 +114,25 @@ class FakeTable:
         pass
 
 
+class LineView(FakeView):
+    """A FakeView that keeps the info lines like CameraView does (an empty text removes the line)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lines, self.calls = {}, []
+
+    def set_info(self, key, text, color=(255, 255, 255)):
+        self.calls.append((key, text))
+        if text:
+            self.lines[key] = (text, color)
+        else:
+            self.lines.pop(key, None)
+
+    def result(self):
+        """(text, colour) of the last scan's result line; ("", None) when there is none."""
+        return self.lines.get(ts.RESULT_LINE, ("", None))
+
+
 def tripo(gate=None, task=TASK, glb=GLB):
     """make_3d_model stand-in: creates the task at once, delivers the model when gate is set."""
     def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
@@ -167,6 +186,14 @@ class OutboxTests(unittest.TestCase):
             self.make_3d_model = make_3d_model
         with contextlib.redirect_stdout(self.out):
             ts.scan(FakeTable(), FakeView())
+        return self.out.getvalue()
+
+    def scan_with(self, view, make_3d_model=None, table=None):
+        """run_scan() as the scanner's main loop calls it (a failed scan is caught there)."""
+        if make_3d_model is not None:
+            self.make_3d_model = make_3d_model
+        with contextlib.redirect_stdout(self.out):
+            ts.run_scan(table or FakeTable(), view)
         return self.out.getvalue()
 
     def send(self):
@@ -245,6 +272,114 @@ class OutboxTests(unittest.TestCase):
         self.assertTrue(gemini_lines, infos)
         self.assertIn("not analyzed", gemini_lines[-1])
         self.assertNotIn("pending", output.lower() + " ".join(text.lower() for _, text in infos))
+
+    # Round 6: after a scan the screen goes back to READY, which alone cannot tell a saved scan from a
+    # failed one. A line under it says how the last scan ended, until the next scan starts.
+
+    def test_the_screen_says_where_the_last_scan_was_saved(self):
+        view = LineView()
+        self.scan_with(view)
+        text, color = view.result()
+        self.assertRegex(text, r"^Last scan saved on all servers \(\d+ s\)$")
+        self.assertEqual(color, ts.RESULT_OK)
+
+    def test_with_the_cloud_down_the_screen_names_the_server_that_has_the_find(self):
+        self.net.down.add(CLOUD)
+        view = LineView()
+        self.scan_with(view)
+        self.only_row(PI)
+        self.assertRegex(view.result()[0], r"^Last scan saved on Raspberry Pi \(\d+ s\)$")
+
+    def test_a_scan_no_server_takes_says_so_on_the_screen(self):
+        self.net.down.update({PI, CLOUD})
+        view = LineView()
+        self.scan_with(view)
+        self.assertEqual(len(self.kept()), 1)
+        self.assertEqual(view.result(), ("Last scan NOT saved on a server: kept on the Pi", ts.RESULT_BAD))
+
+    def test_a_failed_scan_says_failed_under_ready(self):
+        class BrokenTable(FakeTable):
+            turns = 0
+
+            def rotate(self, degrees):
+                BrokenTable.turns += 1
+                if BrokenTable.turns == 3:  # e.g. the Arduino browned out in the middle of the turn
+                    raise RuntimeError("turntable reset")
+
+        view = LineView()
+        output = self.scan_with(view, table=BrokenTable())
+        self.assertIn("Scan error: turntable reset", output)
+        self.assertEqual(view.result(), ("Last scan FAILED: see the terminal", ts.RESULT_BAD))
+        self.assertEqual(self.net.rows, {PI: {}, CLOUD: {}})
+
+    def test_a_tripo_failure_says_saved_without_its_model(self):
+        def tripo_fails(views, timeout=None, on_progress=None, on_task=None):
+            on_task(TASK)
+            return None, TASK  # e.g. no credits left: make_3d_model reports it and returns no model
+
+        view = LineView()
+        self.scan_with(view, tripo_fails)
+        self.assertEqual(self.only_row(PI)["status"], "pending")
+        self.assertEqual(view.result(), ("Last scan saved WITHOUT its 3D model on all servers", ts.RESULT_WARN))
+
+    def test_a_scan_starts_by_clearing_the_previous_result_and_artifact_lines(self):
+        view = LineView()
+        view.set_info(ts.RESULT_LINE, "Last scan FAILED: see the terminal", ts.RESULT_BAD)
+        view.set_info("2-artifact", "Artifact: an older find: condition good", (140, 255, 140))
+        view.calls.clear()
+        self.scan_with(view)
+        self.assertEqual(view.calls[:2], [(ts.RESULT_LINE, ""), ("2-artifact", "")])
+        self.assertIn(GEMINI_OK["name"], view.lines["2-artifact"][0])
+
+    def test_a_late_model_updates_the_line_when_the_find_is_saved(self):
+        gate = threading.Event()
+        self.gates.append(gate)
+        view = LineView()
+        with mock.patch.object(ts, "SCAN_TIME_LIMIT", 0.5):  # also while the late saves run
+            self.scan_with(view, tripo(gate))
+            self.assertEqual(view.result(),
+                             ("Last scan: the find is added when its 3D model is ready", ts.RESULT_WAIT))
+            gate.set()
+            for job in ts.LATE_SAVES:
+                job.join(10)
+        self.assertRegex(view.result()[0], r"^Last scan saved on all servers \(\d+ s\)$")
+
+    def test_a_late_save_leaves_the_line_of_a_newer_scan_alone(self):
+        gate = threading.Event()
+        self.gates.append(gate)
+        view = LineView()
+        with mock.patch.object(ts, "SCAN_TIME_LIMIT", 0.5):
+            self.scan_with(view, tripo(gate))
+            ts.new_scan_number(view)  # the next scan starts before the first one's model arrives
+            gate.set()
+            for job in ts.LATE_SAVES:
+                job.join(10)
+        self.only_row(PI)
+        self.assertEqual(view.result(), ("", None))
+
+    def test_a_slow_server_after_the_model_is_not_reported_as_a_model_still_being_built(self):
+        # Tripo has delivered and the Pi has the row, but the cloud answers slowly: the terminal must not
+        # say the model is still being built, and the screen names the server that has the find.
+        release = threading.Event()
+        self.gates.append(release)
+        fast_post = self.net.post
+
+        def post(url, *args, **kwargs):
+            if url == f"{CLOUD}/rest/v1/artifacts":
+                release.wait(10)
+            return fast_post(url, *args, **kwargs)
+
+        view = LineView()
+        with mock.patch.object(ts.requests, "post", post), mock.patch.object(ts, "SCAN_TIME_LIMIT", 2.0):
+            output = self.scan_with(view)
+            self.assertIn("The scan is still being saved", output)
+            self.assertNotIn("still being built", output)
+            self.assertRegex(view.result()[0], r"^Last scan saved on Raspberry Pi \(\d+ s\)$")
+            release.set()
+            for job in ts.LATE_SAVES:
+                job.join(10)
+        self.only_row(CLOUD)
+        self.assertRegex(view.result()[0], r"^Last scan saved on all servers \(\d+ s\)$")
 
     def test_a_row_stored_with_a_lost_answer_is_not_saved_twice(self):
         # The Pi stores the row but the answer never arrives (and the cloud is down): the scanner cannot

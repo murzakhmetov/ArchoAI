@@ -45,15 +45,22 @@ The scanner screen (the camera window on the Pi's monitor) shows a live picture 
 | 23–44 s | `Removing background, measuring...` |
 | ~44 s | `Crack detection (DeepCrack), 3D model in progress...`, then `Artifact analysis (Gemini), 3D model in progress...` |
 | ~50–178 s | `3D model (Tripo): N%` (the number grows) |
-| ~191 s | `Ready: ENTER, R or the button scans, Q quits` (the scan is done and saved) |
+| ~191 s | `Ready: ENTER, R or the button scans, Q quits` (the scan has ended) |
+
+"Ready" alone does not say whether the scan was saved: a failed scan also ends with "Ready", only earlier. The
+terminal says `SUCCESS!` or `not saved`. With the scanner code of 7 December a line under "Ready" says it too:
+`Last scan saved on all servers (191 s)` (or `on Raspberry Pi` while the cloud is paused),
+`Last scan saved WITHOUT its 3D model …`, `Last scan NOT saved on a server …` or `Last scan FAILED: see the terminal`.
 
 **In the app:** the new find appears at the top of the **Artifacts** list **by itself** (no refresh needed),
-at the moment the scan is saved, together with its 3D model. It does not appear earlier.
+at the moment the scan is saved, together with its 3D model. It does not appear earlier, unless Tripo fails:
+then it appears early, without a 3D model (see the run sheet).
 
-**If Tripo is slow:** after `SCAN_TIME_LIMIT` (default 240 s) the scanner screen switches to "Ready" although
-the 3D model is still coming. The find then appears in the app as soon as the model arrives. For the pitch, add
-`SCAN_TIME_LIMIT=330` to `archoai_app/.env` on the Pi: the screen then keeps showing `3D model (Tripo): N%`
-until the end, which is clearer for the judges.
+**If Tripo is slow:** after `SCAN_TIME_LIMIT` (default 240 s, counted from the press) the scanner screen switches
+to "Ready" although the 3D model is still coming. The find then appears in the app as soon as the model arrives.
+For the pitch, add `SCAN_TIME_LIMIT=330` to `archoai_app/.env` on the Pi and restart the scanner (it reads the
+value only at start): the screen then keeps showing `3D model (Tripo): N%` until the end, which is clearer for
+the judges.
 
 ## 3. Three plans compared
 
