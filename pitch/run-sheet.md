@@ -1,0 +1,99 @@
+# Run sheet: the 5-minute pitch on one page
+
+Print this page. **A = Alikhan, S = Sauran.** Slide numbers are the deck numbers (Canva).
+The words are in [speech.md](speech.md). Why the scan starts in the scene: [scan-timing.md](scan-timing.md).
+
+## The plan in one line
+
+**Alikhan presses the scan button at the end of the opening scene (about 0:22).** The scan takes about
+3–3.5 minutes, so it is ready at about 3:35–4:00, and you show it in the app at **4:25**.
+On slide 15 you still do the TidalSpike demo, and you point at the scan that is already running.
+
+## Who holds what
+
+| | Alikhan | Sauran |
+| --- | --- | --- |
+| Hands | The slide clicker for the **whole** pitch: click on the last word of each slide. The phone with the app. | Brush, the find that breaks, the TidalSpike. Hands free for the demo. |
+| Stands | Next to the ArchoAI box, the scanner screen and the slides. | Next to the soil tray. |
+| Timer | A stopwatch that only you can see. Start it on the first word of the scene. | |
+
+## Timeline
+
+| Time | Slide | Speaks | Does | Look for |
+| --- | --- | --- | --- | --- |
+| 0:00–0:30 | scene | S, then A | S digs, the find breaks. A at the box: **presses the start button at ~0:22**. | Turntable turns; scanner screen: "Photo 1/6". |
+| 0:30–0:33 | 1 | both | | |
+| 0:33–0:41 | 2 | S, A | | |
+| 0:41–0:51 | 3 | S | | |
+| 0:51–1:03 | 4 | S | | Turntable stops at ~0:45 (6 photos done). |
+| 1:03–1:24 | 5 | A | | |
+| 1:24–1:38 | 6 | A | | |
+| 1:38–1:50 | 7 | S | | |
+| 1:50–2:04 | 8 | A | | |
+| 2:04–2:21 | 9 | S | | |
+| 2:21–2:28 | 10 | A | | **Clock check: 2:21.** |
+| 2:28–2:35 | 11–14 | S | A clicks 4 times, fast. | |
+| 2:35–3:18 | 15 | **A** | **S:** TidalSpike into the soil, shows its screen; switches the box fans on in the app (Box tab); points at the scanner screen. | Scanner screen: "3D model (Tripo): …%". |
+| 3:18–3:26 | 16 | A | | |
+| 3:26–3:44 | 17 | A | | A glances at the phone: is the new find there? |
+| 3:44–3:52 | 18 | A | | |
+| 3:52–4:08 | 19 | A | | **Clock check: 4:08.** |
+| 4:08–4:25 | 20 | S | A opens the new find in the app and starts its 3D view (a 17.6 MB model can take 10–20 s to load on a hotspot). | |
+| 4:25–4:45 | live result | S, then A | A holds up the phone: passport, size, cracks, 3D model. | |
+| 4:45–4:50 | 24 | both | | |
+| 4:50–5:00 | | | 10 seconds spare. The judges stop you at 5:00. | |
+
+Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the questions.
+
+## If something goes wrong
+
+| What you see | What you do |
+| --- | --- |
+| At 4:25 the new find is in the app | Show it (the normal plan). |
+| At 4:25 the scanner screen still shows "3D model (Tripo): …%" | Say: "The 3D model is almost ready. We will show it to you in a minute." Show this morning's test scan now. The judges' questions start right after 5:00: show the new scan then. |
+| The scanner screen shows an error, or the turntable did not move | Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
+| More than 10 s late at a clock check | Cut, in this order: slides 11–14 (click through), slide 18, the second example on slide 5, slide 6. |
+| The Spike shows no numbers | Say "It shows the soil temperature and moisture here." Show the **Spike** tab in the app with the last readings. Move on. |
+
+## Before the pitch
+
+**The day before**
+
+- [ ] Download the deck from Canva as **PDF and PPTX**. Present from the file, not from the internet.
+- [ ] Tripo account: enough credits for every run (rehearsals, every judging session, 2 spare).
+- [ ] On the Pi, in `archoai_app/.env`, add the line `SCAN_TIME_LIMIT=330`. Then a slow scan keeps showing
+      "3D model (Tripo): …%" on the scanner screen, instead of switching to "Ready" at 4:00.
+- [ ] Two full rehearsals with a stopwatch and a real scan started at 0:22. Write down when it was ready.
+
+**The network (decide before you travel)**
+
+The TidalSpike, the box and the app were built with a fixed Wi-Fi name, password and Pi address. At a new
+place they only work if one of these is true:
+
+- [ ] You bring your own Wi-Fi (travel router or phone hotspot) with the **same name and password** as in the
+      ESP32 `secrets.h`, it has internet, and the Pi gets the **same address** as before (the scanner prints it
+      at start: `Server: Raspberry Pi (http://…)`). A travel router can reserve that address; a phone hotspot
+      usually cannot.
+- [ ] Or the Supabase **cloud** project is active: then the scanner also saves there and the app uses it when
+      it cannot reach the Pi. **On 7 December it was paused: restore it** (supabase.com → the project →
+      Restore). In the cloud copy the size may be missing (migration `20261203000001`), and the Spike tab stays
+      empty, because the Spike sends only to the Pi.
+- [ ] The Spike's own screen works without any network (it shows "No WiFi" but still shows the numbers).
+
+**30 minutes before**
+
+- [ ] Internet for the Pi and the phone. Bring your own phone hotspot: venue Wi-Fi is often slow.
+- [ ] One **test scan** of a second find. It proves the internet and the credits, and it is your backup if the
+      live scan is late.
+- [ ] Props ready: the broken find (pre-broken, loosely put together), brush, plain box, soil tray.
+- [ ] TidalSpike on, numbers on its screen, new readings in the app (Dashboard → **Spike**).
+
+**2 minutes before**
+
+- [ ] The intact find is **on the turntable, in the centre**. Easiest: the box stands on the table, switched on,
+      and Alikhan "comes in" by stepping up to it. If Alikhan carries the box in, it must run on a battery,
+      or the Pi restarts.
+- [ ] Scanner screen: "Ready: ENTER, R or the button scans, Q quits".
+- [ ] Phone: app open on **Artifacts** (Артефакты), brightness up, auto-lock off, Do Not Disturb on.
+- [ ] Slides on slide 1, clicker in Alikhan's hand, stopwatch at 0:00.
+- [ ] The coach steps back: during judging only the team speaks.
