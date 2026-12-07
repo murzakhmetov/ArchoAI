@@ -1,4 +1,4 @@
-"""OAK-D Lite (Luxonis) for the turntable scanner: 13 MP stills, live preview, depth and gravity.
+"""OAK-D Lite (Luxonis) for the turntable scanner: 12 MP stills (4000 x 3000, from the 13 MP sensor), live preview, depth and gravity.
 
 One pipeline runs on the camera:
   * preview: 1024 x 768 colour frames (NV12 on the wire) for the live window: ``read()`` has the
@@ -8,7 +8,7 @@ One pipeline runs on the camera:
   * accelerometer: which way is up, for the artifact's height and the camera tilt.
 
 ``lock_exposure()`` focuses on the centre and then fixes focus, exposure and white balance, so all
-photos of one turn look the same; ``unlock()`` returns to automatic. ``shot()`` returns a 13 MP
+photos of one turn look the same; ``unlock()`` returns to automatic. ``shot()`` returns a 12 MP
 JPEG exposed after the call with the depth averaged over the next frames and the "up" vector.
 The live window (main thread) calls ``read()``; ``shot()`` and ``lock_exposure()`` run in the scan
 thread. Depth and IMU packets are collected by whichever call comes first, under a lock.
@@ -28,8 +28,12 @@ except ImportError:  # the scanner then uses the USB webcam
 PREVIEW_SIZE = (1024, 768)
 DEPTH_SIZE = (640, 480)
 # One rate for every colour output: the sensor runs at a single rate (a slower full-resolution
-# request slowed the preview to 0.4 fps). 8 fps of 13 MP JPEG (~2.5 MB each) fits USB 2.
+# request slowed the preview to 0.4 fps). 8 fps of 12 MP JPEG (~2.5 MB each) fits USB 2.
 FPS = 8.0
+# focus() reads frames itself (at the frame rate, one every 0.125 s) only when no other thread has read
+# for this long: while the live window reads, the sweep must not steal frames, or the window sees failed
+# reads and reports a lost camera. Without a window (start-up, scan_accuracy.py) it reads every frame.
+FOCUS_OWN_READ_AFTER = 0.4
 DEPTH_FRAMES = 5  # depth frames averaged (median) for one shot: less noise, fewer holes
 
 
@@ -156,6 +160,8 @@ class OakCamera:
         self._accel = collections.deque(maxlen=100)
         self._lens = None
         self._lens_time = 0.0
+        self._focus_thread = None  # the thread that last read frames for focus()
+        self._others_read_at = 0.0  # when another thread (the live window) last called read()
         self._sweep = None  # [(lens, sharpness)] while focus() sweeps the lens
         self._focus_lock = threading.Lock()
         self.focused_lens = None
@@ -169,6 +175,8 @@ class OakCamera:
         return self.pipeline.isRunning()
 
     def read(self):
+        if threading.get_ident() != getattr(self, "_focus_thread", None):
+            self._others_read_at = time.monotonic()  # failed reads count too: the window wants frames
         self._pump()
         frame = self._q_preview.tryGet()
         if frame is None:
@@ -274,12 +282,21 @@ class OakCamera:
             self.focused_lens = best
             return best
 
+    def _read_if_idle(self):
+        """Reads a frame for focus() unless another thread (the live window) read in the last
+        FOCUS_OWN_READ_AFTER seconds: its frames feed the sweep then. Alone, it keeps the frame rate."""
+        self._focus_thread = threading.get_ident()
+        now = time.monotonic()
+        if now - getattr(self, "_others_read_at", 0.0) < FOCUS_OWN_READ_AFTER:
+            return
+        if now - self._lens_time > 0.06:
+            self.read()
+
     def _wait_for_lens(self, target, timeout=2.5):
         """Waits until frames show the lens at ``target`` (it lags the command by ~1 s), then a bit."""
         until = time.monotonic() + timeout
         while time.monotonic() < until:
-            if time.monotonic() - self._lens_time > 0.06:
-                self.read()
+            self._read_if_idle()
             if self._lens is not None and abs(self._lens - target) < 0.015:
                 break
             time.sleep(0.02)
@@ -311,8 +328,7 @@ class OakCamera:
                     self._control.send(control)
                 until = time.monotonic() + (step if lens is not None else tail)
                 while time.monotonic() < until:
-                    if time.monotonic() - self._lens_time > 0.06:
-                        self.read()
+                    self._read_if_idle()
                     time.sleep(0.01)
             samples = list(self._sweep)
         finally:
@@ -348,7 +364,7 @@ class OakCamera:
     # --- stills --------------------------------------------------------------------------------------
 
     def still(self, timeout=10.0):
-        """JPEG bytes of a 13 MP frame exposed after this call."""
+        """JPEG bytes of a 12 MP (4000 x 3000) frame exposed after this call."""
         while self._q_still.tryGet() is not None:  # drop frames exposed before the call
             pass
         deadline = time.monotonic() + timeout
@@ -361,10 +377,10 @@ class OakCamera:
             got += 1
             if got == 2:  # the first one may have started exposing before the call
                 return bytes(packet.getData())
-        raise RuntimeError("The OAK-D returned no 13 MP frame")
+        raise RuntimeError("The OAK-D returned no 12 MP frame")
 
     def shot(self):
-        """A 13 MP photo with the depth (median of the next frames) and "up" at that moment."""
+        """A 12 MP photo with the depth (median of the next frames) and "up" at that moment."""
         start = time.monotonic()
         jpeg = self.still()
         depth, stale = self.averaged_depth(after=start)

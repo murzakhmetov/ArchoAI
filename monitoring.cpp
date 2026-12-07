@@ -105,12 +105,27 @@ static float readSoilMoisture(int raw) {
   return constrain(pct, 0.0f, 100.0f);
 }
 
+// A DS18B20 that has just powered up or reset answers 85.0 C until its first real conversion. That
+// is not a soil temperature, so it is never used as one.
+#define DS18B20_POWER_ON_C  85.0f
+
+// Soil temperature from the DS18B20 value, or NAN when it is not a reading: probe not answering
+// (-127), out of the sensor's range, or the 85.0 power-on value.
+static float cleanSoilTemperature(float t) {
+  if (t == DEVICE_DISCONNECTED_C || t < -55.0f || t > 125.0f || t == DS18B20_POWER_ON_C) return NAN;
+  return t;
+}
+
 // Soil temperature from the DS18B20, or NAN when the probe does not answer.
 static float readSoilTemperature() {
   soilProbe.requestTemperatures();
   float t = soilProbe.getTempCByIndex(0);
-  if (t == DEVICE_DISCONNECTED_C || t < -55.0f || t > 125.0f) return NAN;
-  return t;
+  if (t == DS18B20_POWER_ON_C) {
+    // Power-on value: convert once more. Still 85.0 is not a reading (cleanSoilTemperature).
+    soilProbe.requestTemperatures();
+    t = soilProbe.getTempCByIndex(0);
+  }
+  return cleanSoilTemperature(t);
 }
 
 // A JSON number, or null for a missing reading (the database stores null, not a fake 0).

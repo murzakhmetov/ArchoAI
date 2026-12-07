@@ -144,7 +144,9 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
   and the secret key must never be written into `archoai_app/.env` (that file is bundled into the app).
 * `REPLICA_LOCAL_PUBLIC_URL` is the Pi address that phones use (the `SUPABASE_URL` of
   `archoai_app/.env`). It is written into the photo and model links of artifacts copied to the Pi.
-  If it is left out, the replicator takes the address that the Pi's existing artifacts already use.
+  If it is left out, the replicator takes the address that the Pi's existing artifacts already use;
+  a Pi without such artifacts (an empty one) needs it, otherwise artifacts with photos or models
+  cannot be copied to it and every run ends with exit code 1.
   `server/change_address.sh` keeps it in step when the Pi's address changes.
 * The Pi side uses `ARCHOAI_SECRET_KEY` of `supabase/.env`, as `backup.py` does.
 * `archoai-replicate.timer` runs the replicator 2 minutes after boot and then every 2 minutes. The
@@ -199,6 +201,13 @@ journalctl -u archoai-replicate -n 30     # what the last runs did
   does not take the model away from the other server; the model is copied to it instead (over 50 MB
   the cloud then links the Pi's file, as for any model that does not fit). A model attached later in
   the app (`<artifact id>.glb`) is a real change and travels like any other edit.
+* **A photo replaced at the same path.** The app stores a replaced photo under the same name and
+  adds `?v=<time>` to its link. The rows then look equal, so the replicator compares these tokens:
+  the later one wins and its photo is copied (only a file known to be newer replaces the other one).
+  Known limit: a 3D model regenerated at the same `<artifact id>.glb` changes no column. It reaches
+  the other server only if the replicator sees it together with a new photo token; if the token was
+  copied first, the other server keeps the old model until another column of the artifact changes.
+  The server the app saved to always has the new model.
 * **A column on one server only** (a migration applied to one server only, for example the size
   columns of `20261203000001_artifact_dimensions.sql`) is not compared and not written to the other
   server; everything else is replicated. Every run logs the column names ("... only on local: not
@@ -262,8 +271,10 @@ bash server/check_all.sh            # the whole system, about 10 minutes
 QUICK=1 bash server/check_all.sh    # without the app end-to-end run, the web build and the ESP32 build
 ```
 
-A test suite in which every test was skipped (no server, keys, Docker access or AI packages) shows
-SKIP with the reason, a suite that finds no test at all FAIL, and PASS says how many tests were skipped.
+A test suite in which every test was skipped (no Docker access or AI packages) shows SKIP with the
+reason, a suite that finds no test at all FAIL, and PASS says how many tests were skipped. `check_all.sh`
+sets `ARCHOAI_REQUIRE_SERVER=1`: an unreachable server or missing keys is a FAIL there, not a SKIP
+(`ARCHOAI_REQUIRE_SERVER=0 bash server/check_all.sh` on a machine without the Pi's server).
 
 | Test | What it proves |
 | --- | --- |
@@ -281,6 +292,8 @@ SKIP with the reason, a suite that finds no test at all FAIL, and PASS says how 
 | `server/tests/test_change_address.py` | `change_address.sh` on a copy of the files: every address of this Pi follows the new one (app `.env`, `replica.env`, firmware), a cloud address never; a failed check says why and changes nothing |
 | `server/tests/test_check_all_steps.py` | `check_all.sh` shows SKIP, not PASS, for a suite whose tests were all skipped, and FAIL for one that finds no test (`server/tests/run_suite.py`) |
 | `server/tests/test_live_test_cleanup.py` | Without a server: the live tests delete only what they created (a test scan saved without Gemini is found by the id that `scan_harness.py` reports, never by its name), and the restore check never sets the live `sensor_data` ids back |
+| `server/tests/test_check_all_services.py` | The "server services" step of `check_all.sh` fails for an unhealthy container, no container at all and a failing `docker`; under `ARCHOAI_REQUIRE_SERVER=1` (set by `check_all.sh`) a live suite with an unreachable server is a FAIL, not a SKIP |
+| `server/tests/test_android_manifest.py` | The Android `AndroidManifest.xml` declares INTERNET, CAMERA and the location permissions for what the app code uses (like the iOS test) |
 | `server/tests/test_check_all_camera.py` | The camera step of `check_all.sh` reads `CAMERA_INDEX` like the scanner (a number or a device path, default 1) |
 | `server/tests/test_check_all_oak.py` | The camera step with an OAK-D Lite unpacks `averaged_depth()` (depth, stale): a stale depth frame is a FAIL, not a crash |
 | `server/tests/test_esp32_build.py` | `esp32.sh` and the ESP32 step of `check_all.sh` build with the Wi-Fi settings of `secrets.h`, never with an old copy, and leave no copy in the logs folder |
@@ -288,10 +301,14 @@ SKIP with the reason, a suite that finds no test at all FAIL, and PASS says how 
 | `server/tests/test_check_all_clock.py` | The clock step of `check_all.sh`: FAIL with the fix when the Pi is not synchronised with network time, SKIP without `timedatectl` |
 | `server/tests/test_firmware_credentials.py` | No real Wi-Fi name, password or Firebase auth value in the committed firmware; `secrets.h` is git-ignored and not tracked |
 | `server/tests/test_ios_info_plist.py` | The iOS `Info.plist` has a usage description for every camera, photo library, microphone and location use in the app code |
+| `supabase/tests/test_migrations.py` | The migration files applied to a throwaway PostgreSQL (needs its server programs and a normal user): a new Pi and a new cloud database, files that run again, grants, no reused version number. CI runs it; `check_all.sh` shows it as "migrations on a throwaway PostgreSQL" |
 | `server/esp32.sh build` | The ESP32 firmware compiles (PlatformIO, ESP32 DevKit) |
 | `supabase/tests/smoke.sh`, `migration_drift.py` | Database policies (66 checks, including box_data, artifact_locations and the artifact constraints), and that the migrations describe the database exactly (about 370 facts) |
 
-Every test removes what it creates. The live data is never changed.
+Every test removes what it creates, on the Pi. The live data is never changed. The replicator
+does not copy artifacts named `Selftest ...` (the name the live tests give them), so a test artifact
+never reaches the cloud; one saved without Gemini is named like a real scan and could be copied
+while the test runs, so check the cloud for it after a live run (deletions are not replicated).
 
 ## Troubleshooting
 

@@ -3,7 +3,7 @@ import collections
 
 from .client import FATAL, ServerError
 from .files import UNCHANGED, Side, carry_image, carry_model, carry_photos
-from .util import PUBLIC, Sides, is_loopback, managed, parse_public, parse_ts, ref_text, ts_key
+from .util import PUBLIC, Sides, is_loopback, link_version, managed, parse_public, parse_ts, ref_text, ts_key
 
 # Not part of the comparison: updated_at is bumped by the database on every write, the other two
 # are specific to one server (a path on a device, a row of this server's model_files).
@@ -60,6 +60,12 @@ def infer_public(rows, remote_origins):
                 if not is_loopback(origin):
                     counts[origin] += 1
     return counts.most_common(1)[0][0] if counts else None
+
+
+def is_test_artifact(row):
+    """An artifact made by a live test (server/tests, named "Selftest ..."). Like the test readings it is never
+    copied: the test deletes it on its own server only, and a copy would come back from the other one."""
+    return row is not None and str(row.get("name") or "").startswith("Selftest ")
 
 
 def _stamp(row):
@@ -120,7 +126,13 @@ def push(row, existing, src, dst, sides, log):
             content.pop("model_file_id", None)
             if content.get("status") == NO_MODEL_YET:
                 content.pop("status")
-        if not dst.server.patch("artifacts", _guard(existing), _known(content, dst)):
+        values = _known(content, dst)
+        if all(existing.get(name) == value for name, value in values.items()):
+            # Nothing differs (e.g. only a "?v=" token, and its photo could not be copied): a PATCH would
+            # only move updated_at, on every run.
+            _replace_files(defer, dst, log)
+            return True
+        if not dst.server.patch("artifacts", _guard(existing), values):
             return False
     else:
         stamp = {"updated_at": row["updated_at"]} if row.get("updated_at") else {}
@@ -171,12 +183,29 @@ def repair(row, src, dst, sides):
     return True
 
 
+def _replaced_photo_source(local_row, remote_row, contents):
+    """Side whose version is pushed although the two rows are equal: the app replaced the photo at the same
+    storage path, which only changes the "?v=" token of image_path (the comparison ignores it). The side
+    with a token wins; when both have one, the later token (the app writes the time of the replacement;
+    updated_at also moves with the replicator's own writes). None when the tokens are equal."""
+    tokens = {"local": link_version(local_row.get("image_path")), "remote": link_version(remote_row.get("image_path"))}
+    if tokens["local"] == tokens["remote"] or not contents["local"].get("image_path"):
+        return None
+    if not tokens["remote"]:
+        return "local"
+    if not tokens["local"]:
+        return "remote"
+    return "local" if int(tokens["local"][3:]) >= int(tokens["remote"][3:]) else "remote"
+
+
 def _plan(local_rows, remote_rows, sides, log, columns=None):
     """Actions ("push", id, source side, row on the target) and ("repair", id, side holding the stale link).
     columns: the ones both servers have (only they are compared)."""
     plan = []
     for art_id in sorted(set(local_rows) | set(remote_rows)):
         local_row, remote_row = local_rows.get(art_id), remote_rows.get(art_id)
+        if is_test_artifact(local_row) or is_test_artifact(remote_row):
+            continue
         try:
             if remote_row is None:
                 plan.append(("push", art_id, "local", None))
@@ -188,8 +217,15 @@ def _plan(local_rows, remote_rows, sides, log, columns=None):
                     source = _source(local_row, remote_row, contents)
                     plan.append(("push", art_id, source, remote_row if source == "local" else local_row))
                 else:
-                    plan += [("repair", art_id, name, None) for name, row in (("local", local_row), ("remote", remote_row))
-                             if points_elsewhere(row, name, sides)]
+                    repairs = [("repair", art_id, name, None) for name, row in (("local", local_row), ("remote", remote_row))
+                               if points_elsewhere(row, name, sides)]
+                    # A replaced photo or model at an unchanged path: push the newer files (replaced only when
+                    # known to be newer) and the token. The target's link then has the token, so this runs once.
+                    source = None if repairs or "image_path" not in (columns or ("image_path",)) else \
+                        _replaced_photo_source(local_row, remote_row, contents)
+                    if source:
+                        plan.append(("push", art_id, source, remote_row if source == "local" else local_row))
+                    plan += repairs
         except ValueError as err:
             log(f"artifact {art_id} skipped: {err}")
     return plan
@@ -254,7 +290,8 @@ def sync_artifacts(local, remote, *, local_url, local_public, remote_url, log):
                 failed += 1
                 # Not refusals: the 5xx / 408 / 429 and network kinds ("item"), and a 409 (duplicate key: the
                 # scanner saved the same artifact on the target meanwhile; the next run compares the two).
-                refused += err.kind == "http" and err.status != 409
+                # A "setup" error (no public address for the Pi) never heals by itself, so it counts as refused.
+                refused += err.kind == "setup" or err.kind == "http" and err.status != 409
                 log(f"artifact {action[1]} skipped: {err}")
     finally:
         local.tolerant = remote.tolerant = False

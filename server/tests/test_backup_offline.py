@@ -75,7 +75,9 @@ class TablesTests(unittest.TestCase):
 class FakeServer:
     """pg_dump, psql and the Storage API of the Pi."""
 
-    def __init__(self, objects=(), fail_download=False, fail_dump=False):
+    def __init__(self, objects=(), fail_download=False, fail_dump=False,
+                 dump=b"INSERT INTO public.box_data VALUES (1, 21.5, 40, now());\n"):
+        self.dump = dump
         self.objects = list(objects)
         self.fail_download = fail_download
         self.fail_dump = fail_dump
@@ -83,8 +85,8 @@ class FakeServer:
     def run(self, command, input=None, **kwargs):
         if "pg_dump" in command:
             if self.fail_dump:
-                return subprocess.CompletedProcess(command, 1, "", "pg_dump: error: connection failed")
-            return subprocess.CompletedProcess(command, 0, "INSERT INTO public.box_data VALUES (1, 21.5, 40, now());\n", "")
+                return subprocess.CompletedProcess(command, 1, b"", b"pg_dump: error: connection failed")
+            return subprocess.CompletedProcess(command, 0, self.dump, b"")
         if "storage.objects" in input:
             return subprocess.CompletedProcess(command, 0, json.dumps(self.objects) + "\n", "")
         return subprocess.CompletedProcess(command, 0, '{"artifacts": 1, "box_data": 1}\n', "")
@@ -169,11 +171,46 @@ class CreateTests(unittest.TestCase):
                 self.assertNotEqual(raised.exception.code, 0)
                 self.assertEqual(self.left(), before)
 
+    def test_the_dump_keeps_text_values_with_backslash_lines_and_control_characters(self):
+        value = "INSERT INTO public.artifacts (id, purpose) VALUES (1, 'a\n\\\\server\\share\nb\x0cc\r\nd\x85e');\n"
+        dump = ("--\n-- PostgreSQL database dump\n--\n\n\\restrict Ab12Cd34\n\n" + value + "\n\\unrestrict Ab12Cd34\n").encode()
+        self.create("2026-12-05_033000", "--keep", "0", server=FakeServer(dump=dump))
+        data = (self.folder / "2026-12-05_033000" / "data.sql").read_bytes().decode("utf-8")  # read_text would turn \r\n into \n
+        self.assertIn(value, data)  # the line that starts with a backslash and \x0c, \r, \x85 are untouched
+        self.assertNotIn("restrict Ab12Cd34", data)  # only pg_dump's own two lines are dropped
+
     def test_an_existing_folder_is_never_overwritten_or_deleted(self):
         with self.assertRaises(FileExistsError):
             self.create("2026-12-04_033000")
         self.assertTrue(complete(self.folder / "2026-12-04_033000"))
         self.assertEqual(len(self.left()), len(self.OLD) + 4)
+
+
+
+class RestoreTests(unittest.TestCase):
+    def test_data_sql_is_loaded_byte_for_byte(self):
+        # read_text() turned a \r\n or a lone \r inside a text value into \n: the restored row differed
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = pathlib.Path(tmp.name) / "2026-12-05_033000"
+        folder.mkdir()
+        sql = "INSERT INTO public.artifacts (id, purpose) VALUES (1, 'a\r\nb\rc\x0cd');\n"
+        (folder / "data.sql").write_bytes(sql.encode("utf-8"))
+        (folder / "files.json").write_text("[]")
+        (folder / "counts.json").write_text('{"artifacts": 1, "box_data": 1}')
+        server, inputs = FakeServer(), []
+
+        def run(command, input=None, **kwargs):
+            inputs.append(input)
+            return server.run(command, input=input, **kwargs)
+
+        argv = ["backup.py", "restore", str(folder), "--force"]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(backup, "secret_key", return_value="placeholder"), \
+                mock.patch.object(backup.subprocess, "run", side_effect=run), \
+                mock.patch.object(backup.requests, "Session", side_effect=server.session), \
+                contextlib.redirect_stdout(io.StringIO()):
+            backup.main()
+        self.assertIn(sql, inputs)
 
 
 if __name__ == "__main__":

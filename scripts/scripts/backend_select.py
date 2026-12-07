@@ -118,7 +118,8 @@ def load_server_config(env: Optional[Mapping[str, str]] = None) -> ServerConfig:
 
 
 def probe_server(server: Server, timeout: float = PROBE_TIMEOUT_SECONDS) -> bool:
-    """True when ``server`` answers an authenticated request in time (not just a TCP connect).
+    """True when ``server`` answers an authenticated request in time (not just a TCP connect) with a
+    JSON list, as the app's probe requires (a captive portal or a landing page answers 200 HTML).
 
     Same headers as the scripts' other requests and the ESP32, which the Pi's gateway accepts.
     """
@@ -128,8 +129,8 @@ def probe_server(server: Server, timeout: float = PROBE_TIMEOUT_SECONDS) -> bool
             headers={"apikey": server.key, "Authorization": f"Bearer {server.key}"},
             timeout=timeout,
         )
-        return response.status_code == 200
-    except requests.RequestException:
+        return response.status_code == 200 and isinstance(response.json(), list)
+    except (requests.RequestException, ValueError):  # no connection, or an answer that is not JSON
         return False
 
 

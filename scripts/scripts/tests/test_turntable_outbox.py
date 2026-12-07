@@ -50,6 +50,7 @@ class Network:
         self.files = {PI: {}, CLOUD: {}}
         self.rows = {PI: {}, CLOUD: {}}
         self.model_uploads = {PI: 0, CLOUD: 0}
+        self.row_error = {}  # server -> (status, payload): the answer to every artifacts row
 
     def _check(self, base):
         if base in self.down:
@@ -68,6 +69,8 @@ class Network:
             self.files[base][path] = data
             return FakeResponse(200, {"Key": path})
         assert url == f"{base}/rest/v1/artifacts", url
+        if base in self.row_error:
+            return FakeResponse(*self.row_error[base])
         if json["id"] in self.rows[base]:
             return FakeResponse(409, {"code": "23505", "details": f"Key (id)=({json['id']}) already exists.",
                                       "message": 'duplicate key value violates unique constraint "artifacts_pkey"'})
@@ -282,6 +285,46 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(self.kept(), {})
         self.only_row(PI)
         self.only_row(CLOUD)
+
+    def test_a_stored_model_is_remembered_in_the_kept_scan(self):
+        # r5-30: the model reached both servers but no row did (HTTP 500): the model links go into
+        # scan.json, so the next attempt does not upload (and pay storage for) the model again.
+        self.net.down.update({PI, CLOUD})
+        self.scan()
+        self.net.down.clear()
+        self.net.row_error = {PI: (500, {"message": "boom"}), CLOUD: (500, {"message": "boom"})}
+        self.assertEqual(self.send(), 1, "no server has the row: the scan still waits")
+        (scan_id, folder), = self.kept().items()
+        with open(os.path.join(folder, "scan.json"), encoding="utf-8") as f:
+            models = json.load(f)["models"]
+        self.assertEqual(set(models), {PI, CLOUD})
+        self.assertEqual(self.net.model_uploads, {PI: 1, CLOUD: 1})
+        self.net.row_error = {}
+        self.assertEqual(self.send(), 0)
+        self.assertEqual(self.kept(), {})
+        self.assertEqual(self.net.model_uploads, {PI: 1, CLOUD: 1}, "the model is not uploaded again")
+        self.assertEqual(self.only_row(PI)["model_url"], models[PI])
+
+    def test_a_folder_with_only_a_lock_file_is_cleaned_up_not_counted(self):
+        # r5-30: the scanner that saved the scan removed it between the listing and the lock
+        folder = os.path.join(self.outbox, "20261205_101010_abcdef")
+        os.makedirs(folder)
+        open(os.path.join(folder, ".lock"), "w").close()
+        with mock.patch.object(ts, "kept_scans", lambda: ["20261205_101010_abcdef"]):
+            self.assertEqual(self.send(), 0)
+        self.assertFalse(os.path.exists(folder))
+        self.assertNotIn("not saved on any server yet", self.out.getvalue())
+
+    def test_only_a_duplicate_key_409_counts_as_already_saved(self):
+        # r5-30: HTTP 409 with another code (23503: a foreign key) is a real failure, not "already there"
+        args = ("Raspberry Pi", PI, "pi-key", "20261205_101010_abcdef", "artifact-1", b"jpg", [b"photo"], None, None,
+                dict(GEMINI_OK))
+        self.net.row_error = {PI: (409, {"code": "23503", "message": "violates foreign key constraint"})}
+        with contextlib.redirect_stdout(self.out), self.assertRaisesRegex(RuntimeError, "HTTP 409"):
+            ts.save_to_server(*args)
+        self.net.row_error = {PI: (409, {"code": "23505", "message": "duplicate key value"})}
+        with contextlib.redirect_stdout(self.out):
+            self.assertIn("already there", ts.save_to_server(*args))
 
     def test_the_send_outbox_command(self):
         # ./venv/bin/python turntable_scan.py --send-outbox: exit code 1 while scans wait, 0 when all are saved

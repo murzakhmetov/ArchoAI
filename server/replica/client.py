@@ -21,7 +21,7 @@ CLOCK_WARN_SECONDS = 30          # clocks of the two servers further apart than 
 class ServerError(Exception):
     def __init__(self, kind, message, status=None, code=None):
         super().__init__(message)
-        self.kind = kind  # "unreachable" | "auth" | "config" | "http" | "item"
+        self.kind = kind  # "unreachable" | "auth" | "config" | "http" | "item" | "setup"
         self.status = status  # HTTP status of an "http" error
         self.code = code  # its PostgREST error code: an SQLSTATE such as "23514", or "PGRSTnnn"
 

@@ -44,6 +44,7 @@ import struct
 import os
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import termios
@@ -833,12 +834,28 @@ class KeyReader:
             return None
         if not keys:  # the terminal is gone
             self.closed = True
-        for key in keys:
+        for i, key in enumerate(keys):
+            if key == "\x1b":
+                # Arrow keys, F-keys, PageUp... send ESC plus more characters ("\x1b[A"): they are no
+                # command. Only a bare Esc quits (no more characters follow within a moment).
+                if keys[i + 1:] or self.more_keys_follow():
+                    return None
+                return "q"
             if key in ("\n", "\r", "r", "к"):  # ENTER or R (also R with the Russian keyboard layout)
                 return "r"
-            if key in ("q", "й", "\x1b"):
+            if key in ("q", "й"):
                 return "q"
         return None
+
+    def more_keys_follow(self):
+        """True (and the keys are discarded) when the rest of an escape sequence arrives right after ESC."""
+        try:
+            if select.select([sys.stdin], [], [], 0.03)[0]:
+                os.read(self.fd, 16)
+                return True
+        except (OSError, ValueError):
+            pass
+        return False
 
 
 READY = "Ready: ENTER, R or the button scans, Q quits"
@@ -852,7 +869,27 @@ def run_scan(table, view, camera=None):
         print(f"\nScan error: {exc}")
 
 
+def stop_on_signal(signum, frame):
+    # A closing terminal often sends SIGHUP twice: a second signal must not cut the cleanup short
+    # (turntable off). systemd still ends a stuck stop with SIGKILL.
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            signal.signal(number, signal.SIG_IGN)
+    raise KeyboardInterrupt  # the same clean shutdown as Ctrl+C: wait for the scan, stepper off, terminal restored
+
+
+def install_stop_signals():
+    """systemctl stop / kill (SIGTERM) and a closed SSH session (SIGHUP) end the scanner like Ctrl+C."""
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        # A signal that was ignored at the start stays ignored: under nohup the scanner must survive a closed terminal.
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop_on_signal)
+
+
 def main():
+    install_stop_signals()
     with Turntable() as table:
         print(f"Turntable: {table.port} ({table.hello})")
         cap = open_camera()

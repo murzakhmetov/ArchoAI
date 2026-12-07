@@ -1,7 +1,10 @@
 # Tests of the code that runs on the Raspberry Pi (server/, scripts/scripts/) and of the Flutter app.
-# Not covered: the SQL in supabase/ and the live-server tests in server/tests (they need a running
-# Supabase server and its keys, and skip here), the firmware (no toolchain yet), docs/ and
-# web-deepcrack/.
+# The migrations of supabase/ are applied to a throwaway PostgreSQL (supabase/tests/test_migrations.py).
+# Not covered: the database policies on a real Supabase stack (supabase/tests/smoke.sh), the live-server
+# tests in server/tests (they need a running Supabase server and its keys, and skip here), the 2 torch
+# tests of test_crack_training_forensics.py (skipped in the scanner job, which has no torch), a build of the
+# firmware with the real Arduino/ESP32 toolchains (server/tests/test_firmware_*.py only compile it with g++
+# against stand-in headers), docs/ and web-deepcrack/.
 #
 # Every action is pinned to a full commit SHA: a tag can later be moved to other code, a commit
 # cannot. The comment after it names the release. .github/dependabot.yml proposes updates monthly.
@@ -67,6 +70,17 @@ jobs:
         run: python -m compileall -q -x web-deepcrack scripts/scripts server supabase/tests
       - name: Replicator tests on the bare interpreter (standard library only, as on the Pi)
         run: python -m unittest discover -s server/tests -p 'test_replicate*.py'
+      # Starts a PostgreSQL in a temporary folder as the runner user (standard library only). The runner
+      # image has the server programs; ARCHOAI_REQUIRE_POSTGRES=1 makes a missing one a failure, not a skip.
+      - name: Migrations on a throwaway PostgreSQL
+        env:
+          ARCHOAI_REQUIRE_POSTGRES: '1'
+        run: |
+          if ! compgen -G '/usr/lib/postgresql/*/bin/initdb' >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends postgresql
+          fi
+          python -m unittest discover -s supabase/tests -p 'test_migrations.py' -v
       - name: Install test dependencies
         run: python -m pip install -r .github/ci/requirements-server.txt
       - name: pytest server/tests
@@ -126,13 +140,15 @@ jobs:
           python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu "${pins[@]}"
       - name: Install the API's other dependencies
         run: python -m pip install -r .github/ci/requirements-deepcrack.txt
-      # test_crack_api skips when torch or uvicorn cannot be imported; here that must fail instead.
+      # test_crack_api skips when torch or uvicorn cannot be imported, and test_main_upload when fastapi,
+      # python-multipart, Pillow, scipy or imutils cannot; here that must fail instead.
       # The +cpu check fails if the CUDA build from PyPI got in (with about 3 GB of nvidia-* wheels):
       # the step above would install it if the CPU step were dropped or moved below it.
       - name: Check the AI imports (CPU builds of torch and torchvision)
         run: |
           python - <<'EOF'
           import torch, torchvision, uvicorn
+          import fastapi, python_multipart, PIL, scipy, imutils  # noqa: F401  (test_main_upload)
           print("torch", torch.__version__, "torchvision", torchvision.__version__)
           for name, version in (("torch", torch.__version__), ("torchvision", torchvision.__version__)):
               if not version.endswith("+cpu"):
@@ -140,6 +156,9 @@ jobs:
           EOF
       - name: pytest server/tests/test_crack_api.py
         run: python -m pytest server/tests/test_crack_api.py -ra
+      # The upload limits of main.py (413 for an oversized body or picture): the scanner job has no fastapi.
+      - name: pytest scripts/scripts/tests/test_main_upload.py
+        run: python -m pytest scripts/scripts/tests/test_main_upload.py -ra
 
   app:
     name: Flutter app (Flutter ${{ matrix.flutter }})

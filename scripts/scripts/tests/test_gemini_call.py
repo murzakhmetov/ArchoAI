@@ -8,6 +8,8 @@ import importlib
 import io
 import os
 import sys
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -92,6 +94,57 @@ class GenerateTests(unittest.TestCase):
         result, calls, _, _ = run([ConnectionError("reset"), "{}"])
         self.assertEqual(result.text, "{}")
         self.assertEqual(calls, ["main-model", "main-model"])
+
+    def test_a_hung_request_times_out_and_the_next_model_answers(self):
+        # r5-4: a dead Wi-Fi link leaves the SDK call waiting for ever; the scan must go on
+        release = threading.Event()
+        calls = []
+
+        class HangingModels:
+            def generate_content(self, model, contents, config=None):
+                calls.append(model)
+                if model == "main-model":
+                    release.wait(30)  # stands for a request that never returns
+                return mock.Mock(text="{}")
+
+        client = mock.Mock(models=HangingModels())
+        started = time.monotonic()
+        with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "fb-1", "GEMINI_TIMEOUT": "0.3"}):
+            result = gemini_call.generate(client, "main-model", ["photo"], sleep=lambda s: None, log=lambda m: None)
+        release.set()
+        self.assertEqual(result.text, "{}")
+        self.assertEqual(calls, ["main-model", "fb-1"])  # one wait only, no retry of the hung model
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_every_model_hanging_raises_a_timeout_instead_of_blocking(self):
+        release = threading.Event()
+
+        class HangingModels:
+            def generate_content(self, model, contents, config=None):
+                release.wait(30)
+
+        client = mock.Mock(models=HangingModels())
+        started = time.monotonic()
+        with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "fb-1", "GEMINI_TIMEOUT": "0.2"}):
+            with self.assertRaises(gemini_call.GeminiTimeout):
+                gemini_call.generate(client, "main-model", ["photo"], sleep=lambda s: None, log=lambda m: None)
+        release.set()
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_timeout_setting_falls_back_to_the_default_when_wrong(self):
+        for value in ("abc", "0", "-5", "", "nan"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"GEMINI_TIMEOUT": value}):
+                self.assertEqual(gemini_call.request_timeout(), gemini_call.DEFAULT_TIMEOUT_SECONDS)
+
+    def test_timeout_setting_without_a_limit_is_capped(self):
+        """inf (meant as "no limit") made thread.join() raise OverflowError, so every scan lost its
+        description."""
+        for value, expected in (("inf", 3600), ("1e12", 3600), ("0.2", 0.2), ("90", 90)):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"GEMINI_TIMEOUT": value}):
+                self.assertEqual(gemini_call.request_timeout(), expected)
+                worker = threading.Thread(target=time.sleep, args=(0.05,))
+                worker.start()
+                worker.join(gemini_call.request_timeout())  # inf raised OverflowError here
 
     def test_model_list_has_no_duplicates(self):
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "a, b ,a,,main"}):

@@ -535,7 +535,7 @@ class SecretsTests(unittest.TestCase):
 class ClampCrackPercentageTests(unittest.TestCase):
     TABLE = [
         # missing / unusable -> 0.0
-        (None, 0.0), ("", 0.0), ("   ", 0.0), ("abc", 0.0), ("12%", 0.0), ("7,5", 0.0),
+        (None, 0.0), ("", 0.0), ("   ", 0.0), ("abc", 0.0),
         (float("nan"), 0.0), ("nan", 0.0), (float("inf"), 0.0), (float("-inf"), 0.0), ("inf", 0.0),
         ("1e999", 0.0), (10 ** 400, 0.0), (True, 0.0), (False, 0.0), ([], 0.0), ({}, 0.0), ([5], 0.0),
         (object(), 0.0),
@@ -543,6 +543,8 @@ class ClampCrackPercentageTests(unittest.TestCase):
         (-5, 0.0), (-0.0, 0.0), (-0.001, 0.0), ("-5", 0.0), (-1e9, 0.0),
         # inside the range
         (0, 0.0), (0.004, 0.0), (7, 7.0), (7.5, 7.5), ("7.5", 7.5), (" 7.5 ", 7.5), (Decimal("12.5"), 12.5),
+        # text with a percent sign or a decimal comma, as the app reads it (r5-22)
+        ("15%", 15.0), ("12%", 12.0), ("7,5", 7.5), (" 7.5 % ", 7.5), ("12,5%", 12.5), ("120%", 100.0), ("%", 0.0), ("1,2,3", 0.0),
         (12.345, 12.35), (12.344, 12.34), (50, 50.0), (99.99, 99.99),
         # above the range
         (100, 100.0), (100.004, 100.0), (99.996, 100.0), (150, 100.0), ("150", 100.0), (1e9, 100.0), ("1e2", 100.0),

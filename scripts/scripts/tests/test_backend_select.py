@@ -161,7 +161,7 @@ class SelectServerTests(unittest.TestCase):
 class ProbeAndEntryPointTests(unittest.TestCase):
     def test_probe_needs_an_authenticated_200(self):
         server = Server("primary", PI, "pi-key")
-        ok = mock.Mock(status_code=200)
+        ok = mock.Mock(status_code=200, json=lambda: [])
         with mock.patch.object(backend_select.requests, "get", return_value=ok) as get:
             self.assertTrue(backend_select.probe_server(server))
         url = get.call_args.args[0]
@@ -172,6 +172,22 @@ class ProbeAndEntryPointTests(unittest.TestCase):
             self.assertFalse(backend_select.probe_server(server))
         with mock.patch.object(backend_select.requests, "get", side_effect=requests.ConnectionError("down")):
             self.assertFalse(backend_select.probe_server(server))
+
+    def test_probe_rejects_a_200_that_is_not_a_json_list(self):
+        # r5-32: a captive portal or landing page answers 200 with HTML; the app refuses it too
+        server = Server("primary", PI, "pi-key")
+
+        def html():
+            raise ValueError("Expecting value")  # what requests raises for an HTML body
+
+        for label, answer in (("html", mock.Mock(status_code=200, json=html)),
+                              ("object", mock.Mock(status_code=200, json=lambda: {"message": "hi"})),
+                              ("null", mock.Mock(status_code=200, json=lambda: None))):
+            with self.subTest(answer=label), mock.patch.object(backend_select.requests, "get", return_value=answer):
+                self.assertFalse(backend_select.probe_server(server))
+        rows = mock.Mock(status_code=200, json=lambda: [{"id": 1}])
+        with mock.patch.object(backend_select.requests, "get", return_value=rows):
+            self.assertTrue(backend_select.probe_server(server))
 
     def test_server_from_env_returns_none_and_says_why(self):
         logs = []

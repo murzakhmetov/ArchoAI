@@ -184,6 +184,95 @@ class ReplacedFileTests(ReplicateCase):
         self.assertEqual(self.net.remote.objects[("models-01", "a1.glb")][0], b"N" * 4)
 
 
+class ReplacedAtSamePathTests(ReplicateCase):
+    """The app replaces a photo at artifacts/<id>.<ext> (upsert) and stores image_path with a new "?v=millis";
+    the model is regenerated at <id>.glb. The rows then compare equal, so only the token shows the change.
+    Known limit (server/README.md): a model regenerated after the token was already copied is not noticed."""
+    PUBLIC = "/storage/v1/object/public/artifact-images/"
+
+    def setup_pair(self, with_dates=True, remote_token="?v=1"):
+        stamp_new, stamp_old = "2026-12-01T11:00:00+00:00", "2026-12-01T10:00:00+00:00"
+        self.net.local.artifacts["a1"] = artifact("a1", "Vase", updated_at=stamp_new, model="models-01/a1.glb",
+                                                  image_path=f"{LOCAL_PUBLIC}{self.PUBLIC}artifacts/a1.jpg?v=2")
+        self.net.remote.artifacts["a1"] = artifact("a1", "Vase", updated_at=stamp_old, base=REMOTE, model="models-01/a1.glb",
+                                                   image_path=f"{REMOTE}{self.PUBLIC}artifacts/a1.jpg{remote_token}")
+        old, new = (BASE, BASE + dt.timedelta(hours=1)) if with_dates else (None, None)
+        self.add_image(self.net.local, "artifacts/a1.jpg", b"NEWPHOTO", modified=new)
+        self.add_image(self.net.remote, "artifacts/a1.jpg", b"old", modified=old)
+        self.add_model(self.net.local, "a1.glb", 10, fill=b"N", modified=new)
+        self.add_model(self.net.remote, "a1.glb", 4, fill=b"O", modified=old)
+        self.net.remote.pick = lambda size: reply(200, "models-01")
+
+    def test_a_photo_and_model_replaced_at_the_same_path_reach_the_other_server(self):
+        self.setup_pair()
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.net.remote.objects[("artifact-images", "artifacts/a1.jpg")][0], b"NEWPHOTO")
+        self.assertEqual(self.net.remote.objects[("models-01", "a1.glb")][0], b"N" * 10)
+        self.assertTrue(self.net.remote.artifacts["a1"]["image_path"].endswith("artifacts/a1.jpg?v=2"))
+        self.assertTrue(self.net.remote.artifacts["a1"]["image_path"].startswith(REMOTE))
+        self.assertQuiet()  # the token now matches: no loop
+
+    def test_a_copy_without_a_token_is_refreshed_once(self):
+        # Copied by an older replicator, which dropped the token; the Pi's photo was replaced since.
+        self.setup_pair(remote_token="")
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.net.remote.objects[("artifact-images", "artifacts/a1.jpg")][0], b"NEWPHOTO")
+        self.assertTrue(self.net.remote.artifacts["a1"]["image_path"].endswith("?v=2"))
+        self.assertQuiet()
+
+    def test_a_file_not_known_to_be_newer_is_kept_and_the_run_does_not_loop(self):
+        self.setup_pair(with_dates=False)
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.net.remote.objects[("artifact-images", "artifacts/a1.jpg")][0], b"old")
+        self.assertQuiet()
+
+    def test_equal_rows_with_equal_tokens_cost_no_write(self):
+        self.setup_pair(remote_token="?v=2")
+        self.assertQuiet()
+        self.assertEqual(self.net.remote.objects[("artifact-images", "artifacts/a1.jpg")][0], b"old")
+
+    def test_a_token_whose_photo_cannot_be_copied_costs_no_write_per_run(self):
+        # The photo is on neither server: the link keeps no token, and a PATCH of equal values only moved
+        # updated_at (and sent a realtime event) on every run, for ever.
+        self.net.local.artifacts["a1"] = artifact("a1", "Vase", updated_at="2026-12-01T11:00:00+00:00",
+                                                  image_path=f"{LOCAL_PUBLIC}{self.PUBLIC}artifacts/a1.jpg?v=2")
+        self.net.remote.artifacts["a1"] = artifact("a1", "Vase", updated_at="2026-12-01T10:00:00+00:00", base=REMOTE,
+                                                   image_path=f"{REMOTE}{self.PUBLIC}artifacts/a1.jpg")
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.net.remote.artifacts["a1"]["updated_at"], "2026-12-01T10:00:00+00:00")
+        self.assertQuiet()
+
+    def test_the_later_token_wins_even_when_the_other_row_was_written_later(self):
+        # The cloud row has the older photo token but a later updated_at (e.g. moved by a replicator
+        # write): the Pi's later replacement must still win, or both rows end with the old token.
+        self.setup_pair(remote_token="?v=1")
+        self.net.local.artifacts["a1"]["image_path"] = f"{LOCAL_PUBLIC}{self.PUBLIC}artifacts/a1.jpg?v=2000"
+        self.net.remote.artifacts["a1"]["image_path"] = f"{REMOTE}{self.PUBLIC}artifacts/a1.jpg?v=1000"
+        self.net.remote.artifacts["a1"]["updated_at"] = "2026-12-01T11:00:30+00:00"
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertTrue(self.net.local.artifacts["a1"]["image_path"].endswith("?v=2000"))
+        self.assertTrue(self.net.remote.artifacts["a1"]["image_path"].endswith("?v=2000"))
+        self.assertEqual(self.net.remote.objects[("artifact-images", "artifacts/a1.jpg")][0], b"NEWPHOTO")
+        self.assertQuiet()
+
+
+class TestArtifactTests(ReplicateCase):
+    def test_a_live_test_artifact_is_not_copied_and_does_not_come_back_after_its_cleanup(self):
+        self.net.local.artifacts["t1"] = artifact("t1", "Selftest scan abcd1234", updated_at=OLD)
+        self.add_image(self.net.local, "t1.jpg")
+        self.net.local.artifacts["r1"] = artifact("r1", "Real vase", updated_at=OLD)
+        self.add_image(self.net.local, "r1.jpg")
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("t1", self.net.remote.artifacts)
+        self.assertIn("r1", self.net.remote.artifacts)  # a real artifact is still copied
+        # A copy made by an older replicator stays on the cloud; the test's cleanup removes the Pi row only.
+        self.net.remote.artifacts["t1"] = artifact("t1", "Selftest scan abcd1234", updated_at=OLD, base=REMOTE)
+        del self.net.local.artifacts["t1"]
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("t1", self.net.local.artifacts)
+
+
 class GuardTests(ReplicateCase):
     def state(self):
         return json.loads((self.repo / "server" / ".replica_state.json").read_text())

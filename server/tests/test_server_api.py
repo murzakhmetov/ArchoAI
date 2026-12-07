@@ -10,7 +10,8 @@ They also check the security setup: only the API port is reachable from the netw
 public demo keys of the Supabase CLI are refused.
 
 Every row, file and user a test creates is removed again with the server's secret key. The whole
-module is skipped when the server cannot be reached. Run from the repository root:
+module is skipped when the server cannot be reached (a failure under ARCHOAI_REQUIRE_SERVER=1, which
+server/check_all.sh sets). Run from the repository root:
 
     scripts/scripts/venv/bin/python -m unittest discover -s server/tests -v
 
@@ -102,15 +103,23 @@ class ServerTestCase(unittest.TestCase):
     """Base class: skips when the server is down, and runs the registered clean-ups."""
 
     @classmethod
+    def unavailable(cls, reason):
+        """No server or no keys: a skip, except under ARCHOAI_REQUIRE_SERVER=1 (server/check_all.sh on the Pi),
+        where a dead server must not give a green run."""
+        if os.environ.get("ARCHOAI_REQUIRE_SERVER") == "1":
+            raise AssertionError(reason)
+        raise unittest.SkipTest(reason)
+
+    @classmethod
     def setUpClass(cls):
         if not BASE or not PUBLISHABLE or not SECRET:
-            raise unittest.SkipTest("server URL or keys not configured (archoai_app/.env, supabase/.env)")
+            cls.unavailable("server URL or keys not configured (archoai_app/.env, supabase/.env)")
         try:
             health = requests.get(f"{BASE}/auth/v1/health", headers={"apikey": PUBLISHABLE}, timeout=5)
         except requests.RequestException as exc:
-            raise unittest.SkipTest(f"ArchoAI server not reachable at {BASE}: {type(exc).__name__}")
+            cls.unavailable(f"ArchoAI server not reachable at {BASE}: {type(exc).__name__}")
         if health.status_code != 200:
-            raise unittest.SkipTest(f"ArchoAI server at {BASE} is not healthy (auth: HTTP {health.status_code})")
+            cls.unavailable(f"ArchoAI server at {BASE} is not healthy (auth: HTTP {health.status_code})")
 
     # --- helpers ---------------------------------------------------------------------------
 

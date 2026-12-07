@@ -160,5 +160,121 @@ class LostCameraTests(unittest.TestCase):
         self.assertEqual(view._status, camera_view.CAMERA_BACK)
 
 
+class FakeFrame:
+    def getLensPositionRaw(self):
+        return 0.5
+
+    def getCvFrame(self):
+        return np.full((48, 64, 3), 9, np.uint8)
+
+
+class FocusSweepFrames(unittest.TestCase):
+    """r5-3: the autofocus sweep runs in the scan thread while the live window reads the same camera.
+    The sweep must not take the window's frames, or the window sees failed reads for over a second and
+    shows "Camera lost" in the middle of a scan."""
+
+    def make_camera(self):
+        import collections
+
+        import oak_camera
+
+        class Queue:  # like a depthai output queue at 8 fps: 2 frames, the oldest is dropped
+            def __init__(self):
+                self.items = collections.deque(maxlen=2)
+                self.lock = threading.Lock()
+
+            def put(self, item):
+                with self.lock:
+                    self.items.append(item)
+
+            def tryGet(self):
+                with self.lock:
+                    return self.items.popleft() if self.items else None
+
+        class Control:
+            def __init__(self):
+                self.lens = None
+
+            def setManualFocusRaw(self, value):
+                self.lens = value
+
+        class Dai:
+            CameraControl = Control
+
+        class Sender:
+            def send(self, control):
+                pass
+
+        cam = object.__new__(oak_camera.OakCamera)
+        cam._q_preview, cam._q_depth, cam._q_imu = Queue(), Queue(), None
+        cam._lock = threading.Lock()
+        cam._depths = collections.deque(maxlen=10)
+        cam._accel = collections.deque(maxlen=100)
+        cam._lens, cam._lens_time, cam._sweep, cam._sweep_box = None, 0.0, None, (0.3, 0.3, 0.7, 0.7)
+        cam._control = Sender()
+        return cam, Dai
+
+    def test_the_sweep_does_not_take_the_live_windows_frames(self):
+        import oak_camera
+        cam, dai = self.make_camera()
+        stop = threading.Event()
+        produced = []
+
+        def producer():
+            while not stop.is_set():
+                cam._q_preview.put(FakeFrame())
+                produced.append(1)
+                time.sleep(0.125)
+
+        threading.Thread(target=producer, daemon=True).start()
+        view = camera_view.CameraView(cam, show=False)
+        seen, lost = [], []
+
+        def sweep():
+            with mock.patch.object(oak_camera, "dai", dai):
+                cam._sweep_lens([0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.9], 0.15, tail=0.4)
+
+        worker = threading.Thread(target=sweep)
+        worker.start()
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            while worker.is_alive():
+                before = view._frame_time
+                view.update()
+                if view._frame_time != before:
+                    seen.append(view._frame_time)
+                if view._status == camera_view.CAMERA_LOST:
+                    lost.append(time.monotonic())
+        stop.set()
+        self.assertEqual(lost, [], "no 'Camera lost' while the lens sweeps")
+        self.assertGreaterEqual(len(seen), 0.8 * len(produced), "the window gets (almost) every frame")
+
+    def test_without_a_window_the_sweep_reads_every_frame_itself(self):
+        """The start-up focus and scan_accuracy.py sweep with no window reading. The sweep must then read
+        at the frame rate itself: with one read per FOCUS_OWN_READ_AFTER it scored about a third of the
+        frames and could keep a wrong lens position."""
+        import oak_camera
+        cam, dai = self.make_camera()
+        stop = threading.Event()
+        produced, scored = [], []
+
+        def producer():
+            while not stop.is_set():
+                cam._q_preview.put(FakeFrame())
+                produced.append(1)
+                time.sleep(0.125)
+
+        def record(samples, bin_width):
+            scored.extend(samples)
+            return None
+
+        threading.Thread(target=producer, daemon=True).start()
+        with mock.patch.object(oak_camera, "dai", dai), mock.patch.object(oak_camera, "best_focus", record):
+            cam._sweep_lens([0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.9], 0.15, tail=0.4)
+        stop.set()
+        self.assertGreaterEqual(len(scored), 0.7 * len(produced), "the sweep scores (almost) every frame")
+
+
 if __name__ == "__main__":
     unittest.main()

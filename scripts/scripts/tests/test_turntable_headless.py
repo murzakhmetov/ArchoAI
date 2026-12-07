@@ -8,6 +8,7 @@ Run from scripts/scripts:  python -m pytest tests/test_turntable_headless.py -v
 import os
 import subprocess
 import sys
+import time
 import textwrap
 import unittest
 from unittest import mock
@@ -63,6 +64,25 @@ class KeyReaderTests(unittest.TestCase):
         stdin = open(read_fd, "r", encoding="utf-8")
         self.addCleanup(stdin.close)
         self.assertEqual(self.polls(stdin), [None, None, None])
+
+    def test_escape_sequences_do_not_quit_but_a_bare_esc_does(self):
+        # r5-23: an arrow key, F-key or PageUp sends ESC plus more characters; they are no command
+        import pty
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        stdin = os.fdopen(slave, "r", closefd=False)
+        self.addCleanup(stdin.close)
+        with mock.patch.object(sys, "stdin", stdin):
+            reader = ts.KeyReader()
+            self.assertIsNotNone(reader.fd)
+            with reader:
+                for data, expected in ((b"\x1b[A", None), (b"\x1b[23~", None), (b"\x1b[5~", None),
+                                       (b"\x1bOQ", None), (b"x", None), (b"q", "q"), (b"\r", "r"), (b"\x1b", "q")):
+                    with self.subTest(keys=data):
+                        os.write(master, data)
+                        time.sleep(0.05)
+                        self.assertEqual(reader.poll(), expected)
+                        self.assertIsNone(reader.poll(), "nothing is left over")
 
 
 # The scanner's main() in a child process whose stdin is /dev/null, as under systemd. The turntable,
@@ -158,6 +178,55 @@ class HeadlessStartTests(unittest.TestCase):
         self.assertIn("SENDER STARTED: turntable_scan.py --send-outbox True", output, output[-3000:])
         self.assertNotIn("SENT IN THE SCANNER PROCESS", output)
         self.assertIn("SCAN STARTED", output, "the scanner is ready at once")
+
+    def test_sigterm_and_sighup_shut_down_like_ctrl_c(self):
+        # r5-24: systemctl stop (SIGTERM) or a closed SSH session (SIGHUP) must switch the stepper off
+        import signal
+        idle_button = "type('Idle', (), {'description': 'a stand-in pin', 'poll': lambda s: None, " \
+                      "'drop_pending': lambda s: None, 'close': lambda s: None})"
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=sig.name):
+                child = CHILD.format(tests=os.path.join(SCRIPTS, "tests"), button=idle_button, kept=False)
+                with open(os.devnull) as devnull:
+                    proc = subprocess.Popen([sys.executable, "-c", child], stdin=devnull, stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT, text=True, cwd=SCRIPTS)
+                self.addCleanup(proc.kill)
+                seen = ""
+                while "Put the artifact" not in seen:  # the main loop is running
+                    line = proc.stdout.readline()
+                    self.assertTrue(line, "the scanner ended before it was ready:\n" + seen[-3000:])
+                    seen += line
+                proc.send_signal(sig)
+                rest, _ = proc.communicate(timeout=30)
+                output = seen + rest
+                self.assertEqual(proc.returncode, 0, output[-3000:])
+                self.assertIn("TABLE OFF", output)
+                self.assertIn("Done.", output)
+
+    def test_a_signal_ignored_at_the_start_stays_ignored(self):
+        # nohup starts the scanner with SIGHUP ignored: closing the SSH session must not stop it
+        import signal
+        old = {n: signal.getsignal(n) for n in (signal.SIGHUP, signal.SIGTERM)}
+        self.addCleanup(lambda: [signal.signal(n, h) for n, h in old.items()])
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        ts.install_stop_signals()
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), ts.stop_on_signal)
+
+    def test_a_second_signal_does_not_cut_the_cleanup_short(self):
+        # A closed terminal sends SIGHUP twice: the second one landed in the finally block and skipped
+        # table.off(). After the first signal both stop signals are ignored.
+        import signal
+        old = {n: signal.getsignal(n) for n in (signal.SIGHUP, signal.SIGTERM)}
+        self.addCleanup(lambda: [signal.signal(n, h) for n, h in old.items()])
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        ts.install_stop_signals()
+        with self.assertRaises(KeyboardInterrupt):
+            ts.stop_on_signal(signal.SIGHUP, None)
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
     def test_without_a_terminal_a_button_or_a_window_it_says_so_and_stops(self):
         # Nothing could ever start a scan: a clear error and exit code 1 instead of waiting for nothing

@@ -72,11 +72,11 @@ CAMERA_INDEX = int(_CAMERA_SETTING) if _CAMERA_SETTING.isdigit() else (_CAMERA_S
 
 
 print(tr("Инициализация API клиента Gemini и локальной ML модели...", "Starting the Gemini client and the local ML model..."))
-# Without a key the scan still runs: the artifact is saved as "pending" (see analyze_artifact_with_gemini).
+# Without a key the scan still runs: the artifact is saved without a description (see start_pipeline).
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 if client is None:
-    print(tr("ВНИМАНИЕ: GEMINI_API_KEY не задан: описание артефакта не будет создано (статус pending).",
-             "WARNING: GEMINI_API_KEY is not set: the artifact will be saved without a description (status pending)."))
+    print(tr("ВНИМАНИЕ: GEMINI_API_KEY не задан: описание артефакта не будет создано (имя «Scan (not analyzed)»).",
+             "WARNING: GEMINI_API_KEY is not set: the artifact will be saved without a description (named 'Scan (not analyzed)')."))
 
 params = Parameters()
 params.gpu_ids = [] 
@@ -373,7 +373,13 @@ def start_pipeline():
         analyzed_photo_bytes = analyze_cracks_with_ml(primary_photo_bytes)
         storage_image_url = upload_to_supabase_storage(analyzed_photo_bytes)
         model_url, tripo_task_id = generate_3d_model_with_tripo(raw_photos)
-        artifact_info = analyze_artifact_with_gemini(primary_photo_bytes)
+        try:
+            artifact_info = analyze_artifact_with_gemini(primary_photo_bytes)
+        except Exception as e:
+            # No key, or Gemini stayed busy: the paid 3D model and the photos must not be lost
+            print(tr(f"Gemini недоступен ({str(e)[:160]}): артефакт сохраняется без описания, с именем «Scan (not analyzed)».",
+                     f"Gemini is not available ({str(e)[:160]}): the artifact is saved without a description, named 'Scan (not analyzed)'."))
+            artifact_info = gemini_call.normalize_analysis({"name": "Scan (not analyzed)", "condition": "Not analyzed"})
         save_all_to_supabase(artifact_info, storage_image_url, model_url, tripo_task_id)
     except Exception as e:
         print(f"\nОшибка в конвейере: {e}")

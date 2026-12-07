@@ -113,3 +113,22 @@ class SensorErrorTests(ReplicateCase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class RescanWindowTests(ReplicateCase):
+    """The watermark is where the last run ended; the next scan starts one hour before it (state.WINDOW), so a
+    reading that reaches its server late, with a created_at older than the watermark, is still copied."""
+
+    def test_a_late_reading_inside_the_window_is_copied_and_one_outside_is_not(self):
+        self.net.local.sensors.append({"id": 1, **reading("2026-11-27T10:00:00Z", humidity=31)})
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(len(self.net.remote.sensors), 1)
+        # Arrives on the Pi after the first run: 30 minutes older than the watermark (a buffered reading of
+        # the ESP32), and one 2 hours older (outside the window: only --full finds it).
+        self.net.local.sensors += [{"id": 2, **reading("2026-11-27T09:30:00Z", humidity=32)},
+                                   {"id": 3, **reading("2026-11-27T08:00:00Z", humidity=33)}]
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(row["humidity"] for row in self.net.remote.sensors), [31, 32], out)
+        self.assertEqual(self.run_main("--full")[0], 0)
+        self.assertEqual(sorted(row["humidity"] for row in self.net.remote.sensors), [31, 32, 33])

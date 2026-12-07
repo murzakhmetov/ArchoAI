@@ -7,7 +7,8 @@ Runs on the Pi (archoai-replicate.timer, every 2 minutes). Inert until server/re
 
     REPLICA_URL=https://<project ref>.supabase.co
     REPLICA_SECRET_KEY=<secret key of the cloud project>
-    REPLICA_LOCAL_PUBLIC_URL=http://<pi address>:54321   (optional: the address stored in photo and model links)
+    REPLICA_LOCAL_PUBLIC_URL=http://<pi address>:54321   (the address stored in photo and model links; may be left
+                                                          out only when the Pi already has artifacts with such links)
     REPLICA_STATE_FILE=...                               (optional; default: the service's /var/lib/archoai when it
                                                           is writable, else server/.replica_state.json)
 
@@ -17,7 +18,8 @@ Copied both ways, additively (nothing is ever deleted, no schema change):
     overwritten by its newer version (updated_at); identical content is never rewritten.
 --dry-run prints the planned writes and writes nothing. --full ignores the watermarks (rescans all).
 Exit code 2 when a server is unreachable or refuses the key. Exit code 1 when a server refused artifacts
-(HTTP 4xx other than 409: they do not heal by themselves); everything else of that run is still replicated.
+(HTTP 4xx other than 409: they do not heal by themselves) or when artifacts with files cannot be copied to the Pi
+because its public address is unknown; everything else of that run is still replicated.
 A passing failure (5xx, timeout, one network error, a 409 duplicate key) only skips that item until the next run.
 A column that one server lacks (a migration applied to the other one only) is left out and logged.
 """
@@ -203,7 +205,8 @@ def main(argv=None, *, repo=REPO, environ=None, transport=None, now=None):
                           now=now or dt.datetime.now(UTC))
         if refused:
             log(f"replication incomplete: {refused} artifact(s) refused by a server (see 'skipped' above); "
-                "they are tried again in every run, but need the cause fixed (a missing migration, a policy, a constraint)")
+                "they are tried again in every run, but need the cause fixed (a missing migration, a policy, a constraint, "
+                "or REPLICA_LOCAL_PUBLIC_URL in server/replica.env)")
             return 1
     except Terminated as err:
         log(f"replication {err}")

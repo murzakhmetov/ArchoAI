@@ -23,8 +23,14 @@ SECRETS = ["secrets.h", "scripts/secrets.h", "box_fans/secrets.h"]
 DEFINE = re.compile(r'^\s*#define\s+(WIFI_SSID|WIFI_PASSWORD|FIREBASE_AUTH)\s+"([^"]*)"', re.M)
 
 
+# The placeholders of the secrets.example.h files: empty, or YOUR_WIFI_NAME / YOUR_WIFI_PASSWORD /
+# YOUR_FIREBASE_AUTH. Nothing else counts: a real password that merely contains "your" (or is only x
+# characters) is a credential and must fail the test.
+PLACEHOLDER = re.compile(r"YOUR_[A-Z0-9_]+")
+
+
 def is_placeholder(value):
-    return value == "" or "YOUR" in value.upper() or set(value) <= {"x", "X", "*", "."}
+    return value == "" or PLACEHOLDER.fullmatch(value) is not None
 
 
 def masked(value):
@@ -45,6 +51,15 @@ class FirmwareCredentials(unittest.TestCase):
                 found = DEFINE.findall(path.read_text(encoding="utf-8", errors="replace"))
                 real = {name: masked(value) for name, value in found if not is_placeholder(value)}
                 self.assertEqual(real, {}, f"{relative}: committed credentials (move them to secrets.h)")
+
+    def test_only_the_known_placeholders_count_as_placeholders(self):
+        for value in ("", "YOUR_WIFI_NAME", "YOUR_WIFI_PASSWORD", "YOUR_FIREBASE_AUTH"):
+            with self.subTest(placeholder=value):
+                self.assertTrue(is_placeholder(value))
+        for value in ("YourSchoolWifi2026", "yourname123", "Yourtown_2026", "MyYOUR_WIFI_NAME", "YOUR_WIFI_NAME2026!",
+                      "your_wifi_name", "xxxx", "Xxxxxxxx", "****", "....", "school", "Mxxxxx1"):
+            with self.subTest(real=value):
+                self.assertFalse(is_placeholder(value))
 
     def test_secrets_h_is_git_ignored_and_not_tracked(self):
         if shutil.which("git") and git("rev-parse", "--is-inside-work-tree").stdout.strip() == "true":

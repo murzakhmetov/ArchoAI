@@ -61,6 +61,22 @@ class PublicRef(NamedTuple):
     path: str
 
 
+VERSION = re.compile(r"[?]v=[0-9]+$")
+
+
+def link_version(url):
+    """The "?v=<millis>" the app appends to image_path when it replaces a photo at the same storage path
+    (so that a client does not show the cached old picture); "" when the link has none."""
+    found = VERSION.search(url) if isinstance(url, str) else None
+    return found.group(0) if found else ""
+
+
+def with_version(link, source_url):
+    """`link` carrying the version token of `source_url` (unchanged when that has none)."""
+    token = link_version(source_url)
+    return VERSION.sub("", link) + token if token and isinstance(link, str) else link
+
+
 def public_url(origin, bucket, path):
     return f"{origin}{PUBLIC}{bucket}/{urllib.parse.quote(path, safe='/')}"
 

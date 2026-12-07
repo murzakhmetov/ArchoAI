@@ -13,6 +13,7 @@ from util.inference_utils import create_model, inference
 from main import Parameters
 from tripo_client import TripoClient, TripoError
 import gemini_call
+from lang import tr
 from supabase_models import store_model, clamp_crack_percentage
 from backend_select import ServerConfigError, load_server_config, select_server, server_from_env
 
@@ -361,7 +362,13 @@ def start_pipeline():
         analyzed_photo_bytes = analyze_cracks_with_ml(primary_photo_bytes)
         storage_image_url = upload_to_supabase_storage(analyzed_photo_bytes)
         model_url, tripo_task_id = generate_3d_model_with_tripo(raw_photos)
-        artifact_info = analyze_artifact_with_gemini(primary_photo_bytes)
+        try:
+            artifact_info = analyze_artifact_with_gemini(primary_photo_bytes)
+        except Exception as e:
+            # No key, or Gemini stayed busy: the paid 3D model and the photos must not be lost
+            print(tr(f"Gemini недоступен ({str(e)[:160]}): артефакт сохраняется без описания, с именем «Scan (not analyzed)».",
+                     f"Gemini is not available ({str(e)[:160]}): the artifact is saved without a description, named 'Scan (not analyzed)'."))
+            artifact_info = gemini_call.normalize_analysis({"name": "Scan (not analyzed)", "condition": "Not analyzed"})
         save_all_to_supabase(artifact_info, storage_image_url, model_url, tripo_task_id)
     except Exception as e:
         print(f"\nОшибка в конвейере: {e}")

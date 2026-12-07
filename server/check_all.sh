@@ -12,6 +12,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$REPO/scripts/scripts/venv/bin/python"
 FLUTTER="$HOME/development/flutter/bin/flutter"
 export PATH="$HOME/.local/bin:$HOME/development/flutter/bin:$PATH" FLUTTER_SUPPRESS_ANALYTICS=true
+# On the Pi a live suite that cannot reach the server, or finds no keys, is a FAIL, not a SKIP
+# (server/tests/test_server_api.py). Run with ARCHOAI_REQUIRE_SERVER=0 on a machine without the server.
+export ARCHOAI_REQUIRE_SERVER="${ARCHOAI_REQUIRE_SERVER:-1}"
 LOGS="$(mktemp -d /tmp/archoai-check.XXXXXX)"
 results=()
 failed=()
@@ -38,10 +41,18 @@ suite() { "$PY" -B "$REPO/server/tests/run_suite.py" "$@"; }
 services() {
   systemctl is-active --quiet archoai-supabase.service || { echo "archoai-supabase.service is not active"; return 1; }
   systemctl is-active --quiet archoai-api-lan.service || { echo "archoai-api-lan.service is not active"; return 1; }
-  local unhealthy
-  unhealthy="$(docker ps --filter label=com.supabase.cli.project=ArchoAI --format '{{.Names}} {{.Status}}' | grep -v healthy | grep -v supabase_rest || true)"
+  # The systemd unit is a oneshot that stays active after the stack died, so look at the containers
+  # themselves: docker failing or no container running is a failure, not an empty (clean) list.
+  local filter="label=com.supabase.cli.project=ArchoAI" containers unhealthy ports
+  # stderr is kept out of the list (a docker warning on a healthy stack must not look like a sick container)
+  containers="$(docker ps --filter "$filter" --format '{{.Names}} {{.Status}}' 2>/dev/null)" \
+    || { echo "docker ps failed: $(docker ps --filter "$filter" 2>&1 | tail -n 3)"; return 1; }
+  [ -n "$containers" ] || { echo "no Supabase container is running"; return 1; }
+  # "(unhealthy)" contains "healthy": only "(healthy)" counts as healthy.
+  unhealthy="$(printf '%s\n' "$containers" | grep -v '(healthy)' | grep -v supabase_rest || true)"
   [ -z "$unhealthy" ] || { echo "unhealthy: $unhealthy"; return 1; }
-  docker ps --filter label=com.supabase.cli.project=ArchoAI --format '{{.Ports}}' | grep -q '0\.0\.0\.0\|:::' \
+  ports="$(docker ps --filter "$filter" --format '{{.Ports}}' 2>/dev/null)" || { echo "docker ps failed (ports)"; return 1; }
+  printf '%s\n' "$ports" | grep -q '0\.0\.0\.0\|:::' \
     && { echo "a container port is published on all interfaces"; return 1; }
   return 0
 }
@@ -169,6 +180,7 @@ step "scanner end to end (withbutton*.py)"         suite "$REPO/server/tests" te
 step "crack detection API (main.py)"               suite "$REPO/server/tests" test_crack_api.py
 step "backup and restore"                          suite "$REPO/server/tests" test_backup.py
 step "replicator cloud <-> Pi (fake servers)"       suite "$REPO/server/tests" "test_replicate*.py"
+step "migrations on a throwaway PostgreSQL"         suite "$REPO/supabase/tests" test_migrations.py
 step "database policies (supabase/tests/smoke.sh)" bash "$REPO/supabase/tests/smoke.sh"
 step "migrations describe the database (drift)"   python3 "$REPO/supabase/tests/migration_drift.py"
 step "web UI (web-deepcrack)"                      web_ui

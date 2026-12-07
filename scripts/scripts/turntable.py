@@ -8,6 +8,10 @@
     python turntable.py hold on         # keep the motor current on between moves (default off: silent)
     python turntable.py off             # motor current off
 
+speed, ramp and hold live in the Arduino's RAM only: opening the port resets the board, so every
+reopen, each scan of turntable_scan.py included, starts with the firmware defaults (22 rpm, 0.3 s,
+S-curve, current off). Only "steps" is saved (EEPROM) and also applies to scans.
+
 The port comes from TURNTABLE_PORT, otherwise the first Arduino-like USB serial device is used.
 """
 import glob

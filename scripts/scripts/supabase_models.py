@@ -134,10 +134,13 @@ def clamp_crack_percentage(value: Any) -> float:
 
     The database rejects a whole artifact whose crack_percentage lies outside 0..100, so the value
     is clamped.  Missing, NaN, infinite and non-numeric values (booleans and text such as "abc"
-    included) become 0.0; numeric text such as "7.5" is accepted.
+    included) become 0.0; numeric text such as "7.5", "15%" or "12,5 %" is accepted (the app reads
+    the same texts: AiService.normalizeAnalysis).
     """
     if value is None or isinstance(value, bool):
         return 0.0
+    if isinstance(value, str):
+        value = "".join(value.replace("%", "").replace(",", ".").split())
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):

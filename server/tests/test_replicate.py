@@ -197,16 +197,28 @@ class ArtifactTests(ReplicateCase):
         self.run_main()
         self.assertNotIn(("models-01", "a1.glb"), self.net.remote.objects)
 
-    def test_unknown_local_address_skips_the_item_not_the_run(self):
+    def test_unknown_local_address_skips_the_item_not_the_run_but_ends_with_exit_1(self):
         self.configure(REPLICA_LOCAL_PUBLIC_URL="")
         (self.repo / "server" / "replica.env").write_text(
             f"REPLICA_URL={REMOTE}\nREPLICA_SECRET_KEY={SECRET['remote']}\n")
         self.net.remote.artifacts["r1"] = artifact("r1", "Coin", updated_at="2026-11-20T10:00:00+00:00", base=REMOTE)
         self.net.remote.objects[("artifact-images", "r1.jpg")] = (b"x", "image/jpeg")
         code, out = self.run_main()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1, out)  # not a silent success: the Pi never receives the artifact
         self.assertIn("REPLICA_LOCAL_PUBLIC_URL", out)
         self.assertEqual(self.net.local.artifacts, {})
+
+    def test_unknown_local_address_does_not_stop_the_sensor_copy(self):
+        self.configure(REPLICA_LOCAL_PUBLIC_URL="")
+        (self.repo / "server" / "replica.env").write_text(
+            f"REPLICA_URL={REMOTE}\nREPLICA_SECRET_KEY={SECRET['remote']}\n")
+        self.net.remote.artifacts["r1"] = artifact("r1", "Coin", updated_at="2026-11-20T10:00:00+00:00", base=REMOTE)
+        self.net.remote.objects[("artifact-images", "r1.jpg")] = (b"x", "image/jpeg")
+        self.net.remote.artifacts["r2"] = dict(artifact("r2", "Plain", updated_at="2026-11-20T10:00:00+00:00"),
+                                               image_path="")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("r2", self.net.local.artifacts)  # an artifact without files is still copied
 
 
 class RobustnessTests(ReplicateCase):

@@ -3,7 +3,7 @@ import re
 from typing import NamedTuple
 
 from .client import FATAL, ServerError
-from .util import BUCKET_OK, MODEL_BUCKET, is_scan_model, managed, parse_public, public_url, ref_text
+from .util import BUCKET_OK, MODEL_BUCKET, is_scan_model, managed, parse_public, public_url, ref_text, with_version
 
 UNCHANGED = object()  # model_file_id of the target row stays as it is
 LIMIT_CODES = ("53100", "54000")    # storage_full / file too large: what pick_model_bucket answers when it refuses
@@ -25,7 +25,8 @@ class Carried(NamedTuple):
 
 def require_public(side):
     if not side.public:
-        raise ServerError("item", f"{side.name}: public address unknown, set REPLICA_LOCAL_PUBLIC_URL in server/replica.env")
+        # Kind "setup": not a passing failure. It repeats in every run until the address is configured.
+        raise ServerError("setup", f"{side.name}: public address unknown, set REPLICA_LOCAL_PUBLIC_URL in server/replica.env")
 
 
 MD5 = re.compile(r"[0-9a-f]{32}")
@@ -170,7 +171,9 @@ def carry_image(row, existing, src, dst, sides, log, defer=None):
     require_public(dst)
     kept = _kept(existing, "image_path", ref, sides, dst)
     if copy_object(src.server, dst.server, ref.bucket, ref.path, log, defer):
-        return existing["image_path"] if kept else public_url(dst.public, ref.bucket, ref.path)
+        # The target's link carries the source's "?v=" token: the app adds a new one when it replaces the photo
+        # at the same path, and a link without it would show the cached old picture.
+        return with_version(existing["image_path"] if kept else public_url(dst.public, ref.bucket, ref.path), url)
     return existing["image_path"] if kept else url
 
 

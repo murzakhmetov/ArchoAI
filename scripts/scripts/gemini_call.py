@@ -7,9 +7,12 @@ up to RETRIES times with a growing pause, then the next model of the list is use
     GEMINI_MODEL            the first model (default gemini-3.1-flash-lite)
     GEMINI_FALLBACK_MODELS  comma separated, tried in order when the first one stays busy
                             (default gemini-2.5-flash-lite,gemini-2.5-flash)
+    GEMINI_TIMEOUT          seconds one request may take (default 45). A dead Wi-Fi link can leave a
+                            request hanging for ever; after the limit the next model is tried.
 """
 import json
 import os
+import threading
 import time
 
 from lang import tr
@@ -18,6 +21,45 @@ from supabase_models import clamp_crack_percentage
 DEFAULT_FALLBACK_MODELS = "gemini-2.5-flash-lite,gemini-2.5-flash"
 RETRIES = 3
 TRANSIENT_CODES = (429, 500, 502, 503, 504)
+DEFAULT_TIMEOUT_SECONDS = 45
+MAX_TIMEOUT_SECONDS = 3600  # "inf" or a huge value would make thread.join() raise OverflowError
+
+
+def request_timeout():
+    """GEMINI_TIMEOUT in seconds. Text, 0, negative values and nan give the default; inf and huge
+    values are capped at an hour."""
+    try:
+        seconds = float(os.getenv("GEMINI_TIMEOUT") or DEFAULT_TIMEOUT_SECONDS)
+    except ValueError:
+        seconds = DEFAULT_TIMEOUT_SECONDS
+    if not seconds > 0:  # also nan
+        return DEFAULT_TIMEOUT_SECONDS
+    return min(seconds, MAX_TIMEOUT_SECONDS)
+
+
+class GeminiTimeout(TimeoutError):
+    """One Gemini request did not answer within GEMINI_TIMEOUT seconds."""
+
+
+def _call_with_deadline(func, seconds):
+    """func() with a hard time limit. The request runs in a helper thread: if it hangs (the network is
+    gone and the SDK waits for ever), the thread is abandoned and GeminiTimeout is raised."""
+    outcome = {}
+
+    def run():
+        try:
+            outcome["value"] = func()
+        except BaseException as exc:  # handed to the caller below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise GeminiTimeout(f"no answer from Gemini within {seconds:g} s")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
 
 
 def model_list(primary):
@@ -37,13 +79,18 @@ def _error_code(exc):
 def generate(client, primary_model, contents, config=None, sleep=time.sleep, log=print):
     """client.models.generate_content with retries and model fallback. Returns the response."""
     last_error = None
+    seconds = request_timeout()
     for model in model_list(primary_model):
         for attempt in range(RETRIES):
             try:
-                return client.models.generate_content(model=model, contents=contents, config=config)
+                return _call_with_deadline(
+                    lambda: client.models.generate_content(model=model, contents=contents, config=config), seconds)
             except Exception as exc:  # google.genai.errors.APIError, or a network error
                 last_error = exc
                 code = _error_code(exc)
+                if isinstance(exc, GeminiTimeout):  # the link is probably dead: do not wait again, next model
+                    log(tr(f"  Gemini ({model}) не ответил за {seconds:g} с.", f"  Gemini ({model}) did not answer within {seconds:g} s."))
+                    break
                 if code == 404:  # this model is not available for the key: try the next one
                     log(tr(f"  Модель {model} недоступна, пробуем следующую.", f"  Model {model} is not available, trying the next one."))
                     break

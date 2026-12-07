@@ -72,12 +72,19 @@
 #define AUTO_TEMP_MID    25.0     // °C:  >= this, fans at 60 %
 #define AUTO_HUM_HIGH    70.0     // %:   >= this, fans at 100 %
 #define AUTO_HUM_MID     60.0     // %:   >= this, fans at 60 %
+// The fans switch DOWN later than they switch up, so a reading that jitters around a threshold
+// (the DHT11 steps in whole degrees and whole percent) does not turn them on and off every 2 s:
+//   100 % -> 60 % only below AUTO_TEMP_HIGH - AUTO_TEMP_BAND (27 C) AND AUTO_HUM_HIGH - AUTO_HUM_BAND (68 %)
+//    60 % -> off  only below AUTO_TEMP_MID  - AUTO_TEMP_BAND (24 C) AND AUTO_HUM_MID  - AUTO_HUM_BAND (58 %)
+#define AUTO_TEMP_BAND   1.0      // °C
+#define AUTO_HUM_BAND    2.0      // %
 
 #define READINGS_INTERVAL_MS    5000    // Supabase allows one row per 2 s
 #define STATE_INTERVAL_MS       5000
 #define CONTROL_INTERVAL_MS     2000
 #define CONTROL_STALE_MS        60000   // no answer this long: back to auto
 #define SENSOR_STALE_MS         30000   // no good DHT read this long: sensor counts as lost
+#define READING_POST_MAX_AGE_MS 10000   // a reading older than this is not posted as a fresh row
 #define WIFI_RETRY_MS           10000
 
 DHT dht(DHT_PIN, DHT_TYPE);
@@ -105,6 +112,7 @@ float temperature = NAN;
 float humidity = NAN;
 bool fanOn = false;
 int fanPower = 0;
+int autoLevel = 0;              // last level chosen in auto mode (0, 60 or 100), for the hysteresis
 
 bool beginSupabase(HTTPClient &http, const String &url) {
   if (url.startsWith("https://")) return http.begin(tlsSupabase, url);
@@ -130,11 +138,28 @@ void fanWrite(int percent) {
   fanOn = percent > 0;
 }
 
-int autoPower() {
-  if (isnan(temperature) || isnan(humidity)) return 100;  // sensor lost: ventilate to be safe
-  if (temperature >= AUTO_TEMP_HIGH || humidity >= AUTO_HUM_HIGH) return 100;
-  if (temperature >= AUTO_TEMP_MID || humidity >= AUTO_HUM_MID) return 60;
+// Auto fan level (0, 60 or 100 %) for a reading, given the level the fans have now (hysteresis, see
+// AUTO_TEMP_BAND). The switch-on points are the plain thresholds; the switch-off points are lower.
+int autoPowerFor(float t, float h, int current) {
+  if (isnan(t) || isnan(h)) return 100;  // sensor lost: ventilate to be safe
+  if (t >= AUTO_TEMP_HIGH || h >= AUTO_HUM_HIGH) return 100;
+  if (current >= 100 && (t >= AUTO_TEMP_HIGH - AUTO_TEMP_BAND || h >= AUTO_HUM_HIGH - AUTO_HUM_BAND)) return 100;
+  if (t >= AUTO_TEMP_MID || h >= AUTO_HUM_MID) return 60;
+  if (current >= 60 && (t >= AUTO_TEMP_MID - AUTO_TEMP_BAND || h >= AUTO_HUM_MID - AUTO_HUM_BAND)) return 60;
   return 0;
+}
+
+int autoPower() {
+  bool lost = isnan(temperature) || isnan(humidity);
+  int level = autoPowerFor(temperature, humidity, autoLevel);
+  autoLevel = lost ? 0 : level;  // a lost sensor leaves no level to hold on to
+  return level;
+}
+
+// True while the last good DHT read is recent enough to post it as a new row. The fans keep the old
+// value for SENSOR_STALE_MS; the database must not get a frozen value with a fresh time.
+bool readingFresh(unsigned long now, unsigned long lastGoodRead) {
+  return now - lastGoodRead < READING_POST_MAX_AGE_MS;
 }
 
 bool manualActive() {
@@ -143,6 +168,7 @@ bool manualActive() {
 
 void applyFans() {
   if (manualActive()) {
+    autoLevel = 0;  // back in auto mode the hysteresis starts from "off"
     fanWrite(control.enabled ? control.power : 0);
   } else {
     fanWrite(autoPower());
@@ -198,9 +224,12 @@ void sendFanState() {
   http.end();
 }
 
-// POST /rest/v1/box_data: one reading. Skipped while the sensor is lost (no fake numbers).
-void sendReadings() {
+// POST /rest/v1/box_data: one reading. Skipped while the sensor is lost or silent (no fake numbers).
+// now: the time of this loop's DHT read. A fresh millis() would include the slow Firebase requests
+// before this call (up to ~5 s each), and a good reading would count as old.
+void sendReadings(unsigned long now) {
   if (isnan(temperature) || isnan(humidity)) return;
+  if (!readingFresh(now, lastSensorOk)) return;  // DHT silent for a while: do not repeat the old numbers
   JsonDocument doc;
   doc["temperature"] = roundf(temperature * 10) / 10.0;
   doc["humidity"]    = roundf(humidity * 10) / 10.0;
@@ -284,7 +313,7 @@ void loop() {
 
   if (online && now - lastReadings >= READINGS_INTERVAL_MS) {
     lastReadings = now;
-    sendReadings();
+    sendReadings(now);
   }
 
   delay(200);

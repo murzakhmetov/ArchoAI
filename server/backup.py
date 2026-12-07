@@ -109,15 +109,29 @@ def create(dest, keep=KEEP):
     prune(dest, keep)
 
 
+RESTRICT_LINE = re.compile(r"\\(?:un)?restrict [0-9A-Za-z]+")
+
+
+def without_restrict_lines(dump):
+    """The dump without the \\restrict KEY and \\unrestrict KEY lines that newer pg_dump versions write at its very
+    start and end (psql meta-commands that a restore through psql -f does not need). Only those two lines are
+    removed, and only there: a text value may contain a line that starts with a backslash."""
+    lines = dump.split("\n")
+    for index in [*range(min(10, len(lines))), *range(max(10, len(lines) - 5), len(lines))]:
+        if RESTRICT_LINE.fullmatch(lines[index]):
+            lines[index] = None
+    return "\n".join(line for line in lines if line is not None)
+
+
 def write_backup(dest, key):
     command = ["docker", "exec", DB_CONTAINER, "pg_dump", "-U", "supabase_admin", "-d", "postgres",
                "--data-only", "--column-inserts", "--rows-per-insert=1000", "--no-owner", "--no-privileges"]
     for table in TABLES:
         command += ["-t", table]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=900)
+    done = subprocess.run(command, capture_output=True, timeout=900)  # bytes: a text value keeps its \r and \x0c
     if done.returncode != 0:
-        sys.exit(f"pg_dump failed: {done.stderr.strip()[-800:]}")
-    dump = "\n".join(line for line in done.stdout.splitlines() if not line.startswith("\\"))  # no psql meta-commands
+        sys.exit(f"pg_dump failed: {done.stderr.decode('utf-8', 'replace').strip()[-800:]}")
+    dump = without_restrict_lines(done.stdout.decode("utf-8"))
     (dest / "data.sql").write_text("SET session_replication_role = replica;\n" + dump + "\nRESET session_replication_role;\n",
                                    encoding="utf-8")
 
@@ -150,7 +164,8 @@ def restore(source, force):
     before = counts()
     if any(before.values()) and not force:
         sys.exit(f"the server already has rows {before}; restore is meant for a fresh server (--force to load anyway)")
-    psql((source / "data.sql").read_text(encoding="utf-8"), single_transaction=True)
+    # Bytes, not read_text(): universal newlines would turn a \r\n or \r inside a text value into \n
+    psql((source / "data.sql").read_bytes().decode("utf-8"), single_transaction=True)
     after = counts()
     print(f"rows restored: {{{', '.join(f'{k}: {after[k] - before[k]}' for k in after)}}} (backup had {expected})")
 

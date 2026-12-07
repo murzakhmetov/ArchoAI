@@ -42,6 +42,10 @@ class FakeResponse:
     def __init__(self, status, payload=None):
         self.status_code = status
         self.text = "" if payload is None else json.dumps(payload)
+        self.payload = payload
+
+    def json(self):
+        return self.payload
 
 
 class Network:
@@ -136,14 +140,14 @@ class FakeTripo:
         return b"glTF" + b"\0" * 16
 
 
-def scan(pipeline, name, env, net, tripo=None, stored=None):
+def scan(pipeline, name, env, net, tripo=None, stored=None, gemini=None):
     """One start_pipeline() of the script: fake photos, DeepCrack and Gemini; Tripo only with `tripo`."""
     out = io.StringIO()
     photos = lambda count=4: [b"\xff\xd8\xff photo %d" % i for i in range(count)]  # noqa: E731
     with mock.patch.dict(os.environ, env, clear=True), mock.patch("requests.get", net.get), \
             mock.patch("requests.post", net.post), mock.patch.object(pipeline, CAPTURE[name], photos), \
             mock.patch.object(pipeline, "analyze_cracks_with_ml", lambda photo, *args, **kwargs: photo), \
-            mock.patch.object(pipeline, "analyze_artifact_with_gemini", lambda *args, **kwargs: dict(GEMINI_OK)), \
+            mock.patch.object(pipeline, "analyze_artifact_with_gemini", gemini or (lambda *args, **kwargs: dict(GEMINI_OK))), \
             mock.patch.object(pipeline, "TRIPO_API_KEY", "tsk_test" if tripo else None), \
             mock.patch.object(pipeline, "TripoClient", types.SimpleNamespace(from_env=lambda: tripo)), \
             mock.patch.object(pipeline, "store_model", lambda *args, **kwargs: stored), \
@@ -232,6 +236,22 @@ class NoGeminiKeyTests(unittest.TestCase):
                 self.assertIsNone(pipeline.client)
                 with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"), contextlib.redirect_stdout(io.StringIO()):
                     pipeline.analyze_artifact_with_gemini(b"\xff\xd8\xff photo")
+
+    def test_without_a_key_the_paid_model_is_still_saved_as_a_pending_row(self):
+        # r5-12: without a key the paid model and the photos are still saved, with a placeholder name
+        def no_key(*args, **kwargs):
+            raise RuntimeError("GEMINI_API_KEY is not set")
+
+        for name in SCRIPTS:
+            with self.subTest(name):
+                pipeline = load_pipeline(name, ONE_SERVER, up={PI})
+                net = Network(up={PI})
+                output = scan(pipeline, name, ONE_SERVER, net, tripo=FakeTripo("wait"), gemini=no_key)
+                self.assertEqual(len(net.rows), 1, output[-2000:])
+                row = net.rows[0][1]
+                self.assertEqual((row["status"], row["tripo_task_id"]), ("pending", TASK))
+                self.assertEqual((row["name"], row["condition"], row["crack_percentage"]),
+                                 ("Scan (not analyzed)", "Not analyzed", 0.0))
 
     def test_a_key_still_makes_a_client(self):
         for name in SCRIPTS:

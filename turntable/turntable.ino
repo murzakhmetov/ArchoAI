@@ -26,12 +26,9 @@ uint8_t axisMask = 0b111;      // which slots are driven: all three by default, 
 
 const uint16_t EEPROM_MAGIC = 0xA7C1;
 long stepsPerTurn = 200;
-// Defaults chosen by measuring the motor noise with the webcam microphone (full steps, 200 per turn):
-// 12 rpm with a 0.4 s constant-acceleration ramp was the quietest of everything tried, near the room
-// background (1.2 s per 60 degrees). Slower (3-6 rpm) and faster (25-30 rpm) ring louder, and the
-// S-curve is louder at every speed. Microstepping jumpers (then STEPS 3200 / 6400) make it silent.
 // Defaults measured with a microphone on this turntable (full steps, 2026-11-28): S-curve at 22 rpm with a
 // 0.3 s ramp made the least noise per 60 degree move (about 3 dB less than linear at 12 rpm).
+// Microstepping jumpers (then STEPS 3200 / 6400) make it silent.
 float rpm = 22.0;          // cruise speed (table turns per minute)
 float rampSeconds = 0.3;   // time to reach the cruise speed (and to stop)
 bool sCurve = true;        // true: speed eases in and out (S-curve), false: constant acceleration

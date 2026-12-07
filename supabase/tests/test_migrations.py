@@ -18,8 +18,9 @@ already has (the API roles, auth.role(), the storage tables, the realtime public
 
 Needs PostgreSQL's server programs (Raspberry Pi OS, Debian, Ubuntu: sudo apt install postgresql), or
 PG_BIN=<folder with initdb, pg_ctl, postgres and psql>. The database tests skip without them, and as
-root because PostgreSQL refuses to run as root. The server runs in a temporary folder on a free port of
-127.0.0.1 and is removed at the end. Standard library only.
+root because PostgreSQL refuses to run as root (with ARCHOAI_REQUIRE_POSTGRES=1, which the CI job sets,
+they fail instead). The server runs in a temporary folder on a free port of 127.0.0.1 and is removed at
+the end. Standard library only.
 """
 import glob
 import json
@@ -64,6 +65,7 @@ WITHOUT = {name: [f for f in OLD if f.name != name] for name in (
 CLOUD_OLD = [f for f in OLD if f.name not in PI_ONLY]
 
 GRANTS = "20261206000001_model_storage_grants.sql"
+FUNCTIONS = "20261207000001_model_functions_service_role.sql"
 MODEL_TABLES = ("app_limits", "model_buckets", "model_files")
 
 # What the Storage API does for an upload with upsert (the app replaces models and photos this way).
@@ -98,12 +100,20 @@ def free_port():
 
 class MigrationsOnPostgres(unittest.TestCase):
     @classmethod
+    def unavailable(cls, reason):
+        """A skip, except under ARCHOAI_REQUIRE_POSTGRES=1 (the CI job): there a missing PostgreSQL must not
+        turn the whole database test into a silent "OK (skipped)"."""
+        if os.environ.get("ARCHOAI_REQUIRE_POSTGRES") == "1":
+            raise AssertionError(reason)
+        raise unittest.SkipTest(reason)
+
+    @classmethod
     def setUpClass(cls):
         programs = pg_programs()
         if programs is None:
-            raise unittest.SkipTest("PostgreSQL's server programs were not found (apt install postgresql, or set PG_BIN)")
+            cls.unavailable("PostgreSQL's server programs were not found (apt install postgresql, or set PG_BIN)")
         if hasattr(os, "geteuid") and os.geteuid() == 0:
-            raise unittest.SkipTest("PostgreSQL refuses to run as root: run this test as a normal user")
+            cls.unavailable("PostgreSQL refuses to run as root: run this test as a normal user")
         cls.programs = programs
         cls.tmp = tempfile.mkdtemp(prefix="archoai-migrations-")
         cls.data = os.path.join(cls.tmp, "data")
@@ -121,7 +131,8 @@ class MigrationsOnPostgres(unittest.TestCase):
             # without the default table privileges (tests-6).
             cls.sql("postgres", "create database supabase_template_nodefaults template supabase_template")
             cls.sql("supabase_template_nodefaults",
-                    "alter default privileges in schema public revoke all on tables from anon, authenticated, service_role")
+                    "alter default privileges in schema public revoke all on tables from anon, authenticated, service_role; "
+                    "alter default privileges in schema public revoke all on functions from anon, authenticated, service_role")
         except Exception:
             cls.tearDownClass()  # unittest does not call it when setUpClass fails
             raise
@@ -304,6 +315,29 @@ class MigrationsOnPostgres(unittest.TestCase):
         before = self.fingerprint(db)
         self.apply(db, [MIGRATIONS / GRANTS])
         self.assertEqual(self.fingerprint(db), before, "on the Pi (default privileges) the file changes nothing")
+
+    def test_the_replicator_can_call_the_model_functions_on_a_project_without_default_function_privileges(self):
+        # r5-26: the model functions were revoked from PUBLIC and granted to anon / authenticated only.
+        db = self.new_db(default_privileges=False)
+        self.apply(db, [f for f in FILES if f.name != FUNCTIONS])
+        can = ("select has_function_privilege('service_role', 'public.pick_model_bucket(bigint)', 'execute')")
+        self.assertEqual(self.sql(db, can), "f", "service_role had no EXECUTE before the file")
+        self.apply(db, [MIGRATIONS / FUNCTIONS])
+        for signature in ("pick_model_bucket(bigint)", "register_model_file(text, text, uuid, text, text, text)",
+                          "link_model_files()", "model_storage_usage()"):
+            granted = self.sql(db, f"select has_function_privilege('service_role', 'public.{signature}', 'execute')")
+            self.assertEqual(granted, "t", signature)
+        self.assertEqual(self.sql(db, "begin; set local role service_role; select public.pick_model_bucket(1000); rollback;"),
+                         "models-01")
+        # nothing is opened to anyone else
+        self.assertEqual(self.sql(db, "select has_function_privilege('anon', 'public.link_model_files()', 'execute')"), "f")
+
+    def test_the_service_role_grant_adds_nothing_where_the_defaults_already_grant(self):
+        db = self.new_db()
+        self.apply(db, [f for f in FILES if f.name != FUNCTIONS])
+        before = self.fingerprint(db)
+        self.apply(db, [MIGRATIONS / FUNCTIONS])
+        self.assertEqual(self.fingerprint(db), before)
 
     # ---- stored files
 
