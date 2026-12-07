@@ -272,7 +272,7 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
             Expanded(
               child: SingleChildScrollView(
                 child: Text(
-                  _aiInsight ?? 'Медитация ИИ...',
+                  _aiInsight ?? S.current.aiThinking,
                   style: const TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 15,
@@ -293,7 +293,7 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: const Text('ПРИНЯТО', style: TextStyle(fontWeight: FontWeight.w800)),
+                child: Text(S.current.acknowledge, style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
             SizedBox(height: MediaQuery.of(context).padding.bottom),
@@ -624,9 +624,9 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                               letterSpacing: 1,
                             ),
                           ),
-                          const Text(
-                            'Глубокий анализ сохранности',
-                            style: TextStyle(
+                          Text(
+                            S.current.deepAnalysis,
+                            style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 11,
                             ),
@@ -671,9 +671,9 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                         children: [
                           Icon(Icons.auto_awesome_rounded, color: widget.accentColor, size: 18),
                           const SizedBox(width: 10),
-                          const Text(
-                            'Анализ Gemini',
-                            style: TextStyle(
+                          Text(
+                            S.current.geminiAnalysis,
+                            style: const TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -683,7 +683,7 @@ class _MetricDetailScreenState extends State<MetricDetailScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        _aiInsight ?? 'Готов к анализу...',
+                        _aiInsight ?? S.current.readyToAnalyze,
                         style: const TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 13,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import '../../config/app_colors.dart';
+import '../../config/localization.dart';
 import '../../models/artifact_model.dart';
 import '../../services/tripo_service.dart';
 import '../../services/local_storage_service.dart';
@@ -130,7 +131,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Model saved to device'),
+          content: Text(S.current.viewerSavedSnack),
           backgroundColor: AppColors.mint.withValues(alpha: 0.9),
         ),
       );
@@ -164,7 +165,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
       setState(() => _isDownloading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Download failed: ${redactSecrets(e)}'),
+          content: Text(S.current.viewerDownloadFailed(redactSecrets(e))),
           backgroundColor: AppColors.red.withValues(alpha: 0.9),
         ),
       );
@@ -217,9 +218,9 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
         ),
         title: Column(
           children: [
-            const Text(
-              '3D MODEL VIEWER',
-              style: TextStyle(
+            Text(
+              S.current.viewerTitle,
+              style: const TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 2,
@@ -311,15 +312,15 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                         ],
                       )
                     : ((_isDownloading || _isLoadingLocal) 
-                        ? const Center(
+                        ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                CircularProgressIndicator(color: AppColors.cyan),
-                                SizedBox(height: 16),
+                                const CircularProgressIndicator(color: AppColors.cyan),
+                                const SizedBox(height: 16),
                                 Text(
-                                  'LOADING 3D VIEW...',
-                                  style: TextStyle(
+                                  S.current.viewerLoading,
+                                  style: const TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 10,
                                     letterSpacing: 1,
@@ -332,8 +333,8 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                         : Center(
                             child: Text(
                               _canDownload
-                                  ? 'The model is not saved on this device yet.\nTap SAVE TO DEVICE to fetch it.'
-                                  : 'Model source is missing',
+                                  ? S.current.viewerNotSaved
+                                  : S.current.viewerNoSource,
                               textAlign: TextAlign.center,
                               style: const TextStyle(color: AppColors.textSecondary),
                             ),
@@ -357,11 +358,11 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _buildControlHint(Icons.touch_app_outlined, 'Rotate'),
+                    _buildControlHint(Icons.touch_app_outlined, S.current.hintRotate),
                     const SizedBox(width: 24),
-                    _buildControlHint(Icons.pinch_outlined, 'Zoom'),
+                    _buildControlHint(Icons.pinch_outlined, S.current.hintZoom),
                     const SizedBox(width: 24),
-                    _buildControlHint(Icons.open_with_rounded, 'Pan'),
+                    _buildControlHint(Icons.open_with_rounded, S.current.hintPan),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -386,7 +387,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                             )
                           : const Icon(Icons.download_rounded, size: 20),
                       label: Text(
-                        _isDownloading ? 'DOWNLOADING...' : 'SAVE TO DEVICE',
+                        _isDownloading ? S.current.viewerDownloading : S.current.viewerSave,
                         style: const TextStyle(
                           letterSpacing: 1,
                           fontWeight: FontWeight.w700,
@@ -416,18 +417,18 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                         width: 0.5,
                       ),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.check_circle_outline_rounded,
                           color: AppColors.mint,
                           size: 18,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Text(
-                          'SAVED TO DEVICE',
-                          style: TextStyle(
+                          S.current.viewerSaved,
+                          style: const TextStyle(
                             color: AppColors.mint,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

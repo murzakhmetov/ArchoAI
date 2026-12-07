@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../config/localization.dart';
 import '../models/box_data.dart';
 import 'redact.dart';
 
@@ -76,20 +77,18 @@ class BoxService {
     try {
       return await request.timeout(timeout);
     } on TimeoutException {
-      throw BoxServiceException('Firebase не ответил за ${timeout.inSeconds} с ($action)');
+      throw BoxServiceException(S.current.firebaseTimeout(timeout.inSeconds, action));
     } on http.ClientException catch (e) {
-      throw BoxServiceException('Firebase: ${redactSecrets(e.message)} ($action)');
+      throw BoxServiceException(S.current.firebaseClientError(redactSecrets(e.message), action));
     }
   }
 
   void _check(http.Response response, String action) {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
     if (response.statusCode == 401 || response.statusCode == 403) {
-      throw BoxServiceException(
-        'Firebase отклонил доступ ($action): проверьте правила базы данных',
-      );
+      throw BoxServiceException(S.current.firebaseAccessDenied(action));
     }
-    throw BoxServiceException('Firebase: HTTP ${response.statusCode} ($action)');
+    throw BoxServiceException(S.current.firebaseHttpError(response.statusCode, action));
   }
 
   void close() => _client.close();

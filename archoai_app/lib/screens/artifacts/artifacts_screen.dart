@@ -22,14 +22,24 @@ import '../../widgets/artifact_location_row.dart';
 import '../../widgets/glass_card.dart';
 import '../../services/redact.dart';
 
+/// True when the artifact has a 3D model. A stored Tripo task counts too: its
+/// model can still be fetched.
+bool artifactHasModel(ArtifactModel artifact) =>
+    (artifact.localModelPath != null && artifact.localModelPath!.isNotEmpty) ||
+    (artifact.modelUrl != null && artifact.modelUrl!.isNotEmpty) ||
+    (artifact.tripoTaskId != null && artifact.tripoTaskId!.isNotEmpty);
+
 class ArtifactsScreen extends StatefulWidget {
-  const ArtifactsScreen({super.key, this.locationSource, this.artifactsSource});
+  const ArtifactsScreen({super.key, this.locationSource, this.artifactsSource, this.photoStore});
 
   /// Phone GPS; tests pass a fake one.
   final PhoneLocationSource? locationSource;
 
   /// The artifact list and its realtime stream; tests pass a fake one.
   final ArtifactsSource? artifactsSource;
+
+  /// Where a replaced photo is stored; tests pass a fake one.
+  final ArtifactPhotoStore? photoStore;
 
   @override
   State<ArtifactsScreen> createState() => _ArtifactsScreenState();
@@ -42,6 +52,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   
   late final PhoneLocationSource _locator = widget.locationSource ?? const GeolocatorLocationSource();
   late final ArtifactsSource _source = widget.artifactsSource ?? const SupabaseArtifacts();
+  late final ArtifactPhotoStore _photos = widget.photoStore ?? const SupabaseArtifactPhotos();
 
   /// Saved locations by artifact id (public.artifact_locations).
   Map<String, ArtifactLocation> _locations = const {};
@@ -53,7 +64,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     if (!await launchUrl(location.mapsUri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось открыть карты')),
+          SnackBar(content: Text(S.current.mapsOpenFailed)),
         );
       }
     }
@@ -61,6 +72,9 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
 
   List<ArtifactModel> _artifacts = [];
   bool _isLoading = true;
+  // Why the list could not be loaded (null when it could). An empty list with
+  // this set is not "no artifacts": the server was not reached.
+  String? _loadError;
   bool _isAiAnalyzing = false;
   int _aiProgress = 0;
   String _aiStatus = '';
@@ -145,6 +159,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         setState(() {
           _artifacts = updatedList;
           _isLoading = false;
+          _loadError = null;
         });
       },
       // A realtime hiccup must not become an unhandled async error.
@@ -184,6 +199,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       setState(() {
         _artifacts = data;
         _isLoading = false;
+        _loadError = null;
       });
       // The server answers again: a realtime stream waiting for its retry
       // does not have to wait any longer.
@@ -191,9 +207,13 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       unawaited(_loadLocations());
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        // A list already on screen stays; only an empty one needs the message.
+        _loadError = _artifacts.isEmpty ? redactSecrets(e) : null;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибка загрузки: ${redactSecrets(e)}')),
+        SnackBar(content: Text(S.current.loadErrorSnack(redactSecrets(e)))),
       );
     }
   }
@@ -209,7 +229,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         imageQuality: quality,
       );
     } on PlatformException catch (e) {
-      _showSnack('Нет доступа к камере/фото: ${e.message ?? e.code}', background: AppColors.red);
+      _showSnack(S.current.cameraAccessDenied(e.message ?? e.code), background: AppColors.red);
       return null;
     }
   }
@@ -344,7 +364,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     try {
       if (mounted) {
         setState(() {
-          _aiStatus = 'Uploading 3D model to the cloud...';
+          _aiStatus = S.current.modelUploadingCloud;
           _aiProgress = 98;
         });
       }
@@ -362,10 +382,10 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         }
       });
     } on ModelStorageException catch (e) {
-      _showSnack('The model is saved on this device only. ${e.message}');
+      _showSnack(S.current.modelSavedLocalOnly(e.message));
     } catch (e) {
       debugPrint('Cloud upload of the model failed: $e');
-      _showSnack('The model is saved on this device only: cloud upload failed ($e).');
+      _showSnack(S.current.modelCloudUploadFailed('$e'));
     }
   }
 
@@ -385,7 +405,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     try {
       if (mounted) {
         setState(() {
-          _aiStatus = 'Initializing 3D Scan...';
+          _aiStatus = S.current.scan3dStarting;
           _aiProgress = 10;
         });
       }
@@ -402,7 +422,8 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
           if (!mounted) return;
           setState(() {
             _aiProgress = 10 + (p * 0.8).toInt();
-            _aiStatus = 'Generating 3D Mesh ($p%)...';
+            // The overlay adds the percentage itself.
+            _aiStatus = S.current.meshGenerating;
           });
         },
       );
@@ -414,7 +435,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
 
       if (mounted) {
         setState(() {
-          _aiStatus = 'Downloading 3D model...';
+          _aiStatus = S.current.modelDownloading;
           _aiProgress = 95;
         });
       }
@@ -430,10 +451,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         // The model exists and was paid for. The task id stays stored, so the
         // artifact keeps its 3D button and "Save to device" can try again.
         debugPrint('Could not save the generated model: $e');
-        _showSnack(
-          'The 3D model is ready but could not be saved to the device: $e. '
-          'Open the artifact and tap "Save to device".',
-        );
+        _showSnack(S.current.modelNotSaved('$e'));
         return false;
       }
 
@@ -457,7 +475,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       // A task that ended in a terminal failure can never deliver a model.
       if (e is TripoException && e.taskFailed) await _forgetTask(artifact.id);
       // We don't fail the whole artifact creation if 3D fails, just show a minor error
-      _showSnack('3D Scan failed: $e');
+      _showSnack(S.current.scan3dFailed('$e'));
       return false;
     }
   }
@@ -465,7 +483,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   Future<void> _generate3DForExisting(ArtifactModel artifact) async {
     // Show picker to get a new photo for 3D generation
     final ImageSource? source = await _pickImageSource(
-      'Фото для 3D модели',
+      S.current.photoFor3d,
       subtitle: artifact.name,
     );
     if (source == null) return;
@@ -476,7 +494,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     setState(() {
       _isAiAnalyzing = true;
       _aiProgress = 5;
-      _aiStatus = 'Запуск 3D-сканирования...';
+      _aiStatus = S.current.scan3dStarting;
     });
 
     var created = false;
@@ -488,7 +506,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
 
     // _generateAndSave3D already reported a failure, so only confirm success.
     if (created) {
-      _showSnack('3D модель успешно создана!', background: AppColors.mint);
+      _showSnack(S.current.model3dCreated, background: AppColors.mint);
     }
   }
 
@@ -559,6 +577,32 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   String _mimeTypeFor(String path) =>
       path.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 
+  /// Asks whether the 3D model should be made again from the new photo. Only
+  /// "Replace the model" answers yes; Cancel, a tap outside or Back mean no.
+  Future<bool> _confirmReplaceModel() async {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(S.current.replaceModelTitle),
+        content: Text(S.current.replaceModelBody),
+        actions: [
+          TextButton(
+            key: const Key('keep-model'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(S.current.replaceModelNo),
+          ),
+          TextButton(
+            key: const Key('replace-model'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(S.current.replaceModelYes),
+          ),
+        ],
+      ),
+    );
+    return answer ?? false;
+  }
+
   Future<void> _pickAndUploadImage(ArtifactModel artifact) async {
     final source = await _pickImageSource(
       artifact.imagePath.isEmpty ? S.current.addPhoto : S.current.changePhoto,
@@ -568,10 +612,18 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     final XFile? image = await _pickPhoto(source, 1920, 85);
     if (image == null || !mounted) return;
 
+    // A new model costs a Tripo credit and replaces the one the artifact has
+    // (a better one, when it came from the scanner's several views): ask first.
+    // No model yet: it is made as before. Declining or dismissing the dialog
+    // keeps the model and replaces the photo only.
+    final hadModel = artifactHasModel(artifact);
+    final replaceModel = hadModel ? await _confirmReplaceModel() : true;
+    if (!mounted) return;
+
     setState(() {
       _uploadingArtifactId = artifact.id;
-      _isAiAnalyzing = true; // Use global loading for the 3D part too
-      _aiStatus = 'Initiating 3D Scan...';
+      _isAiAnalyzing = replaceModel; // Use global loading for the 3D part too
+      _aiStatus = S.current.scan3dStarting;
       _aiProgress = 0;
     });
 
@@ -579,9 +631,9 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       // The storage path is reused for a replaced photo, so add a version
       // query to stop Image.network from showing the cached old picture.
       final storedUrl =
-          await _supabaseService.uploadArtifactImage(artifact.id, image.path);
+          await _photos.upload(artifact.id, image.path);
       final url = '$storedUrl?v=${DateTime.now().millisecondsSinceEpoch}';
-      await _supabaseService.updateArtifactImage(artifact.id, url);
+      await _photos.saveUrl(artifact.id, url);
       if (!mounted) return;
 
       setState(() {
@@ -593,11 +645,18 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
       });
 
       // Start 3D scan update
-      await _generateAndSave3D(artifact, File(image.path));
+      final modelMade = replaceModel && await _generateAndSave3D(artifact, File(image.path));
       if (!mounted) return;
 
       setState(() => _isAiAnalyzing = false);
-      _showSnack(S.current.photoSuccess);
+      // Say what happened to the model that was already there.
+      _showSnack(!hadModel
+          ? S.current.photoSuccess
+          : !replaceModel
+              ? S.current.photoReplacedModelKept
+              : modelMade
+                  ? S.current.photoAndModelReplaced
+                  : S.current.photoReplacedModelNotUpdated);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -656,17 +715,52 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                   const SliverFillRemaining(
                     child: Center(child: CircularProgressIndicator(color: AppColors.mint)),
                   )
-                else if (_artifacts.isEmpty)
-                  // Real data only: an empty server shows an empty list, never invented artifacts.
-                  const SliverFillRemaining(
+                else if (_artifacts.isEmpty && _loadError != null)
+                  // The server was not reached: not the same as an empty collection.
+                  SliverFillRemaining(
+                    hasScrollBody: false,
                     child: Center(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.cloud_off_rounded, color: AppColors.textTertiary, size: 48),
+                            const SizedBox(height: 16),
+                            Text(
+                              S.current.artifactsLoadFailed,
+                              key: const Key('artifacts-load-failed'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AppColors.textSecondary, fontSize: 16),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _loadError!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
+                            ),
+                            const SizedBox(height: 16),
+                            TextButton.icon(
+                              onPressed: _loadArtifacts,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text(S.current.retry),
+                              style: TextButton.styleFrom(foregroundColor: AppColors.mint),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else if (_artifacts.isEmpty)
+                  // Real data only: an empty server shows an empty list, never invented artifacts.
+                  SliverFillRemaining(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
                         child: Text(
-                          'На этом сервере пока нет артефактов.\n'
-                          'Отсканируйте находку сканером или нажмите кнопку с камерой, чтобы добавить первую.',
+                          S.current.artifactsEmpty,
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textSecondary),
+                          style: const TextStyle(color: AppColors.textSecondary),
                         ),
                       ),
                     ),
@@ -755,10 +849,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   Widget _buildArtifactCard(ArtifactModel artifact) {
     final isUploading = _uploadingArtifactId == artifact.id;
     final hasImage = artifact.imagePath.isNotEmpty;
-    // A stored Tripo task counts too: its model can still be fetched.
-    final hasModel = (artifact.localModelPath != null && artifact.localModelPath!.isNotEmpty) ||
-        (artifact.modelUrl != null && artifact.modelUrl!.isNotEmpty) ||
-        (artifact.tripoTaskId != null && artifact.tripoTaskId!.isNotEmpty);
+    final hasModel = artifactHasModel(artifact);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -940,7 +1031,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                       Expanded(
                         child: _buildActionButton(
                           icon: hasImage ? Icons.photo_camera_rounded : Icons.add_a_photo_rounded,
-                          label: hasImage ? 'ФОТО ' : 'ДОБАВИТЬ ФОТО',
+                          label: hasImage ? S.current.photoButton : S.current.addPhotoButton,
                           color: hasImage ? AppColors.mint : AppColors.textSecondary,
                           filled: hasImage,
                           onTap: isUploading ? null : () => _pickAndUploadImage(artifact),
@@ -951,7 +1042,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                       Expanded(
                         child: _buildActionButton(
                           icon: Icons.view_in_ar_rounded,
-                          label: hasModel ? '3D МОДЕЛЬ ' : 'СОЗДАТЬ 3D',
+                          label: hasModel ? S.current.model3dButton : S.current.create3dButton,
                           color: hasModel ? AppColors.cyan : AppColors.textSecondary,
                           filled: hasModel,
                           onTap: hasModel

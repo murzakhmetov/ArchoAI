@@ -111,6 +111,11 @@ class SupabaseService {
       password: password,
       register: register,
     );
+    // A new account that must confirm its e-mail has no session: nobody is signed
+    // in on that server yet. Switching would replace the register screen (and its
+    // "check your e-mail" message) with the login page, so stay where we are; the
+    // sign-in after the confirmation fails over by itself.
+    if (register && response.session == null) return response;
     final switchError = await backend.useForThisRun(target, from: failed);
     if (switchError != null) throw Exception(switchError);
     return response;

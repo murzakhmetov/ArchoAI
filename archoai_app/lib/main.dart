@@ -18,6 +18,9 @@ Future<void> main() async {
   // Set preferred orientations
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
+  // The language chosen last time (Russian when nothing is saved). Never throws.
+  await LanguageService.instance.load();
+
   // Picks the server (cloud or Raspberry Pi, see services/backend_config.dart)
   // and initializes Supabase for it.
   final envError = await _loadEnv();

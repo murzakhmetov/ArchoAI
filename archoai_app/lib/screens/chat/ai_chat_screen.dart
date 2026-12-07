@@ -189,7 +189,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    'ИИ анализирует базу данных...',
+                    S.current.chatThinking,
                     style: TextStyle(color: AppColors.textTertiary, fontSize: 12, fontStyle: FontStyle.italic),
                   ),
                 ],
@@ -259,7 +259,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 controller: _controller,
                 style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: 'Спросите ИИ об артефактах...',
+                  hintText: S.current.chatHint,
                   hintStyle: TextStyle(color: AppColors.textTertiary, fontSize: 14),
                   border: InputBorder.none,
                 ),
@@ -298,15 +298,15 @@ class _AiChatScreenState extends State<AiChatScreen> {
             child: const Icon(Icons.psychology_rounded, color: AppColors.mint, size: 64),
           ),
           const SizedBox(height: 24),
-          const Text(
-            'ArchoAI Помощник',
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.bold),
+          Text(
+            S.current.chatTitle,
+            style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 40),
             child: Text(
-              'Спросите меня о состоянии коллекции, параметрах климата или рекомендациях по реставрации.',
+              S.current.chatIntro,
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.7), fontSize: 14),
             ),

@@ -33,18 +33,20 @@ bool boxReadingIsStale(DateTime createdAt, {DateTime? now}) =>
 String? boxStaleLabel(DateTime createdAt, {DateTime? now}) {
   final at = now ?? DateTime.now();
   if (!boxReadingIsStale(createdAt, now: at)) return null;
+  return '${S.current.noFreshData}. ${readingAgeText(createdAt, at)}';
+}
+
+/// "Обновлено 5 мин назад" within the hour, else the time of the reading, with
+/// the date when it is from another day. A reading ahead of the clock is shown
+/// by its time.
+String readingAgeText(DateTime createdAt, DateTime at) {
   final age = at.difference(createdAt);
-  final String when;
-  if (age.inMinutes < 60) {
-    when = 'Обновлено ${age.inMinutes} мин назад';
-  } else {
-    final local = createdAt.toLocal();
-    final sameDay = local.year == at.year && local.month == at.month && local.day == at.day;
-    when = sameDay
-        ? 'Обновлено в ${DateFormat('HH:mm').format(local)}'
-        : 'Обновлено ${DateFormat('dd.MM').format(local)} в ${DateFormat('HH:mm').format(local)}';
-  }
-  return 'Нет свежих данных. $when';
+  if (!age.isNegative && age.inMinutes < 60) return S.current.updatedMinutesAgo(age.inMinutes);
+  final local = createdAt.toLocal();
+  final sameDay = local.year == at.year && local.month == at.month && local.day == at.day;
+  // Digits only, so the same patterns serve both languages.
+  final time = DateFormat('HH:mm').format(local);
+  return sameDay ? S.current.updatedAt(time) : S.current.updatedOnAt(DateFormat('dd.MM').format(local), time);
 }
 
 /// The "Box" tab: air temperature and humidity of the Box ESP32 (Supabase) and
@@ -217,7 +219,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _control = previous);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось отправить команду: ${redactSecrets(e)}')),
+        SnackBar(content: Text(S.current.commandFailed(redactSecrets(e)))),
       );
     } finally {
       if (mounted) setState(() => _writing = false);
@@ -244,7 +246,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
         children: [
           if (_readingsError != null) ...[
-            _ErrorBanner(text: 'Нет связи с сервером данных: $_readingsError'),
+            _ErrorBanner(text: S.current.dataServerNoLink('$_readingsError')),
             const SizedBox(height: 12),
           ],
           if (latest != null) ...[
@@ -283,7 +285,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
             const _Loading(),
           const SizedBox(height: 16),
           if (_fansError != null) ...[
-            _ErrorBanner(text: 'Нет связи с Firebase: $_fansError'),
+            _ErrorBanner(text: S.current.firebaseNoLink('$_fansError')),
             const SizedBox(height: 12),
           ],
           if (_fansReady)
@@ -348,8 +350,8 @@ class _Loading extends StatelessWidget {
 /// Why the tab can be empty: the readings live only on the server the Box
 /// posts to, and the phone may be connected to the other one.
 String boxServerHint(String? serverHost) {
-  const base = 'Данные Box хранятся на сервере, к которому подключена коробка';
-  return serverHost == null || serverHost.isEmpty ? base : '$base (сейчас приложение на: $serverHost)';
+  final base = S.current.boxDataLivesOn;
+  return serverHost == null || serverHost.isEmpty ? base : '$base${S.current.boxAppIsOn(serverHost)}';
 }
 
 class _NoReadings extends StatelessWidget {
@@ -366,11 +368,11 @@ class _NoReadings extends StatelessWidget {
         children: [
           const Icon(Icons.sensors_off_rounded, color: AppColors.textTertiary, size: 40),
           const SizedBox(height: 12),
-          const Text('Нет данных с ESP32 (Box)', style: TextStyle(color: AppColors.textSecondary, fontSize: 15)),
+          Text(S.current.noBoxData, style: const TextStyle(color: AppColors.textSecondary, fontSize: 15)),
           const SizedBox(height: 6),
-          const Text(
-            'ESP32 пишет показания в таблицу box_data',
-            style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
+          Text(
+            S.current.boxWritesTable,
+            style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
           ),
           const SizedBox(height: 6),
           Text(

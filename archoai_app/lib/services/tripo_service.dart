@@ -117,6 +117,10 @@ class TripoService {
 
   static TripoService get instance => _instance ??= TripoService.fromEnv();
 
+  /// Tests put a service with a fake HTTP client here (null: back to the real one).
+  @visibleForTesting
+  static void useForTesting(TripoService? service) => _instance = service;
+
   /// Latest recommended Tripo H-series model at the time of the v3 migration.
   static const String defaultModel = 'v3.1-20260211';
 

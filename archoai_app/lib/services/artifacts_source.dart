@@ -20,3 +20,25 @@ class SupabaseArtifacts implements ArtifactsSource {
   @override
   Stream<List<ArtifactModel>> stream() => SupabaseService.instance.streamArtifacts();
 }
+
+/// Where a replaced photo of an artifact is stored; tests pass a fake one.
+abstract class ArtifactPhotoStore {
+  /// Uploads the file and returns its public URL.
+  Future<String> upload(String artifactId, String filePath);
+
+  /// Points the artifact at the new picture.
+  Future<void> saveUrl(String artifactId, String url);
+}
+
+/// Stores the photo on the Supabase server the app is connected to.
+class SupabaseArtifactPhotos implements ArtifactPhotoStore {
+  const SupabaseArtifactPhotos();
+
+  @override
+  Future<String> upload(String artifactId, String filePath) =>
+      SupabaseService.instance.uploadArtifactImage(artifactId, filePath);
+
+  @override
+  Future<void> saveUrl(String artifactId, String url) =>
+      SupabaseService.instance.updateArtifactImage(artifactId, url);
+}

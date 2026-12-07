@@ -7,15 +7,13 @@ import '../../widgets/glass_card.dart';
 import '../../widgets/server_picker.dart';
 import '../../services/language_service.dart';
 import '../../config/localization.dart';
+import '../../config/app_version.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final user = SupabaseService.instance.currentUser;
-    final email = user?.email ?? 'Unknown';
-
     return ListenableBuilder(
       listenable: LanguageService.instance,
       builder: (context, _) => Scaffold(
@@ -71,7 +69,7 @@ class ProfileScreen extends StatelessWidget {
                         ),
                         child: Center(
                           child: Text(
-                            email.isNotEmpty ? email[0].toUpperCase() : '?',
+                            _email().isNotEmpty ? _email()[0].toUpperCase() : '?',
                             style: const TextStyle(
                               color: AppColors.cyan,
                               fontSize: 36,
@@ -82,7 +80,7 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        email,
+                        _email(),
                         style: const TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 16,
@@ -127,7 +125,7 @@ class ProfileScreen extends StatelessWidget {
                 _buildSettingItem(
                   icon: Icons.notifications_none_rounded,
                   title: S.current.notifications,
-                  subtitle: LanguageService.instance.isRussian ? 'Оповещения датчиков' : 'Sensor alerts',
+                  subtitle: S.current.sensorAlerts,
                   trailing: Container(
                     width: 44,
                     height: 24,
@@ -152,6 +150,7 @@ class ProfileScreen extends StatelessWidget {
                 _buildSettingItem(
                   icon: Icons.language_rounded,
                   title: S.current.language,
+                  // A language is always named in its own language.
                   subtitle: LanguageService.instance.isRussian ? 'Русский' : 'English',
                   onTap: () => LanguageService.instance.toggleLanguage(),
                 ),
@@ -159,7 +158,7 @@ class ProfileScreen extends StatelessWidget {
                 _buildSettingItem(
                   icon: Icons.storage_outlined,
                   title: S.current.storage,
-                  subtitle: LanguageService.instance.isRussian ? '3D модели' : '3D models',
+                  subtitle: S.current.modelsStorage,
                 ),
 
                 const SizedBox(height: 24),
@@ -179,17 +178,17 @@ class ProfileScreen extends StatelessWidget {
                 _buildSettingItem(
                   icon: Icons.info_outline_rounded,
                   title: S.current.version,
-                  subtitle: '1.0.0',
+                  subtitle: appVersion,
                 ),
                 _buildSettingItem(
                   icon: Icons.description_outlined,
                   title: S.current.terms,
-                  subtitle: LanguageService.instance.isRussian ? 'Юридическая информация' : 'Legal info',
+                  subtitle: S.current.legalInfo,
                 ),
                 _buildSettingItem(
                   icon: Icons.shield_outlined,
                   title: S.current.privacy,
-                  subtitle: LanguageService.instance.isRussian ? 'Защита данных' : 'Data protection',
+                  subtitle: S.current.dataProtection,
                 ),
 
                 const SizedBox(height: 32),
@@ -205,7 +204,7 @@ class ProfileScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(16),
                         ),
                         title: Text(
-                          LanguageService.instance.isRussian ? 'Выход' : 'Sign Out',
+                          S.current.signOutTitle,
                           style: const TextStyle(color: AppColors.textPrimary),
                         ),
                         content: Text(
@@ -223,7 +222,7 @@ class ProfileScreen extends StatelessWidget {
                           TextButton(
                             onPressed: () => Navigator.of(ctx).pop(true),
                             child: Text(
-                              LanguageService.instance.isRussian ? 'Выйти' : 'Sign Out',
+                              S.current.signOutAction,
                               style: const TextStyle(color: AppColors.red),
                             ),
                           ),
@@ -266,6 +265,10 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// The signed-in user's e-mail, read on every rebuild so the fallback text
+  /// follows the language.
+  static String _email() => SupabaseService.instance.currentUser?.email ?? S.current.unknownUser;
 
   /// The server in use (cloud or Raspberry Pi); tapping it opens the switch
   /// when a second server is configured.

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
@@ -29,6 +28,16 @@ bool isDeviceOnline(DateTime? latest, {DateTime? now}) {
   if (latest == null) return false;
   final age = (now ?? DateTime.now()).difference(latest);
   return age >= -_clockSkewTolerance && age < _deviceOnlineThreshold;
+}
+
+/// The line shown under an old SPIKE reading, or null while the device is
+/// online. SPIKE posts about every 6 s, so it uses the two-minute online
+/// window (the BOX tab has its own, shorter one). A reading from another day
+/// also names the date.
+String? spikeStaleLabel(DateTime createdAt, {DateTime? now}) {
+  final at = now ?? DateTime.now();
+  if (isDeviceOnline(createdAt, now: at)) return null;
+  return '${S.current.noFreshData}. ${readingAgeText(createdAt, at)}';
 }
 
 /// How often the realtime stream of the SPIKE readings is opened afresh.
@@ -470,7 +479,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Ошибка загрузки данных',
+                        S.current.dataLoadFailed,
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 16,
@@ -490,7 +499,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       TextButton.icon(
                         onPressed: _loadData,
                         icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Повторить'),
+                        label: Text(S.current.retry),
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.cyan,
                         ),
@@ -512,17 +521,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       size: 48,
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'Нет данных с датчиков',
-                      style: TextStyle(
+                    Text(
+                      S.current.noSensorData,
+                      style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 16,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Подключите устройство ArchoAI',
-                      style: TextStyle(
+                    Text(
+                      S.current.connectDevice,
+                      style: const TextStyle(
                         color: AppColors.textTertiary,
                         fontSize: 12,
                       ),
@@ -536,16 +545,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
-                  ..._buildMetricSection(
-                    S.current.airSection,
-                    Icons.air_rounded,
-                    SensorMetric.values.where((m) => !m.isSoil),
-                  ),
-                  const SizedBox(height: 4),
-                  ..._buildMetricSection(
-                    S.current.soilSection,
-                    Icons.grass_rounded,
-                    SensorMetric.values.where((m) => m.isSoil),
+                  // Dimmed while the numbers are old, so they are not read as
+                  // current (the cards stay tappable).
+                  Opacity(
+                    opacity: spikeStaleLabel(_latestData!.createdAt) != null ? 0.45 : 1.0,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ..._buildMetricSection(
+                          S.current.airSection,
+                          Icons.air_rounded,
+                          SensorMetric.values.where((m) => !m.isSoil),
+                        ),
+                        const SizedBox(height: 4),
+                        ..._buildMetricSection(
+                          S.current.soilSection,
+                          Icons.grass_rounded,
+                          SensorMetric.values.where((m) => m.isSoil),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 4),
 
@@ -554,9 +573,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'СВОДКА ПО МИКРОКЛИМАТУ',
-                          style: TextStyle(
+                        Text(
+                          S.current.microclimateSummary,
+                          style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -565,7 +584,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(height: 16),
                         _buildSummaryRow(
-                          'Точек данных (24ч)',
+                          S.current.dataPoints24h,
                           '${_history.length}',
                           AppColors.textPrimary,
                         ),
@@ -584,21 +603,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildLastUpdateText() {
     if (_latestData == null) return const SizedBox();
     
-    final diff = DateTime.now().difference(_latestData!.createdAt);
-    String timeText;
-    
-    if (diff.inSeconds < 60) {
-      timeText = 'Только что';
-    } else if (diff.inMinutes < 60) {
-      timeText = 'Обновлено ${diff.inMinutes} мин назад';
+    final stale = spikeStaleLabel(_latestData!.createdAt);
+    final String timeText;
+    if (stale != null) {
+      timeText = stale;
+    } else if (DateTime.now().difference(_latestData!.createdAt).inSeconds < 60) {
+      timeText = S.current.justNow;
     } else {
-      timeText = 'Обновлено в ${DateFormat('HH:mm').format(_latestData!.createdAt.toLocal())}';
+      timeText = readingAgeText(_latestData!.createdAt, DateTime.now());
     }
 
     return Text(
       timeText,
-      style: const TextStyle(
-        color: AppColors.textTertiary,
+      style: TextStyle(
+        color: stale != null ? AppColors.textSecondary : AppColors.textTertiary,
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),

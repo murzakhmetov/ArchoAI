@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
+import '../../config/localization.dart';
 import '../../services/supabase_service.dart';
 import '../../services/auth_error_text.dart';
 import '../../widgets/neon_button.dart';
@@ -44,8 +45,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(signedIn
-                ? 'Account created! You are signed in.'
-                : 'Account created! Check your email for verification.'),
+                ? S.current.accountCreatedSignedIn
+                : S.current.accountCreatedCheckEmail),
             backgroundColor: AppColors.mint.withValues(alpha: 0.9),
           ),
         );
@@ -55,7 +56,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(authErrorText('Registration failed', e)),
+            content: Text(authErrorText(S.current.registrationFailed, e)),
             backgroundColor: AppColors.red.withValues(alpha: 0.9),
           ),
         );
@@ -73,9 +74,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'CREATE ACCOUNT',
-          style: TextStyle(
+        title: Text(
+          S.current.createAccountButton,
+          style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             letterSpacing: 2,
@@ -90,9 +91,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             children: [
               const SizedBox(height: 40),
 
-              const Text(
-                'JOIN ARCHOAI',
-                style: TextStyle(
+              Text(
+                S.current.joinArchoai,
+                style: const TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -100,9 +101,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Create your account',
-                style: TextStyle(
+              Text(
+                S.current.createYourAccount,
+                style: const TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
@@ -119,9 +120,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       style: const TextStyle(color: AppColors.textPrimary),
-                      decoration: const InputDecoration(
-                        hintText: 'Email address',
-                        prefixIcon: Icon(
+                      decoration: InputDecoration(
+                        hintText: S.current.emailHint,
+                        prefixIcon: const Icon(
                           Icons.mail_outline_rounded,
                           color: AppColors.textTertiary,
                           size: 20,
@@ -129,10 +130,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'Please enter your email';
+                          return S.current.enterEmail;
                         }
                         if (!value.contains('@')) {
-                          return 'Please enter a valid email';
+                          return S.current.enterValidEmail;
                         }
                         return null;
                       },
@@ -144,7 +145,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       obscureText: _obscurePassword,
                       style: const TextStyle(color: AppColors.textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Password',
+                        hintText: S.current.passwordHint,
                         prefixIcon: const Icon(
                           Icons.lock_outline_rounded,
                           color: AppColors.textTertiary,
@@ -165,10 +166,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
-                          return 'Please enter a password';
+                          return S.current.enterNewPassword;
                         }
                         if (value.length < 6) {
-                          return 'Password must be at least 6 characters';
+                          return S.current.passwordTooShort;
                         }
                         return null;
                       },
@@ -180,7 +181,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       obscureText: _obscureConfirm,
                       style: const TextStyle(color: AppColors.textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Confirm password',
+                        hintText: S.current.confirmPasswordHint,
                         prefixIcon: const Icon(
                           Icons.lock_outline_rounded,
                           color: AppColors.textTertiary,
@@ -201,7 +202,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       validator: (value) {
                         if (value != _passwordController.text) {
-                          return 'Passwords do not match';
+                          return S.current.passwordsDontMatch;
                         }
                         return null;
                       },
@@ -209,7 +210,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const SizedBox(height: 32),
 
                     NeonButton(
-                      label: 'CREATE ACCOUNT',
+                      label: S.current.createAccountButton,
                       isLoading: _isLoading,
                       onPressed: _signUp,
                       icon: Icons.person_add_alt_1_rounded,
@@ -224,16 +225,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: GestureDetector(
                   onTap: () => Navigator.of(context).pop(),
                   child: RichText(
-                    text: const TextSpan(
-                      text: 'Already have an account? ',
-                      style: TextStyle(
+                    text: TextSpan(
+                      text: S.current.haveAccountPrompt,
+                      style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 14,
                       ),
                       children: [
                         TextSpan(
-                          text: 'Sign in',
-                          style: TextStyle(
+                          text: S.current.signInLink,
+                          style: const TextStyle(
                             color: AppColors.cyan,
                             fontWeight: FontWeight.w600,
                           ),

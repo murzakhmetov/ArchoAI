@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
+import '../config/localization.dart';
 import '../models/box_data.dart';
 import 'glass_card.dart';
 
@@ -42,37 +45,44 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
   late final AnimationController _spin;
   // Slider position while the finger is on it; null otherwise.
   double? _dragPower;
+  // Going offline is a matter of time, not of a new state: look again now and then.
+  Timer? _offlineCheck;
 
   @override
   void initState() {
     super.initState();
     _spin = AnimationController(vsync: this);
     _syncSpin();
+    _offlineCheck = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      _syncSpin();
+      setState(() {});
+    });
   }
 
   @override
   void didUpdateWidget(covariant FanControlCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.state.fanOn != widget.state.fanOn ||
-        oldWidget.state.fanPower != widget.state.fanPower) {
-      _syncSpin();
-    }
+    _syncSpin();
   }
 
   // Spin speed follows the real fan power: 2 s per turn at 1 %, 0.4 s at 100 %.
+  // An ESP32 that is offline does not turn the fans: its last state is not spun.
   void _syncSpin() {
     final t = widget.state;
-    if (!t.fanOn || t.fanPower <= 0) {
+    if (widget.espOffline || !t.fanOn || t.fanPower <= 0) {
       _spin.stop();
       return;
     }
-    final ms = (2000 - (t.fanPower / 100) * 1600).round();
-    _spin.duration = Duration(milliseconds: ms);
+    final duration = Duration(milliseconds: (2000 - (t.fanPower / 100) * 1600).round());
+    if (_spin.isAnimating && _spin.duration == duration) return;
+    _spin.duration = duration;
     _spin.repeat();
   }
 
   @override
   void dispose() {
+    _offlineCheck?.cancel();
     _spin.dispose();
     super.dispose();
   }
@@ -105,7 +115,7 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ВЕНТИЛЯТОРЫ',
+                      S.current.fansTitle,
                       style: TextStyle(
                         color: AppColors.textPrimary.withValues(alpha: 0.8),
                         fontSize: 11,
@@ -116,10 +126,10 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
                     const SizedBox(height: 4),
                     Text(
                       offline
-                          ? 'ESP32 не на связи'
+                          ? S.current.espOffline
                           : spinning
-                              ? 'Работают · ${t.fanPower}%'
-                              : 'Выключены',
+                              ? S.current.fansRunning(t.fanPower)
+                              : S.current.fansOff,
                       key: const Key('fan-state'),
                       style: TextStyle(color: stateColor, fontSize: 18, fontWeight: FontWeight.w700),
                     ),
@@ -138,20 +148,23 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
           Text(
             offline
                 ? (lastSeen == null
-                    ? 'ESP32 ещё ни разу не прислал состояние'
-                    : 'Последний ответ в ${_hms(lastSeen)}: ${t.mode == FanMode.auto ? 'авто' : 'ручной'}, '
-                        '${t.fanOn && t.fanPower > 0 ? '${t.fanPower}%' : 'выкл'}. Проверьте питание и Wi-Fi ESP32.')
+                    ? S.current.espNeverReported
+                    : S.current.espLastReply(
+                        _hms(lastSeen),
+                        t.mode == FanMode.auto ? S.current.modeAuto : S.current.modeManual,
+                        t.fanOn && t.fanPower > 0 ? '${t.fanPower}%' : S.current.powerOffShort,
+                      ))
                 : waiting
-                    ? 'Режим ESP32: ${t.mode == FanMode.auto ? 'авто' : 'ручной'} · ждём, пока ESP32 примет команду'
-                    : 'Режим ESP32: ${t.mode == FanMode.auto ? 'авто' : 'ручной'}',
+                    ? S.current.espModeWaiting(t.mode == FanMode.auto ? S.current.modeAuto : S.current.modeManual)
+                    : S.current.espMode(t.mode == FanMode.auto ? S.current.modeAuto : S.current.modeManual),
             key: const Key('fan-esp-status'),
             style: TextStyle(color: offline ? AppColors.amber : AppColors.textTertiary, fontSize: 12),
           ),
           const Divider(color: AppColors.cardBorder, height: 28),
           _switchRow(
             key: const Key('fan-auto'),
-            title: 'Авторежим',
-            subtitle: 'ESP32 управляет по своему датчику',
+            title: S.current.autoModeTitle,
+            subtitle: S.current.autoModeHint,
             value: !manual,
             // Manual starts from what the fans do now, so the switch alone changes nothing.
             onChanged: (auto) => widget.onChanged(
@@ -168,8 +181,8 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
             const SizedBox(height: 8),
             _switchRow(
               key: const Key('fan-enabled'),
-              title: 'Вентиляторы',
-              subtitle: c.enabled ? 'Включены' : 'Выключены',
+              title: S.current.fansSwitchTitle,
+              subtitle: c.enabled ? S.current.fansOn : S.current.fansOff,
               value: c.enabled,
               onChanged: (on) => widget.onChanged(c.copyWith(enabled: on)),
             ),
@@ -177,7 +190,7 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Мощность', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                Text(S.current.fanPower, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                 Text(
                   '${(_dragPower ?? c.power.toDouble()).round()}%',
                   style: const TextStyle(
@@ -205,9 +218,9 @@ class _FanControlCardState extends State<FanControlCard> with SingleTickerProvid
             ),
           ],
           const SizedBox(height: 4),
-          const Text(
-            'Команда применится, когда ESP32 прочитает её из Firebase (несколько секунд).',
-            style: TextStyle(color: AppColors.textTertiary, fontSize: 11),
+          Text(
+            S.current.fanCommandNote,
+            style: const TextStyle(color: AppColors.textTertiary, fontSize: 11),
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
+import '../config/localization.dart';
 import 'glass_card.dart';
 
 class MetricCard extends StatelessWidget {
@@ -157,7 +158,7 @@ class MetricCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'MIN: ${sparklineData!.reduce((a, b) => a < b ? a : b).toStringAsFixed(1)}',
+                        '${S.current.minShort}: ${sparklineData!.reduce((a, b) => a < b ? a : b).toStringAsFixed(1)}',
                         style: TextStyle(
                           color: AppColors.textTertiary.withValues(alpha: 0.5),
                           fontSize: 8,
@@ -166,7 +167,7 @@ class MetricCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'MAX: ${sparklineData!.reduce((a, b) => a > b ? a : b).toStringAsFixed(1)}',
+                        '${S.current.maxShort}: ${sparklineData!.reduce((a, b) => a > b ? a : b).toStringAsFixed(1)}',
                         style: TextStyle(
                           color: AppColors.textTertiary.withValues(alpha: 0.5),
                           fontSize: 8,

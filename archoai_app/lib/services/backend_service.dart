@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/localization.dart';
 import 'account_mirror.dart';
 import 'backend_config.dart';
 import 'session_store.dart';
@@ -90,7 +91,7 @@ class BackendService extends ChangeNotifier {
   Future<String?> switchTo(ServerChoice choice, {bool remember = true}) async {
     final config = _config;
     if (config == null) return 'The server configuration is not loaded.';
-    if (_busy) return 'The server is already being switched.';
+    if (_busy) return S.current.serverAlreadySwitching;
     _busy = true;
     try {
       return await _switchEndpoint(
@@ -108,7 +109,8 @@ class BackendService extends ChangeNotifier {
     final config = _config;
     final other = config == null ? null : failoverCandidate(config, _active, _choice, busy: _busy);
     if (other == null) return null;
-    return await isReachable(other) ? other : null;
+    // The other server is the cloud, which gets the longer fallback wait.
+    return await _probeToPick(config!, other) ? other : null;
   }
 
   /// Connects to [endpoint] for this run; the saved choice (Auto) stays.
@@ -118,9 +120,9 @@ class BackendService extends ChangeNotifier {
   /// this went to [endpoint] and the app is not signed in where it stays.
   Future<String?> useForThisRun(BackendEndpoint endpoint, {required BackendEndpoint? from}) async {
     if (_choice != ServerChoice.auto || _active != from) {
-      return endpoint == _active ? null : 'Сервер был изменён во время входа - войдите ещё раз.';
+      return endpoint == _active ? null : S.current.serverChangedDuringSignIn;
     }
-    if (_busy) return 'The server is already being switched.';
+    if (_busy) return S.current.serverAlreadySwitching;
     _busy = true;
     try {
       return await _switchEndpoint(endpoint, _choice, false);

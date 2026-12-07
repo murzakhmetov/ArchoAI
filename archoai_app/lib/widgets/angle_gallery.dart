@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
+import '../config/localization.dart';
 
 /// Angle of photo [index] when [count] photos cover one full turn of the
 /// turntable (6 photos: 0, 60, ..., 300 degrees).
@@ -10,10 +11,11 @@ String angleLabel(int index, int count) =>
 /// A row of small thumbnails, one per turntable angle. Tapping one opens
 /// [AngleGalleryScreen] at that photo.
 class AngleStrip extends StatelessWidget {
-  const AngleStrip({super.key, required this.urls, this.title = 'Ракурсы'});
+  const AngleStrip({super.key, required this.urls, this.title});
 
   final List<String> urls;
-  final String title;
+  /// Null: the standard title in the language of the app.
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +26,7 @@ class AngleStrip extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$title: ${urls.length}',
+            '${title ?? S.current.anglesTitle}: ${urls.length}',
             style: const TextStyle(color: AppColors.textTertiary, fontSize: 12, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
