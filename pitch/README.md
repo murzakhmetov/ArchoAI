@@ -9,7 +9,8 @@ Written on 7 December 2026, the day before the WRO International Final (8–10 D
    took 191 s and 218 s in our measured scans. Started on slide 15, it ends at about 5:45, but the judges stop
    you at 5:00. Started at 0:22, it is ready at about 3:35–4:00 and you show it at 4:25. Slide 15 keeps the
    TidalSpike demo. → [scan-timing.md](scan-timing.md)
-2. **Fix the network before you travel.** The Supabase cloud project was **paused** on 7 December: restore it.
+2. **Fix the network before you travel.** The Supabase cloud project was still **paused** on the evening of
+   7 December. Only the account owner can restore it (supabase.com → the project → Restore).
    The TidalSpike, the box and the app only find the Pi on a Wi-Fi with the same name and password, with the Pi at
    the same address. → [run-sheet.md](run-sheet.md#before-the-pitch)
 3. **Say only what works today.** In the code on GitHub the box has a temperature and humidity sensor and fans.
@@ -19,8 +20,9 @@ Written on 7 December 2026, the day before the WRO International Final (8–10 D
    numbers without a source on slide 8, "3D CNN" and "trained on our dataset" on slide 23. → [slide-fixes.md](slide-fixes.md)
 5. **Declare every AI tool you used** (a WRO 2026 rule) and be ready to explain what you built yourselves.
    → [wro-judging.md](wro-judging.md)
-6. **English everywhere:** switch the app to English for the demo and the screenshots; remove the German words on
-   slide 23.
+6. **English everywhere:** install app **1.1.3** and switch it to English once (Profile → Язык / Language →
+   English). Every screen changes at once and the choice stays after a restart. Use it for the demo and the
+   screenshots; remove the German words on slide 23.
 7. **Rehearse twice with a stopwatch and a real scan.** Keep a test scan from the morning in the app as a backup.
 
 ## Files
@@ -57,7 +59,7 @@ Written on 7 December 2026, the day before the WRO International Final (8–10 D
 | 3D shape accuracy | 97 % (median error 2.6 mm on a 99 mm vessel) | same |
 | 3D size accuracy (say it if asked) | 83–92 % (the model is too large, mostly in height) | same |
 | Crack AI (public DeepCrack weights) | F1 85 % on 237 hand-labelled photos | [crack evidence](../docs/evidence/2026-12-05-deepcrack-metrics/README.md) |
-| Automated tests | 1021, run on GitHub for every code change | [CI](../.github/workflows/ci.yml) |
+| Automated tests | 1158, run on GitHub for every code change | [CI](../.github/workflows/ci.yml) |
 
 ## Questions only the team can answer
 

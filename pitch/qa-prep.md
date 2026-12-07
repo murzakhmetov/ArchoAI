@@ -47,7 +47,7 @@ On the Raspberry Pi's own database, and a copy in the Supabase cloud. The app us
 and the cloud otherwise.
 
 **How do you know your code works?**
-We measured the results above, and 1021 automated tests run on GitHub for every code change.
+We measured the results above, and 1158 automated tests run on GitHub for every code change.
 
 ## The TidalSpike and the box (Sauran)
 

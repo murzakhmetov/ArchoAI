@@ -54,12 +54,19 @@ Move slides 21, 22 and 23 to **after** slide 24. They are backup slides for the 
 | The scanner screen shows an error, or the turntable did not move | Do not stop the pitch. On slide 15 point at the box only. At the end show this morning's test scan. |
 | More than 10 s late at a clock check | Cut, in this order: slides 11–14 (click through), slide 18, the second example on slide 5, slide 6. |
 | The Spike shows no numbers | Say "It shows the soil temperature and moisture here." Show the **Spike** tab in the app with the last readings. Move on. |
+| The new find is named "Scan … (not analyzed)", condition "Not analyzed" | Gemini (the passport AI) did not answer in time. The photos, size, cracks and 3D model are saved. Say: "The passport AI did not answer in time, but the size, the cracks and the 3D model are here." Show those. |
+| The Spike tab says "No fresh data" | The Spike has not sent a reading for 2 minutes (no Wi-Fi). Point at the Spike's own screen instead. |
 
 ## Before the pitch
 
 **The day before**
 
 - [ ] Download the deck from Canva as **PDF and PPTX**. Present from the file, not from the internet.
+- [ ] Demo phone: install **ArchoAI 1.1.3** over the old app (same signature: no need to uninstall, you stay
+      signed in). Profile must show version 1.1.3. Set Profile → Язык / Language → **English** once: it stays
+      after a restart, and the sign-in screen follows it.
+- [ ] Do **not** re-flash the TidalSpike or the box before the final. Their new firmware fixes were only tested
+      on a PC. Flash them only after a real compile in the Arduino IDE and a test at home.
 - [ ] Tripo account: enough credits for every run (rehearsals, every judging session, 2 spare).
 - [ ] On the Pi, in `archoai_app/.env`, add the line `SCAN_TIME_LIMIT=330`. Then a slow scan keeps showing
       "3D model (Tripo): …%" on the scanner screen, instead of switching to "Ready" at 4:00.
@@ -94,6 +101,6 @@ place they only work if one of these is true:
       and Alikhan "comes in" by stepping up to it. If Alikhan carries the box in, it must run on a battery,
       or the Pi restarts.
 - [ ] Scanner screen: "Ready: ENTER, R or the button scans, Q quits".
-- [ ] Phone: app open on **Artifacts** (Артефакты), brightness up, auto-lock off, Do Not Disturb on.
+- [ ] Phone: app in English, open on **Artifacts**, brightness up, auto-lock off, Do Not Disturb on.
 - [ ] Slides on slide 1, clicker in Alikhan's hand, stopwatch at 0:00.
 - [ ] The coach steps back: during judging only the team speaks.

@@ -49,7 +49,7 @@ there is time. Slide numbers are the deck numbers. Why each fact is wrong, with 
 ## New slides worth adding
 
 - **Backup "Results" slide** (after 24): scan time 191 s and 218 s · 3D shape 97 % · crack F1 85 % on 237 photos ·
-  1021 automated tests on GitHub · data on the Pi and in the cloud. One QR code to the evidence folder.
+  1158 automated tests on GitHub · data on the Pi and in the cloud. One QR code to the evidence folder.
 - **Backup "Sources" slide** (after 24): every source of slides 5, 6, 8 and 12, so the problem slides stay clean.
 - **AI use** (in the report, and as a backup slide): WRO 2026 asks teams to declare every AI tool: which one,
   for what, how much. For ArchoAI: Tripo (3D models), Gemini (passport, AI chat), Groq (chat backup), the public
