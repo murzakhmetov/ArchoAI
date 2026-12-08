@@ -198,9 +198,9 @@ def load_pipeline(name, answer):
     """withbutton.py or withbutton_manual.py, imported with stand-ins for torch, the DeepCrack model,
     python-dotenv and google-genai (whose client answers `answer`) and a single server in the
     environment: no network, no keys, no GPU. sys.modules is restored afterwards."""
-    genai_types = stub("google.genai.types", GenerateContentConfig=lambda **options: options,
+    genai_types = stub("google.genai.types", GenerateContentConfig=lambda **options: options, HttpOptions=lambda **options: options,
                        Part=types.SimpleNamespace(from_bytes=lambda data, mime_type: ("photo", mime_type)))
-    genai = stub("google.genai", types=genai_types, Client=lambda api_key=None: FakeClient([answer]))
+    genai = stub("google.genai", types=genai_types, Client=lambda api_key=None, http_options=None: FakeClient([answer]))
     stubs = {"torch": stub("torch"), "google": stub("google", genai=genai), "google.genai": genai,
              "google.genai.types": genai_types, "dotenv": stub("dotenv", load_dotenv=lambda *args, **kwargs: False),
              "util.inference_utils": stub("util.inference_utils", create_model=lambda params: None, inference=None),

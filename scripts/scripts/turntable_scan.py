@@ -196,6 +196,15 @@ def viewer_unsupported_extensions(glb):
     return [name for name in required if name in VIEWER_UNSUPPORTED_EXTENSIONS]
 
 
+def tripo_upload_workers():
+    """TRIPO_UPLOAD_WORKERS: how many photos go to Tripo at the same time (default 1; 4 is faster on a
+    strong Wi-Fi, but a phone hotspot drops the connection)."""
+    try:
+        return max(1, int(os.getenv("TRIPO_UPLOAD_WORKERS", "1")))
+    except ValueError:
+        return 1
+
+
 def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
     """Tripo multiview model from up to 4 views: {view name: view} as tripo_views() gives them, or a
     list, named front, left, back, right in order. A view is JPEG bytes or (bytes, filename, mime),
@@ -213,7 +222,9 @@ def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
         names = list(views) if isinstance(views, dict) else list(pipeline.TRIPO_VIEW_ORDER)
         views = list(views.values()) if isinstance(views, dict) else list(views)
         views = [v if isinstance(v, tuple) else (v, f"view_{i + 1}.jpg", "image/jpeg") for i, v in enumerate(views)]
-        with ThreadPoolExecutor(max_workers=len(views)) as pool:  # parallel uploads: ~4x faster on Wi-Fi
+        # Uploads one at a time by default: four ~3.5 MB cut-outs at once broke the connection on a phone
+        # hotspot every time (ConnectionError after 36 s), one by one they took 13-18 s.
+        with ThreadPoolExecutor(max_workers=max(1, min(len(views), tripo_upload_workers()))) as pool:
             tokens = list(pool.map(lambda v: client.upload_image(*v), views))
         try:
             task_id = client.create_multiview_to_model(dict(zip(names, tokens)))

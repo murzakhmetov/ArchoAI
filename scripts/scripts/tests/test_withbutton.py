@@ -91,11 +91,12 @@ def load_pipeline(name, env, up):
     python-dotenv and google-genai; `env` holds the servers and `up` the ones that answer at the start.
     sys.modules is restored afterwards."""
     genai_types = stub("google.genai.types", GenerateContentConfig=lambda **options: options,
+                       HttpOptions=lambda **options: options,
                        Part=types.SimpleNamespace(from_bytes=lambda data, mime_type: None))
-    def client(api_key=None):  # the real client refuses to start without a key
+    def client(api_key=None, http_options=None):  # the real client refuses to start without a key
         if api_key is None:
             raise ValueError("Missing key inputs argument!")
-        return types.SimpleNamespace(api_key=api_key)
+        return types.SimpleNamespace(api_key=api_key, http_options=http_options)
 
     genai = stub("google.genai", types=genai_types, Client=client)
     stubs = {"torch": stub("torch"), "google": stub("google", genai=genai), "google.genai": genai,
@@ -184,6 +185,16 @@ class ServerPerScanTests(unittest.TestCase):
                 scan(pipeline, name, ONE_SERVER, net)
                 net.get.assert_not_called()
                 self.assertEqual([base for base, row in net.rows], [PI])
+
+
+class GeminiClientTests(unittest.TestCase):
+    def test_the_client_uses_api_v1beta(self):
+        # google-genai 3.x defaults to v1, where the fallback gemini-2.5-flash-lite has no JSON mode:
+        # a busy first model then ended every scan unanalyzed.
+        for name in SCRIPTS:
+            with self.subTest(name):
+                pipeline = load_pipeline(name, {**ONE_SERVER, "GEMINI_API_KEY": "test-key"}, up={PI})
+                self.assertEqual(pipeline.client.http_options, {"api_version": "v1beta"})
 
 
 class TripoTaskInRowTests(unittest.TestCase):

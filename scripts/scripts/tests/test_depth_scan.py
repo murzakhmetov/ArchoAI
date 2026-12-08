@@ -124,7 +124,7 @@ class FindAndMeasureTests(unittest.TestCase):
         self.assertAlmostEqual(tilted, level * np.cos(t), delta=2)
 
     def test_guide_hints(self):
-        ok = ds.guide(ds.find_object(cylinder_depth(70, 100, 300), K), [0, -np.cos(0.35), -np.sin(0.35)])
+        ok = ds.guide(ds.find_object(cylinder_depth(70, 100, 300), K), [0, -np.cos(0.55), -np.sin(0.55)])
         self.assertTrue(all(good for _, good in ok), ok)
         far = ds.guide(ds.find_object(cylinder_depth(70, 100, 900), K), None)
         self.assertIn("closer", far[0][0])
@@ -188,6 +188,19 @@ class ScanViewsTests(unittest.TestCase):
         ok, jpeg = cv2.imencode(".jpg", scene(1600, 1200))
         return [Shot(jpeg=jpeg.tobytes(), depth=cylinder_depth(), intrinsics=K, up=np.array([0, -1.0, 0]))
                 for _ in range(6)]
+
+    def test_a_tilted_camera_without_the_turntable_top_gives_no_size(self):
+        # 15 degrees down, table not found: the outline guess gave 40-164 mm for a 99 mm vessel
+        t = np.radians(15)
+        shots = self.shots()
+        for s in shots:
+            s.up = np.array([0, -np.cos(t), -np.sin(t)])
+        lines = []
+        views = scan_views.prepare(shots, log=lines.append)
+        self.assertIsNone(views.dimensions)
+        self.assertEqual(views.row_fields(), {})
+        self.assertIsNone(views.height_m, "the 3D model must not be scaled by a guessed height")
+        self.assertTrue(any("tilted 30-35 degrees" in line for line in lines), lines)
 
     def test_oak_views(self):
         views = scan_views.prepare(self.shots(), log=lambda line: None)
@@ -272,7 +285,7 @@ class ScanViewsTests(unittest.TestCase):
                 return cylinder_depth()
 
             def up(self):
-                return np.array([0, -np.cos(0.35), -np.sin(0.35)])
+                return np.array([0, -np.cos(0.55), -np.sin(0.55)])
 
         frame = np.zeros((768, 1024, 3), np.uint8)
         hints = scan_views.OakGuide(Cam())(frame)

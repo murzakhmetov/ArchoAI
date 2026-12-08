@@ -244,6 +244,37 @@ class TripoViewTests(unittest.TestCase):
     def test_a_list_of_views_is_named_in_order(self):
         self.assertEqual(self.sent([b"a0", b"a90", b"a180"]), {"front": "a0", "left": "a90", "back": "a180"})
 
+    def concurrent_uploads(self, env):
+        import threading
+        import time as _time
+        tripo, lock, state = RecordingTripo(), threading.Lock(), {"now": 0, "max": 0}
+
+        def upload(data, name, mime):
+            with lock:
+                state["now"] += 1
+                state["max"] = max(state["max"], state["now"])
+            _time.sleep(0.05)
+            with lock:
+                state["now"] -= 1
+            return data.decode()
+
+        tripo.upload_image = upload
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(ts, "TripoClient", types.SimpleNamespace(from_env=lambda: tripo)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ts.make_3d_model([b"a0", b"a90", b"a180", b"a270"])
+        self.assertEqual(len(tripo.sent), 4)
+        return state["max"]
+
+    def test_photos_go_to_tripo_one_at_a_time_by_default(self):
+        # four ~3.5 MB cut-outs at once broke the connection on a phone hotspot every time
+        os.environ.pop("TRIPO_UPLOAD_WORKERS", None)
+        self.assertEqual(self.concurrent_uploads({}), 1)
+
+    def test_tripo_upload_workers_setting(self):
+        self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "4"}), 4)
+        self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "x"}), 1)
+
 
 @unittest.skipIf(ts is None, "pyserial is not installed")
 class CaptureTurnTests(unittest.TestCase):

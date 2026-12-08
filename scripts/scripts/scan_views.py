@@ -69,6 +69,9 @@ def from_webcam(photos):
                      crack_input=photos[0], gemini_input=photos[0])
 
 
+TILTED_DEG = 10  # a camera looking down more than this must see the turntable top for a size
+
+
 def prepare(shots, log=print):
     """ScanViews from OAK-D shots (or plain JPEG bytes from the webcam)."""
     if not shots or isinstance(shots[0], (bytes, bytearray)):
@@ -122,6 +125,18 @@ def prepare(shots, log=print):
         crack_real_size = (round(side_mm, 1), round(side_mm, 1))
 
     dimensions = ds.combine(measurements)
+    on_table = sum(1 for det in detections if det is not None and det.plane is not None)
+    tilts = [ds.tilt_degrees(s.up) for s in shots if getattr(s, "up", None) is not None]
+    tilt = float(np.median(tilts)) if tilts else None
+    if dimensions and tilt is not None and tilt > TILTED_DEG and on_table * 2 < len(shots):
+        # A camera that looks down sees the turntable top; when it is not found in most views the height
+        # is a guess from the outline: 40 to 164 mm for one 99 mm vessel at 15 degrees and 21 cm. No size
+        # is better than a wrong one (it would also scale the 3D model). A level camera (no table in
+        # view) measures from the outline by design.
+        notes.append(f"no size: the turntable top was seen in only {on_table} of {len(shots)} views"
+                     + (f" (camera tilt {tilt:.0f} degrees)" if tilt is not None else "")
+                     + "; place the camera ~24 cm away, tilted 30-35 degrees down")
+        dimensions = None
     cut = sum(1 for m in masks if m is not None)
     log(f"  Background removed in {cut} of {len(masks)} views; crop {box[2] - box[0]} x {box[3] - box[1]} pixels.")
     if dimensions:

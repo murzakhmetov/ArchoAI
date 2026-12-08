@@ -524,6 +524,13 @@ def jpeg(image, quality=93):
     return buffer.tobytes()
 
 
+# Placement that gives right sizes (measured 2026-12-08 on a 99 mm vessel): at 35 degrees down and
+# 23 cm the turntable top was found in 6 of 6 views and the heights agreed (108-110 mm); at 15 degrees
+# and 21 cm it was found in 1-2 views and the heights ran from 40 to 164 mm.
+GOOD_TILT_DEG = 25
+GOOD_FRONT_MM = 220
+
+
 def guide(det, up, fraction_ok=(0.3, 0.75)):
     """Short hints for placing the camera: list of (text, ok)."""
     hints = []
@@ -531,8 +538,8 @@ def guide(det, up, fraction_ok=(0.3, 0.75)):
         return [("No artifact found: put it in the middle of the table", False)]
     cm = det.distance_mm / 10
     tall, _ = det.fraction()
-    if det.front_mm < 200:
-        hints.append((f"{cm:.0f} cm: too close, move the camera back", False))
+    if det.front_mm < GOOD_FRONT_MM:
+        hints.append((f"{cm:.0f} cm: too close, move the camera back to ~24 cm", False))
     elif tall > fraction_ok[1]:
         hints.append((f"{cm:.0f} cm: does not fit, move the camera back", False))
     elif tall < fraction_ok[0] and det.front_mm > 260:
@@ -548,8 +555,8 @@ def guide(det, up, fraction_ok=(0.3, 0.75)):
         hints.append(("top not visible: raise the camera", False))
     if up is not None:
         tilt = tilt_degrees(up)
-        if tilt < 10:
-            hints.append((f"tilt {tilt:.0f}°: tilt down 15-25°", False))
+        if tilt < GOOD_TILT_DEG:
+            hints.append((f"tilt {tilt:.0f}°: tilt down to 30-35°", False))
         elif tilt > 40:
             hints.append((f"tilt {tilt:.0f}°: too steep", False))
         else:

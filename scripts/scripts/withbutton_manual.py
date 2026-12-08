@@ -73,7 +73,10 @@ CAMERA_INDEX = int(_CAMERA_SETTING) if _CAMERA_SETTING.isdigit() else (_CAMERA_S
 print("Инициализация API клиента Gemini и локальной ML модели...")
 # Without a key the artifact is saved without a description, named "Scan (not analyzed)", by the caller
 # (analyze_artifact_with_gemini raises).
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+# v1beta: google-genai 3.x defaults to API v1, where gemini-2.5-flash-lite (a fallback model) has no
+# JSON mode (400 INVALID_ARGUMENT), so a busy first model ended in an unanalyzed scan.
+client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(api_version="v1beta")) \
+    if GEMINI_API_KEY else None
 if client is None:
     print("ВНИМАНИЕ: GEMINI_API_KEY не задан: описание артефакта не будет создано.")
 
