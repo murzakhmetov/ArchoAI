@@ -203,3 +203,45 @@ class ProbeAndEntryPointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FollowThisPiTests(unittest.TestCase):
+    OLD = backend_select.Server("primary", "http://172.20.10.3:54321", "key")
+
+    def follow(self, answers, address="10.80.217.214", server=None):
+        asked = []
+
+        def probe(server):
+            asked.append(server.url)
+            return answers.get(server.url, False)
+
+        return backend_select.follow_this_pi(server or self.OLD, probe, lambda: address), asked
+
+    def test_a_stale_address_of_this_pi_becomes_its_current_address(self):
+        moved, _ = self.follow({"http://127.0.0.1:54321": True})
+        self.assertEqual(moved.url, "http://10.80.217.214:54321")
+        self.assertEqual((moved.key, moved.choice), ("key", "primary"))
+
+    def test_an_address_that_still_answers_is_kept(self):
+        moved, _ = self.follow({"http://127.0.0.1:54321": True, self.OLD.url: True})
+        self.assertEqual(moved, self.OLD)
+
+    def test_another_machine_is_kept_when_this_one_serves_nothing(self):
+        moved, _ = self.follow({})
+        self.assertEqual(moved, self.OLD)
+
+    def test_the_current_address_and_no_network_need_no_probe(self):
+        for address in ("172.20.10.3", None):
+            moved, asked = self.follow({"http://127.0.0.1:54321": True}, address=address)
+            self.assertEqual((moved, asked), (self.OLD, []))
+
+    def test_cloud_and_named_hosts_are_never_moved(self):
+        for url in ("https://abc.supabase.co", "http://raspberrypi.local:54321"):
+            server = backend_select.Server("primary", url, "key")
+            moved, asked = self.follow({"http://127.0.0.1:54321": True}, server=server)
+            self.assertEqual((moved, asked), (server, []))
+
+    def test_a_broken_probe_keeps_the_address(self):
+        def probe(server):
+            raise RuntimeError("boom")
+        self.assertEqual(backend_select.follow_this_pi(self.OLD, probe, lambda: "10.0.0.5"), self.OLD)

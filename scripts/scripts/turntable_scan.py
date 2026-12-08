@@ -63,7 +63,7 @@ import requests
 # The scanner pipeline (DeepCrack, Tripo, Gemini, server upload) lives in withbutton.py; importing it
 # loads the configuration and the models once.
 import withbutton as pipeline
-from backend_select import Server, load_server_config, probe_server
+from backend_select import Server, follow_this_pi, load_server_config, probe_server
 from gemini_call import normalize_analysis
 from supabase_models import store_model
 from tripo_client import TripoClient, TripoError, hint_text
@@ -168,16 +168,26 @@ def servers():
     SUPABASE_FALLBACK_KEY, e.g. the cloud project). Each gets its own copy of the photos, the 3D
     model and the artifact row under the same artifact id, so server/replicate.py (when it runs)
     sees one artifact on both sides and copies nothing twice."""
-    targets = [(f"{'Supabase cloud' if '.supabase.c' in pipeline.SUPABASE_URL else 'Raspberry Pi'}",
-                pipeline.SUPABASE_URL, pipeline.SUPABASE_KEY)]
+    first = this_pi(Server("primary", pipeline.SUPABASE_URL, pipeline.SUPABASE_KEY))
+    targets = [("Supabase cloud" if first.is_cloud else "Raspberry Pi", first.url, first.key)]
     try:
         config = load_server_config()
     except Exception:
         return targets
     for server in (config.primary, config.fallback):
         if server is not None and server.url != pipeline.SUPABASE_URL:
-            targets.append(("Supabase cloud" if server.is_cloud else "Raspberry Pi", server.url, server.key))
+            server = this_pi(server)
+            if server.url != first.url:
+                targets.append(("Supabase cloud" if server.is_cloud else "Raspberry Pi", server.url, server.key))
     return targets
+
+
+def this_pi(server):
+    """server at this Pi's current address when the address in .env is stale (another hotspot)."""
+    moved = follow_this_pi(server)
+    if moved.url != server.url:
+        print(f"  This Pi's address changed: saving to {moved.url} (archoai_app/.env says {server.url}).")
+    return moved
 
 
 # glTF extensions the app's 3D viewer (model_viewer_plus) cannot load: tested with its model-viewer.min.js.

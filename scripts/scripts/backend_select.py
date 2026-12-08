@@ -14,10 +14,12 @@ Only publishable keys belong here: the app bundles this file.
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import socket
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
@@ -170,7 +172,62 @@ def server_from_env(
         return None
     for warning in config.warnings:
         log(f"Server: {warning}")
+    primary = follow_this_pi(config.primary, probe)
+    if primary.url != config.primary.url:
+        log(f"Server: this Pi's address changed, using {primary.url} (archoai_app/.env says {config.primary.url})")
+        config = ServerConfig(primary, config.fallback, config.choice, config.warnings)
     server = select_server(config, probe)
     if config.fallback is not None:
         log(f"Server: {server.label} ({config.choice})")
     return server
+
+
+def current_lan_address() -> Optional[str]:
+    """This machine's address on its current network (the one the default route uses), or None
+    without a network. Sends nothing: connecting a UDP socket only picks the route."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("1.1.1.1", 53))
+            return sock.getsockname()[0]
+    except OSError:
+        return None
+
+
+def _private_ipv4(host: str) -> bool:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.version == 4 and address.is_private and not address.is_loopback
+
+
+def follow_this_pi(
+    server: Server,
+    probe: Callable[[Server], bool] = probe_server,
+    address: Callable[[], Optional[str]] = current_lan_address,
+) -> Server:
+    """The same server at this Pi's current address when its configured LAN address is stale.
+
+    The Pi gets a new address on another Wi-Fi network or hotspot, while archoai_app/.env keeps the
+    old one: then every save fails with "No route to host". When the configured address is a LAN
+    address that is not this machine's, this machine serves Supabase on the same port (127.0.0.1
+    answers with the same key) and the old address does not answer, the server is this Pi: use its
+    current address (the app and the ESP32 reach it there, unlike 127.0.0.1)."""
+    parts = urlsplit(server.url)
+    host = parts.hostname or ""
+    if server.is_cloud or not _private_ipv4(host):
+        return server
+    current = address()
+    if not current or current == host:
+        return server
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+
+    def moved(new_host: str) -> Server:
+        return Server(server.choice, urlunsplit((parts.scheme, f"{new_host}:{port}", parts.path, "", "")), server.key)
+
+    try:
+        if not probe(moved("127.0.0.1")) or probe(server):
+            return server
+    except Exception:
+        return server
+    return moved(current)
