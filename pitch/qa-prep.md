@@ -21,7 +21,7 @@ the 3D model. ([evidence](../docs/evidence/2026-12-03-oak-turntable/README.md#ti
 
 **How accurate is the 3D model?**
 The shape: the median error is 2.6 mm on a 99 mm vessel, so about 97 %. The absolute size is less accurate:
-the model came out up to 17 % too tall, because the scale comes from the depth camera. We are working on that.
+the model came out about 17.5 % too tall (116 mm; the vessel is 99 mm), because the scale comes from the depth camera. We are working on that.
 
 **Did you train the crack AI yourselves?**
 No. We use DeepCrack with public pretrained weights. We tested it ourselves on 237 hand-labelled crack photos:
@@ -65,7 +65,7 @@ for a real product we would use better sensors. *(Check the datasheets of your e
 
 **Does the box copy the soil conditions?**
 *(Honest answer for the code on GitHub.)* Not yet. Today the box measures its own temperature and humidity and
-switches its fans on when it gets too warm or too humid, or when we switch them on in the app. Using the Spike's
+switches its fans on by itself when it gets too warm or too humid. Using the Spike's
 numbers as the box's target is our next step.
 
 **Don't fans dry out a wet find?**
@@ -95,12 +95,13 @@ digs are far from a laboratory.
 
 **What is new compared with what exists?**
 Today finds are protected with passive tools (bags with silica gel, damp cloths, cool shade) and recorded by
-hand. Professional 3D scanners cost hundreds to tens of thousands of dollars and are mainly scanners. ArchoAI measures the soil, keeps the find
-in a monitored box and makes a digital record in about 3 minutes, for a few hundred dollars.
+hand. Cheap desktop 3D scanners cost about 560 to 2,000 US dollars, professional portable ones about 9,800 to 29,800, and
+they are mainly scanners. ArchoAI measures the soil, keeps the find in a monitored box and makes a digital record in about
+3 minutes, for roughly 700 dollars in parts (our estimate, not yet checked against receipts).
 
 **Where are your facts from?**
 Terracotta Army: National Geographic and the Technical University of Munich. Mary Rose: the Mary Rose Trust.
-Ötzi: the South Tyrol Museum of Archaeology. Urysay-2: the published study of the box. Drawing time: TU Wien.
+Ötzi: the South Tyrol Museum of Archaeology. Urysay-2: the excavation report (Lukpanova 2022) and the study of the box (2024). Drawing time: TU Wien.
 *(Have the links on the backup "Sources" slide.)*
 
 **Did an archaeologist check your project?**

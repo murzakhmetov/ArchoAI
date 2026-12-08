@@ -13,6 +13,10 @@ import 'local_storage_service.dart';
 import 'model_storage.dart';
 import 'redact.dart';
 
+/// Statuses of a row that has no model yet: the scanner's early row
+/// ('processing') and a row saved without one ('pending').
+const modelWaitingStatuses = ['processing', 'pending'];
+
 class SupabaseService {
   static SupabaseService? _instance;
   SupabaseService._() {
@@ -472,21 +476,33 @@ class SupabaseService {
   }
 
   /// Points the artifact at its stored model. The Tripo task id is cleared: it
-  /// is only needed until the model is stored. Throws when nothing was updated
-  /// (the row is gone, or RLS refused), because an update that matches no row
-  /// does not raise an error on its own.
+  /// is only needed until the model is stored. A row still waiting for its
+  /// model (the scanner's 'processing', or 'pending') becomes 'complete' in the
+  /// same write, so no row ever has a model with a status that says it has
+  /// none. Throws when nothing was updated (the row is gone, or RLS refused),
+  /// because an update that matches no row does not raise an error on its own.
   Future<void> attachModelToArtifact(String artifactId, StoredModel model) async {
     final connection = model.connection;
     if (connection != null && connection != BackendService.instance.generation) {
       throw StateError('The server was switched during the upload; the model stays on this device.');
     }
+    final values = <String, dynamic>{
+      'model_url': model.url,
+      'model_file_id': model.fileId,
+      'tripo_task_id': null,
+    };
+    final finished = await _client
+        .from('artifacts')
+        .update({...values, 'status': 'complete'})
+        .eq('id', artifactId)
+        .inFilter('status', modelWaitingStatuses)
+        .select('id');
+    if (finished.isNotEmpty) return;
+    // Any other status (e.g. 'complete' with an older model, or 'cataloged')
+    // is kept: only the model changes.
     final rows = await _client
         .from('artifacts')
-        .update({
-          'model_url': model.url,
-          'model_file_id': model.fileId,
-          'tripo_task_id': null,
-        })
+        .update(values)
         .eq('id', artifactId)
         .select('id');
     if (rows.isEmpty) {

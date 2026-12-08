@@ -1,0 +1,24 @@
+# ArchoAI server: the dashboard window's local web server (http://127.0.0.1:8780, see server/README.md).
+# Optional: the window itself is opened by server/dashboard/run.sh. Template: replace @REPO@ and @USER@ and
+# install it into /etc/systemd/system (the README shows the sed line, like server/setup.sh does for the others).
+[Unit]
+Description=ArchoAI server: dashboard window web server (127.0.0.1 only)
+Documentation=file://@REPO@/server/README.md
+After=archoai-supabase.service
+Wants=archoai-supabase.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 @REPO@/server/dashboard/dashboard.py --port 8780
+Restart=on-failure
+RestartSec=5
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

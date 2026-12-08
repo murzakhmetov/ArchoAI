@@ -12,6 +12,7 @@ already has (the API roles, auth.role(), the storage tables, the realtime public
   (`supabase migration up --include-all`), and the drift check (migration_drift.py) passes;
 * signed-in users cannot delete stored files, and uploading and replacing files still work
   (20261205000002);
+* finish_scan_artifact() (20261208000001) finishes a 'processing' row for the scanner's anon key and only that;
 * no version number is given to two files (in the folder, and in the git history when it is there).
 
     python3 -m unittest discover -s supabase/tests -p 'test_migrations.py' -v
@@ -66,6 +67,9 @@ CLOUD_OLD = [f for f in OLD if f.name not in PI_ONLY]
 
 GRANTS = "20261206000001_model_storage_grants.sql"
 FUNCTIONS = "20261207000001_model_functions_service_role.sql"
+FINISH = "20261208000001_finish_scan_artifact.sql"
+MODEL = "http://127.0.0.1:54321/storage/v1/object/public/models-01/artifact_model_1765200000_ab12cd34.glb"
+NIL = "00000000-0000-0000-0000-000000000000"
 MODEL_TABLES = ("app_limits", "model_buckets", "model_files")
 
 # What the Storage API does for an upload with upsert (the app replaces models and photos this way).
@@ -338,6 +342,160 @@ class MigrationsOnPostgres(unittest.TestCase):
         before = self.fingerprint(db)
         self.apply(db, [MIGRATIONS / FUNCTIONS])
         self.assertEqual(self.fingerprint(db), before)
+
+    # ---- finish_scan_artifact (20261208000001)
+
+    def finish_db(self, default_privileges=True):
+        db = self.new_db(default_privileges)
+        self.apply(db, FILES)
+        return db
+
+    def make_row(self, db, status, model_url=None, task=None):
+        """Inserts an artifact as the owner (the scanner's own insert is checked elsewhere); returns its id."""
+        model = "null" if model_url is None else f"'{model_url}'"
+        task = "null" if task is None else f"'{task}'"
+        return self.sql(db, f"insert into public.artifacts (name, status, model_url, tripo_task_id) "
+                            f"values ('t', '{status}', {model}, {task}) returning id;").splitlines()[0]
+
+    def row(self, db, ident):
+        return self.sql(db, f"select status || '|' || coalesce(model_url, '') || '|' || coalesce(tripo_task_id, '') "
+                            f"from public.artifacts where id = '{ident}'")
+
+    def finish(self, db, ident, model=None, task=None, role="anon"):
+        args = f"'{ident}'" + (f", p_model_url => '{model}'" if model is not None else "") \
+               + (f", p_tripo_task_id => '{task}'" if task is not None else "")
+        return self.sql(db, f"begin; set local role {role}; select public.finish_scan_artifact({args}); commit;"
+                        ).splitlines()[-1]
+
+    def test_finish_scan_artifact_completes_a_processing_row_once(self):
+        db = self.finish_db()
+        ident = self.make_row(db, "processing", task="task-1")
+        self.assertEqual(self.finish(db, ident, MODEL), "t")
+        self.assertEqual(self.row(db, ident), f"complete|{MODEL}|")
+        other = "http://127.0.0.1:54321/storage/v1/object/public/models-02/artifact_model_1765200001_ffff0000.glb"
+        self.assertEqual(self.finish(db, ident, other), "f", "a second call changes nothing")
+        self.assertEqual(self.finish(db, ident), "f")
+        self.assertEqual(self.row(db, ident), f"complete|{MODEL}|")
+
+    def test_finish_scan_artifact_moves_updated_at(self):
+        db = self.finish_db()
+        ident = self.make_row(db, "processing")
+        self.sql(db, f"update public.artifacts set updated_at = '2020-01-01' where id = '{ident}'")
+        self.assertEqual(self.finish(db, ident, MODEL), "t")
+        self.assertEqual(self.sql(db, f"select updated_at > now() - interval '1 minute' from public.artifacts where id = '{ident}'"), "t")
+
+    def test_finish_scan_artifact_leaves_other_rows_alone(self):
+        db = self.finish_db()
+        for status, model in (("complete", MODEL), ("pending", None), ("cataloged", None)):
+            with self.subTest(status):
+                ident = self.make_row(db, status, model_url=model, task="keep")
+                before = self.row(db, ident)
+                self.assertEqual(self.finish(db, ident, MODEL), "f")
+                self.assertEqual(self.finish(db, ident, task="other"), "f")
+                self.assertEqual(self.row(db, ident), before)
+        ident = self.make_row(db, "processing", model_url=MODEL)  # cannot happen for the scanner, but must be safe
+        before = self.row(db, ident)
+        self.assertEqual(self.finish(db, ident, MODEL), "f")
+        self.assertEqual(self.finish(db, ident), "f")
+        self.assertEqual(self.row(db, ident), before)
+
+    def test_finish_scan_artifact_without_a_model_sets_pending_and_the_task(self):
+        db = self.finish_db()
+        ident = self.make_row(db, "processing")
+        self.assertEqual(self.finish(db, ident, task="task-9"), "t")
+        self.assertEqual(self.row(db, ident), "pending||task-9")
+        kept = self.make_row(db, "processing", task="task-1")
+        self.assertEqual(self.finish(db, kept, model="", task=""), "t")
+        self.assertEqual(self.row(db, kept), "pending||task-1", "an empty task keeps the existing one")
+        replaced = self.make_row(db, "processing", task="task-1")
+        self.assertEqual(self.finish(db, replaced, task="task-2"), "t")
+        self.assertEqual(self.row(db, replaced), "pending||task-2")
+        nothing = self.make_row(db, "processing")
+        self.assertEqual(self.sql(db, f"begin; set local role anon; select public.finish_scan_artifact('{nothing}'); commit;"
+                                  ).splitlines()[-1], "t")
+        self.assertEqual(self.row(db, nothing), "pending||")
+
+    def test_finish_scan_artifact_refuses_a_link_that_is_not_a_scan_model(self):
+        db = self.finish_db()
+        ident = self.make_row(db, "processing")
+        good = "/storage/v1/object/public/models-01/artifact_model_1_ab.glb"
+        bad = ["http://x.test/storage/v1/object/public/artifact-images/artifact_model_1_ab.glb",
+               "http://x.test/storage/v1/object/public/models-1/artifact_model_1_ab.glb",
+               "http://x.test/storage/v1/object/public/models-01/other.glb",
+               "http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab.obj",
+               "http://x.test/storage/v1/object/public/models-01/sub/artifact_model_1_ab.glb",
+               "ftp://x.test" + good, "http://x.test" + good + "?v=1", "http://x.test/" + good,
+               "http://x.test/a/storage/v1/object/public/models-01/artifact_model_1_ab.glb",
+               "https://evil.test/redirect" + good.replace("/storage", "x/storage"),
+               "http://x.test" + good.replace("models-01", "models-01/..%2f"),
+               "http://" + "a" * 2048 + ".test" + good]
+        for link in bad:
+            with self.subTest(link[:60]):
+                with self.assertRaisesRegex(SqlError, "scan model link") as caught:
+                    self.finish(db, ident, link)
+                self.assertEqual(self.row(db, ident), "processing||")
+        with self.assertRaises(SqlError):
+            self.sql(db, f"select public.finish_scan_artifact('{ident}', 'http://x.test{good}\n')")
+        for link in ("https://x.test" + good, "http://localhost:54321" + good.replace("models-01", "3d1"),
+                     "https://abc.supabase.co" + good.replace("models-01", "models-04")):
+            with self.subTest(link):
+                again = self.make_row(db, "processing")
+                self.assertEqual(self.finish(db, again, link), "t")
+        with self.assertRaisesRegex(SqlError, "too long"):
+            self.finish(db, ident, task="t" * 201)
+        self.assertEqual(self.finish(db, ident, task="t" * 200), "t")
+
+    def test_finish_scan_artifact_error_code_is_22023(self):
+        db = self.finish_db()
+        ident = self.make_row(db, "processing")
+        state = self.sql(db, f"do $$ begin begin perform public.finish_scan_artifact('{ident}', 'http://x.test/nope.glb'); "
+                             "exception when others then if sqlstate <> '22023' then raise exception 'got %', sqlstate; end if; return; end; "
+                             "raise exception 'no error'; end $$; select 'ok'")
+        self.assertEqual(state, "ok")
+
+    def test_finish_scan_artifact_unknown_ids_and_the_probe(self):
+        db = self.finish_db()
+        self.assertEqual(self.finish(db, NIL), "f")
+        self.assertEqual(self.finish(db, NIL, MODEL), "f")
+        self.assertEqual(self.finish(db, "11111111-1111-1111-1111-111111111111", task="x"), "f")
+
+    def test_finish_scan_artifact_gives_anon_no_way_to_read_or_update_artifacts(self):
+        db = self.finish_db()
+        self.make_row(db, "processing")
+        # anon holds table privileges, but row level security gives it no policy to read or update a row
+        self.assertEqual(self.sql(db, "begin; set local role anon; select count(*) from public.artifacts; rollback;"), "0")
+        self.assertEqual(self.sql(db, "begin; set local role anon; with u as (update public.artifacts set status = 'complete' "
+                                      "returning 1) select count(*) from u; rollback;"), "0")
+        self.assertEqual(self.sql(db, "select count(*) from public.artifacts where status = 'processing'"), "1")
+        # the scanner's insert with the same key still works
+        self.assertEqual(self.sql(db, "begin; set local role anon; insert into public.artifacts (name, status) "
+                                      "values ('s', 'processing'); rollback; select 'ok'").splitlines()[-1], "ok")
+        # the function returns only a boolean
+        self.assertEqual(self.sql(db, "select pg_get_function_result('public.finish_scan_artifact(uuid, text, text)'::regprocedure)"),
+                         "boolean")
+
+    def test_finish_scan_artifact_grants(self):
+        for defaults in (True, False):
+            with self.subTest(default_privileges=defaults):
+                db = self.finish_db(default_privileges=defaults)
+                for role in ("anon", "authenticated", "service_role"):
+                    ok = self.sql(db, f"select has_function_privilege('{role}', 'public.finish_scan_artifact(uuid, text, text)', 'execute')")
+                    self.assertEqual(ok, "t", role)
+                ident = self.make_row(db, "processing")
+                self.assertEqual(self.finish(db, ident, MODEL, role="authenticated"), "t")
+                other = self.make_row(db, "processing")
+                self.assertEqual(self.finish(db, other, MODEL, role="service_role"), "t")
+                self.assertEqual(self.sql(db, "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace, "
+                                              "lateral aclexplode(p.proacl) a where n.nspname = 'public' and p.proname = 'finish_scan_artifact' "
+                                              "and a.grantee = 0"), "0", "PUBLIC has no EXECUTE")
+
+    def test_finish_scan_artifact_file_changes_nothing_when_it_runs_again(self):
+        db = self.finish_db()
+        before = self.fingerprint(db)
+        self.assertTrue(any("finish_scan_artifact" in line for line in before))
+        self.apply(db, [MIGRATIONS / FINISH])
+        self.assertEqual(self.fingerprint(db), before)
+        self.assertEqual(len(self.sql(db, "select 1 from pg_proc where proname = 'finish_scan_artifact'").splitlines()), 1)
 
     # ---- stored files
 

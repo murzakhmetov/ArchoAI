@@ -5,12 +5,9 @@ import 'package:archoai_app/models/box_data.dart';
 import 'package:archoai_app/models/sensor_data.dart';
 import 'package:archoai_app/screens/dashboard/dashboard_screen.dart';
 import 'package:archoai_app/services/box_readings_service.dart';
-import 'package:archoai_app/services/box_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 class _Spike implements SpikeDataSource {
   _Spike(this.rows);
@@ -49,7 +46,6 @@ Future<void> _pumpDashboard(WidgetTester tester, List<SensorData> rows) async {
   await tester.pumpWidget(MaterialApp(
     home: DashboardScreen(
       spikeData: _Spike(rows),
-      boxService: BoxService(client: MockClient((_) async => http.Response('null', 200))),
       boxReadings: _NoBoxReadings(),
     ),
   ));

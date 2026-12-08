@@ -176,6 +176,14 @@ must_fail "anon cannot read usage numbers" \
 must_fail "anon cannot link files" \
   "begin; set local role anon; select public.link_model_files(); rollback;" "permission denied"
 
+# 20261208000001: the scanner (anon) finishes a row it inserted early. Without the file these two fail with PGRST202/42883.
+ok_rows   "anon finishes a processing artifact with a scan model link, once" \
+  "begin; insert into public.artifacts(name,status) values ('smoke-fin','processing'); set local role anon; select public.finish_scan_artifact((select id from public.artifacts where name='smoke-fin'), 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as first, public.finish_scan_artifact((select id from public.artifacts where name='smoke-fin'), 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as again; rollback;" '"first": *true.*"again": *false|"again": *false.*"first": *true'
+ok_rows   "the finish_scan_artifact probe (nil uuid) answers false" \
+  "begin; set local role anon; select public.finish_scan_artifact('00000000-0000-0000-0000-000000000000') as probe; rollback;" '"probe": *false'
+must_fail "finish_scan_artifact refuses a link that is not a scan model" \
+  "begin; set local role anon; select public.finish_scan_artifact('00000000-0000-0000-0000-000000000000', 'http://x.test/evil.glb'); rollback;" "scan model link"
+
 BOX="insert into public.box_data(temperature,humidity) values"
 echo "--- box_data (anon = the Box ESP32 with the public key; 20261203000003)"
 ok_rows   "anon inserts a valid Box reading" \

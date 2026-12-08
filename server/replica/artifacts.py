@@ -14,7 +14,7 @@ LINKS = ("image_path", "model_url")  # links into a server's storage; photo_urls
 # that got them later has them empty in all its older rows). model_url is only ever set (scanner, app); a
 # row without it is a scan saved on both servers whose model could not be stored on one of them.
 KEEP_FILLED = ("photo_urls", "length_mm", "width_mm", "height_mm", "model_url")
-NO_MODEL_YET = "pending"  # the status the scanner gives a row without a model ("complete" with one)
+NO_MODEL_YET = ("pending", "processing")  # the scanner's statuses of a row without a model ("complete" with one)
 
 
 def _empty(value):
@@ -79,10 +79,10 @@ def winner(local_row, remote_row):
 
 def _lacking(new, changed):
     """Changed columns in which the version `new` only lacks what the other one has: empty KEEP_FILLED
-    columns, and the scanner's "pending" of a row that lacks the other one's model."""
+    columns, and the scanner's "pending" or "processing" of a row that lacks the other one's model."""
     lacking = {name for name in changed if name in KEEP_FILLED and _empty(new[name])}
-    if "model_url" in lacking and new.get("status") == NO_MODEL_YET:
-        lacking.add("status")
+    if "model_url" in lacking and new.get("status") in NO_MODEL_YET:
+        lacking.update(("status", "tripo_task_id"))  # the early row's task id is not copied onto a complete row
     return lacking
 
 
@@ -128,8 +128,16 @@ def push(row, existing, src, dst, sides, log):
                 content.pop(name, None)  # the target keeps its value
         if "model_url" not in content:  # the target keeps its model, with its registry id and its status
             content.pop("model_file_id", None)
-            if content.get("status") == NO_MODEL_YET:
+            if content.get("status") in NO_MODEL_YET:
                 content.pop("status")
+                content.pop("tripo_task_id", None)  # a complete row keeps tripo_task_id NULL
+        elif (_empty(content.get("model_url")) and _empty(existing.get("model_url"))
+              and content.get("status") in NO_MODEL_YET and existing.get("status") in NO_MODEL_YET
+              and _empty(content.get("tripo_task_id")) and not _empty(existing.get("tripo_task_id"))):
+            # Two rows still without a model: one without the Tripo task (e.g. the early row the scanner sent
+            # before Tripo had made the task) does not empty the other's, from which the app can still fetch
+            # the paid model. Only emptying is held back: a task the app cleared on one side is not copied back.
+            content.pop("tripo_task_id")
         values = _known(content, dst)
         if all(existing.get(name) == value for name, value in values.items()):
             # Nothing differs (e.g. only a "?v=" token, and its photo could not be copied): a PATCH would

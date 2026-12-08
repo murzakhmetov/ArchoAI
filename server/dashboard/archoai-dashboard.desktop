@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ArchoAI Dashboard
+Comment=Artifact cards and sensor readings of the ArchoAI server in their own window
+# Edit the path if the repository is not in /home/parallax/ArchoAI.
+Exec=bash /home/parallax/ArchoAI/server/dashboard/run.sh
+Icon=/home/parallax/ArchoAI/server/dashboard/static/logo.png
+Terminal=false
+Categories=Utility;

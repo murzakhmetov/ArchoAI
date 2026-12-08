@@ -113,6 +113,7 @@ CHILD = textwrap.dedent("""
         def poll_key(self): return None
         def set_status(self, text): pass
         def drop_keys(self): pass
+        def hide_model(self): print("MODEL HIDDEN", flush=True)
         def close(self): pass
 
     class FakeButton:
@@ -165,6 +166,8 @@ class HeadlessStartTests(unittest.TestCase):
         done, output = self.run_child("FakeButton")
         self.assertEqual(done.returncode, 0, output[-3000:])
         self.assertIn("SCAN STARTED", output, "the start button must work without a terminal:\n" + output[-3000:])
+        self.assertLess(output.index("MODEL HIDDEN"), output.index("SCAN STARTED"),
+                        "a scan from the button takes the window back from the 3D model first")
         self.assertIn("button polled 6 times", output, output[-3000:])
         self.assertIn("TABLE OFF", output)
         self.assertNotIn("SENDER STARTED", output, "an empty outbox starts no process")

@@ -4,20 +4,16 @@
 // - too few readings give an honest "not enough data" state (app-1);
 // - realtime rows keep a 24-hour window, not a 200-row one (app-7).
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:archoai_app/models/box_data.dart';
 import 'package:archoai_app/models/sensor_data.dart';
 import 'package:archoai_app/screens/dashboard/dashboard_screen.dart';
 import 'package:archoai_app/services/box_readings_service.dart';
-import 'package:archoai_app/services/box_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
 import 'package:archoai_app/widgets/metric_card.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 class _Spike implements SpikeDataSource {
   _Spike(this.rows, {List<SensorData>? history}) : historyRows = history ?? rows;
@@ -72,7 +68,6 @@ SensorData _reading(int id, DateTime at, {double? airPpm = 650, double airQualit
 Widget _dashboard(SpikeDataSource spike) => MaterialApp(
       home: DashboardScreen(
         spikeData: spike,
-        boxService: BoxService(client: MockClient((_) async => http.Response(jsonEncode(null), 200))),
         boxReadings: _NoBoxReadings(),
       ),
     );

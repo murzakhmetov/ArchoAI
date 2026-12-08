@@ -586,5 +586,201 @@ class ShutdownTests(unittest.TestCase):
         self.assertEqual(calls[:4], ["button.close", "view.close", "cap.release", "table.off"])
 
 
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class ModelViewAfterScanTests(unittest.TestCase):
+    """After a scan the window shows its 3D model: once, when the scan is over and the model is there,
+    never over a newer scan."""
+
+    class View:
+        window_open = True
+
+        def __init__(self):
+            self.shown, self.hidden = [], 0
+
+        def set_info(self, *args):
+            pass
+
+        def show_model(self, preview, caption):
+            self.shown.append((preview, caption))
+
+        def hide_model(self):
+            self.hidden += 1
+
+    def setUp(self):
+        self.loaded = []
+        for patch in (mock.patch.object(ts, "_last_scan", {"number": 0, "over": 0, "model": None}),
+                      mock.patch.object(ts, "MODEL_PREVIEW", True),
+                      mock.patch.object(ts.model_preview, "load", self.load)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.view = self.View()
+
+    def load(self, glb):
+        self.loaded.append(glb)
+        return None if glb == b"unreadable" else f"preview of {glb.decode()}"
+
+    def test_a_model_ready_before_the_scan_ends_is_shown_when_it_ends(self):
+        number = ts.new_scan_number(self.view)
+        ts.offer_model(self.view, number, b"pot", "caption")
+        self.assertEqual(self.view.shown, [], "the scan still runs: its window shows the scan")
+        ts.scan_over(self.view, number)
+        self.assertEqual(self.view.shown, [("preview of pot", "caption")])
+
+    def test_a_model_after_the_scan_ended_is_shown_when_it_comes(self):
+        number = ts.new_scan_number(self.view)
+        ts.scan_over(self.view, number)  # Tripo was late: the scan returned at the time limit
+        self.assertEqual(self.view.shown, [])
+        ts.offer_model(self.view, number, b"pot", "caption")
+        self.assertEqual(self.view.shown, [("preview of pot", "caption")])
+
+    def test_a_late_model_does_not_cover_a_newer_scan(self):
+        old = ts.new_scan_number(self.view)
+        ts.scan_over(self.view, old)
+        new = ts.new_scan_number(self.view)
+        ts.offer_model(self.view, old, b"old pot", "caption")
+        ts.scan_over(self.view, new)
+        self.assertEqual(self.view.shown, [])
+
+    def test_a_model_is_shown_once(self):
+        number = ts.new_scan_number(self.view)
+        ts.offer_model(self.view, number, b"pot", "caption")
+        ts.scan_over(self.view, number)
+        ts.scan_over(self.view, number)  # the scan's end reported twice
+        self.assertEqual(len(self.view.shown), 1)
+        later = ts.new_scan_number(self.view)
+        ts.scan_over(self.view, later)  # the next scan, Tripo still busy
+        self.assertEqual(len(self.view.shown), 1, "the previous scan's model is not shown again")
+
+    def test_a_new_scan_takes_the_window_back_from_a_model(self):
+        # The model of the previous scan can arrive between the key press (main() hides the model view)
+        # and the start of the new scan: starting a scan hides it again (review finding).
+        number = ts.new_scan_number(self.view)
+        ts.scan_over(self.view, number)
+        ts.offer_model(self.view, number, b"pot", "caption")
+        self.assertEqual(len(self.view.shown), 1)
+        hidden = self.view.hidden
+        ts.new_scan_number(self.view)
+        self.assertEqual(self.view.hidden, hidden + 1)
+
+    def test_nothing_is_built_without_a_window_a_model_or_when_turned_off(self):
+        number = ts.new_scan_number(self.view)
+        ts.scan_over(self.view, number)
+        self.view.window_open = False
+        ts.offer_model(self.view, number, b"pot", "caption")
+        self.view.window_open = True
+        ts.offer_model(self.view, number, None, "caption")  # Tripo failed: no model
+        with mock.patch.object(ts, "MODEL_PREVIEW", False):
+            ts.offer_model(self.view, number, b"pot", "caption")
+        self.assertEqual(self.loaded, [])
+        ts.offer_model(self.view, number, b"unreadable", "caption")
+        self.assertEqual(self.view.shown, [], "a model that cannot be drawn is not shown")
+
+    def test_the_setting(self):
+        for value, on in (("", True), ("1", True), ("0", False), ("off", False), (" No ", False), ("yes", True)):
+            with mock.patch.dict(os.environ, {"SCAN_MODEL_PREVIEW": value}):
+                self.assertEqual(load_turntable_scan().MODEL_PREVIEW, on, repr(value))
+
+    def test_caption_with_the_measured_height(self):
+        self.assertEqual(ts.model_caption(0.1163), "3D model of the last scan, 116 mm tall")
+        self.assertEqual(ts.model_caption(None), "3D model of the last scan")
+
+    def test_run_scan_ends_the_scan_also_when_it_fails(self):
+        def failing(table, view, camera=None):
+            ts.new_scan_number(view)
+            ts.offer_model(view, ts._last_scan["number"], b"pot", "caption")
+            raise RuntimeError("camera gone")
+
+        with mock.patch.object(ts, "scan", failing), contextlib.redirect_stdout(io.StringIO()):
+            ts.run_scan(None, self.view)
+        self.assertEqual(ts._last_scan["over"], ts._last_scan["number"])
+        self.assertEqual(self.view.shown, [("preview of pot", "caption")], "the model Tripo delivered is shown")
+
+
+@unittest.skipIf(ts is None, "pyserial is not installed")
+class KeyStartTests(unittest.TestCase):
+    """A scan started from the terminal takes the window back from the 3D model before it starts (the
+    button path is checked in test_turntable_headless.py, the window keys in test_camera_view.py)."""
+
+    def test_r_in_the_terminal_hides_the_model_before_the_scan_starts(self):
+        calls = []
+
+        class Table:
+            port, hello = "/dev/test", "hello"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                pass
+
+            def off(self):
+                pass
+
+        class View:
+            window_open = False
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update(self):
+                pass
+
+            def poll_key(self):
+                return None
+
+            def set_status(self, text):
+                pass
+
+            def drop_keys(self):
+                pass
+
+            def hide_model(self):
+                calls.append("hide_model")
+
+            def close(self):
+                pass
+
+        class Button:
+            description = "button"
+
+            def close(self):
+                pass
+
+            def poll(self):
+                return None
+
+            def drop_pending(self):
+                pass
+
+        class Keys:
+            closed = False
+            presses = ["r"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def poll(self):
+                return Keys.presses.pop(0) if Keys.presses else "q"
+
+            def drop_pending(self):
+                pass
+
+        def run_scan(table, view, camera=None):
+            calls.append("run_scan")
+
+        camera = types.SimpleNamespace(release=lambda: None)
+        with mock.patch.object(ts, "Turntable", Table), mock.patch.object(ts, "open_camera", lambda: camera), \
+                mock.patch.object(ts, "CameraView", View), mock.patch.object(ts, "preview_wanted", lambda: False), \
+                mock.patch.object(ts.scan_button, "open_button", lambda: Button()), \
+                mock.patch.object(ts, "start_outbox_sender", lambda: None), mock.patch.object(ts, "KeyReader", Keys), \
+                mock.patch.object(ts, "run_scan", run_scan), mock.patch.object(ts, "LATE_SAVES", []), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ts.main()
+        self.assertEqual(calls, ["hide_model", "run_scan"])
+
+
 if __name__ == "__main__":
     unittest.main()

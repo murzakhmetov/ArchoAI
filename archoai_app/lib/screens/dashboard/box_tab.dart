@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/app_colors.dart';
@@ -9,9 +8,7 @@ import '../../config/localization.dart';
 import '../../models/box_data.dart';
 import '../../services/box_readings_service.dart';
 import '../../services/backend_service.dart';
-import '../../services/box_service.dart';
 import '../../services/redact.dart';
-import '../../widgets/fan_control_card.dart';
 import '../../widgets/metric_card.dart';
 
 const Duration _pollInterval = Duration(seconds: 3);
@@ -49,17 +46,16 @@ String readingAgeText(DateTime createdAt, DateTime at) {
   return sameDay ? S.current.updatedAt(time) : S.current.updatedOnAt(DateFormat('dd.MM').format(local), time);
 }
 
-/// The "Box" tab: air temperature and humidity of the Box ESP32 (Supabase) and
-/// its fans (Firebase). The two sources are independent: one failing does not
-/// hide the other.
+/// The "Box" tab: air temperature and humidity of the Box ESP32 (Supabase).
+///
+/// Since 1.1.5 the tab has no fan card: the ESP32 switches its fans by its own
+/// sensor, with or without a network. FanControlCard and BoxService are kept
+/// in the code but nothing shows them.
 class BoxTab extends StatefulWidget {
-  const BoxTab({super.key, this.active = true, this.service, this.readings});
+  const BoxTab({super.key, this.active = true, this.readings});
 
   /// Polls only while the tab is selected.
   final bool active;
-
-  /// Firebase client of the fans; tests pass a fake one.
-  final BoxService? service;
 
   /// Source of the readings; defaults to the Supabase server in use.
   final BoxReadingsSource? readings;
@@ -69,37 +65,18 @@ class BoxTab extends StatefulWidget {
 }
 
 class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
-  late final BoxService _service;
-  late final bool _ownsService;
   late final BoxReadingsSource _readings;
   Timer? _timer;
   bool _appResumed = true;
 
-  // Readings (Supabase)
   bool _readingsLoaded = false;
   bool _fetchingReadings = false;
   String? _readingsError;
   List<BoxReading> _history = const [];
 
-  // Fans (Firebase)
-  bool _fansLoaded = false;
-  // True after the first successful answer: until then the card would show
-  // defaults, and a tap could send a command built on them.
-  bool _fansReady = false;
-  bool _fetchingFans = false;
-  String? _fansError;
-  FanState _fanState = const FanState();
-  FanControl _control = const FanControl();
-  // A write in flight: polls must not put the old command back on screen.
-  bool _writing = false;
-  // Bumped on every write; a poll that started before a write drops its control.
-  int _controlVersion = 0;
-
   @override
   void initState() {
     super.initState();
-    _ownsService = widget.service == null;
-    _service = widget.service ?? BoxService.fromEnv(dotenv.isInitialized ? dotenv.env : const {});
     _readings = widget.readings ?? const SupabaseBoxReadings();
     WidgetsBinding.instance.addObserver(this);
   }
@@ -135,7 +112,6 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stop();
-    if (_ownsService) _service.close();
     super.dispose();
   }
 
@@ -150,9 +126,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     _timer = null;
   }
 
-  Future<void> _refresh() => Future.wait([_refreshReadings(), _refreshFans()]);
-
-  Future<void> _refreshReadings() async {
+  Future<void> _refresh() async {
     if (_fetchingReadings) return;
     _fetchingReadings = true;
     try {
@@ -176,56 +150,6 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _refreshFans() async {
-    if (_fetchingFans) return;
-    _fetchingFans = true;
-    final version = _controlVersion;
-    final startedDuringWrite = _writing;
-    try {
-      final snap = await _service.fetch();
-      if (!mounted) return;
-      setState(() {
-        _fanState = snap.state;
-        if (!startedDuringWrite && !_writing && version == _controlVersion) {
-          _control = snap.control;
-        }
-        _fansError = null;
-        _fansLoaded = true;
-        _fansReady = true;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _fansError = redactSecrets(e);
-        _fansLoaded = true;
-      });
-    } finally {
-      _fetchingFans = false;
-    }
-  }
-
-  Future<void> _sendControl(FanControl next) async {
-    // One write at a time: a second one could be rolled back to a stale value.
-    if (_writing) return;
-    final previous = _control;
-    setState(() {
-      _control = next;
-      _writing = true;
-      _controlVersion++;
-    });
-    try {
-      await _service.setControl(next);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _control = previous);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(S.current.commandFailed(redactSecrets(e)))),
-      );
-    } finally {
-      if (mounted) setState(() => _writing = false);
-    }
-  }
-
   List<double> _sparkline(double Function(BoxReading) pick) {
     final values = _history.map(pick).toList();
     return values.length > _sparklinePoints ? values.sublist(values.length - _sparklinePoints) : values;
@@ -233,7 +157,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (!_readingsLoaded && !_fansLoaded) {
+    if (!_readingsLoaded) {
       return const Center(child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5));
     }
     final latest = _history.isEmpty ? null : _history.last;
@@ -279,24 +203,8 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
                 ],
               ),
             ),
-          ] else if (_readingsLoaded && _readingsError == null)
-            _NoReadings(serverHost: BackendService.instance.active?.host)
-          else if (!_readingsLoaded)
-            const _Loading(),
-          const SizedBox(height: 16),
-          if (_fansError != null) ...[
-            _ErrorBanner(text: S.current.firebaseNoLink('$_fansError')),
-            const SizedBox(height: 12),
-          ],
-          if (_fansReady)
-            FanControlCard(
-              state: _fanState,
-              control: _control,
-              busy: _writing,
-              onChanged: _sendControl,
-            )
-          else if (_fansError == null)
-            const _Loading(),
+          ] else if (_readingsError == null)
+            _NoReadings(serverHost: BackendService.instance.active?.host),
         ],
       ),
     );
@@ -324,24 +232,6 @@ class _ErrorBanner extends StatelessWidget {
             child: Text(text, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Loading extends StatelessWidget {
-  const _Loading();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 24),
-      child: Center(
-        child: SizedBox(
-          width: 22,
-          height: 22,
-          child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2),
-        ),
       ),
     );
   }

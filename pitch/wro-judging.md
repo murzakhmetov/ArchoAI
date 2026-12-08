@@ -6,7 +6,7 @@ A practical guide for Alikhan, Sauran and the coach.
 
 Each fact has a confidence level: high, medium or low. Items marked **CHECK IN PDF** must be checked in the official 2026 General Rules before the event.
 
-Other files in this folder: [README.md](README.md), [speech.md](speech.md), [run-sheet.md](run-sheet.md), [scan-timing.md](scan-timing.md), [slide-fixes.md](slide-fixes.md), [qa-prep.md](qa-prep.md), [problem-research.md](problem-research.md).
+Other files in this folder: [README.md](README.md), [speech.md](speech.md), [run-sheet.md](run-sheet.md), [scan-timing.md](scan-timing.md), [slide-fixes.md](slide-fixes.md), [qa-prep.md](qa-prep.md), [proof-links.md](proof-links.md), [laptop-tabs.md](laptop-tabs.md), [problem-research.md](problem-research.md).
 
 ---
 
@@ -54,7 +54,7 @@ Other files in this folder: [README.md](README.md), [speech.md](speech.md), [run
 
 | AI | Used for |
 |---|---|
-| Tripo | 3D models from the 6 photos (cloud service) |
+| Tripo | 3D models from 4 of the 6 photos (cloud service) |
 | Gemini | The artifact "passport" (name, material, era, condition) and the app chat |
 | Groq | Backup for the app chat |
 | Public DeepCrack weights | Crack detection. Public pre-trained file, not trained by the team as far as the repo shows |
@@ -90,7 +90,7 @@ Sources: [Greek mirror of the rules](https://wrohellas.gr/wp-content/uploads/202
 
 ## 6. ArchoAI against each block
 
-What the code really does today: the scanner works (measured 191 s and 218 s, crack F1 0.85 on 237 labelled photos, size in mm). The TidalSpike measures 5 values and sends them every few seconds. The box has a temperature/humidity sensor and fans in auto or manual mode. No code controls a Peltier element, a mist maker or oxygen, and the box does not use the Spike's readings. Those are **planned**.
+What the code really does today: the scanner works (measured 191 s and 218 s, crack F1 0.85 on 237 labelled photos, size in mm). The TidalSpike measures 5 values and sends them every few seconds. The box has a temperature/humidity sensor and fans that it switches by itself. No code controls a Peltier element, a mist maker or oxygen, and the box does not use the Spike's readings. Those are **planned**.
 
 | Block | What judges look for | ArchoAI strengths | Risks | Quick fix before the event |
 |---|---|---|---|---|

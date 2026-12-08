@@ -265,6 +265,45 @@ Both servers need the tables, functions and buckets of `supabase/migrations` (th
 `artifacts`, `sensor_data`, `model_files`, `pick_model_bucket` and the buckets of `supabase/config.toml`).
 The migration `20261126000001_pi_local_server.sql` is for the Pi only and must not be applied to the cloud project.
 
+## Dashboard window on the Pi
+
+A separate window on the Pi that shows what the mobile app shows, live: the latest scan (its 3D model
+appears by itself when it is ready), a grid of all artifacts (click one for its 3D model and photos), and
+the sensor cards with sparklines (SPIKE: air and soil, BOX), in Russian or English (RU/EN button).
+
+```bash
+bash server/dashboard/run.sh               # starts the server if needed, opens a Chromium app window
+bash server/dashboard/run.sh --fullscreen  # the same, full screen (--kiosk)
+```
+
+* **What runs:** `server/dashboard/dashboard.py`, standard library only (the Pi's system `python3`), plus the
+  page in `server/dashboard/static/` (plain JS, the same `<model-viewer>` file the app ships, nothing from the
+  internet). `run.sh` needs `python3` and `chromium` (or `chromium-browser`) and stops the server again when the
+  window closes. Port 8780 (`ARCHOAI_DASHBOARD_PORT` for `run.sh`, `--port` for `dashboard.py`).
+* **Autostart:** copy `server/dashboard/archoai-dashboard.desktop` to `~/.config/autostart/` (or to the
+  desktop as a launcher). The paths inside are for `/home/parallax/ArchoAI`: edit `Exec=` and `Icon=` if the
+  repository is elsewhere.
+* **Optional systemd unit** (only the web server, without the window; it does not start the stack, it waits
+  for `archoai-supabase.service`). `setup.sh` does not install it. Install it by hand with the same
+  substitution `setup.sh` uses:
+
+```bash
+REPO=$(pwd); RUN_USER=$(id -un)    # run from the repository folder, as the user that set the server up
+sed -e "s|@REPO@|$REPO|g" -e "s|@USER@|$RUN_USER|g" server/systemd/archoai-dashboard.service \
+  | sudo tee /etc/systemd/system/archoai-dashboard.service >/dev/null
+sudo systemctl daemon-reload && sudo systemctl enable --now archoai-dashboard.service
+```
+
+* **Safety:** the server listens on `127.0.0.1` only, answers only to the host names `127.0.0.1:PORT` and
+  `localhost:PORT`, sets no CORS headers, and accepts GET and HEAD only. Artifacts are not readable with the
+  publishable key (no anon policy), so it reads them with `ARCHOAI_SECRET_KEY` from `supabase/.env`; that key stays
+  inside the server process (never in a page, URL or log), and the server refuses to start when
+  `ARCHOAI_DASHBOARD_SUPABASE_URL` (default `http://127.0.0.1:54331`) is not a loopback address. Photos and models
+  are streamed from the stack's public storage through `/media/<bucket>/<path>` (known buckets only), because the
+  links stored with an artifact hold the Wi-Fi address of scan time. Run it as the user that set the server up
+  (the one that can read `supabase/.env`); without the secret key the sensors still work and the artifacts area
+  says what to do.
+
 ## Tests
 
 ```bash
@@ -282,6 +321,7 @@ sets `ARCHOAI_REQUIRE_SERVER=1`: an unreachable server or missing keys is a FAIL
 | `server/tests/test_server_api.py` | The API contracts of all clients against the live server: ESP32 readings (ranges, rate limit), scanner uploads and `store_model`, app sign-up / sign-in / updates / model upload / RPCs, realtime delivery; only port 54321 is reachable from the network; demo keys get no more than anonymous access |
 | `server/tests/test_scan_pipeline.py` | `withbutton.py` and `withbutton_manual.py` scan end to end (DeepCrack, storage, database real; camera, Tripo and Gemini faked by `scan_harness.py`) |
 | `server/tests/run_app_e2e.sh` | The real Flutter app (Linux build of the same code) registers, shows a reading live on the dashboard and lists the collection from the Pi |
+| `server/tests/test_dashboard.py` | The dashboard window's server against a fake Supabase (`test_dashboard_fakes.py`): route whitelist and 405, Host check (DNS rebinding), no CORS, a non-loopback Supabase address refused, the secret key never in a response, header, URL or log, the fixed `select=` list, links rewritten to `/media`, `/media` streaming with Range and its bucket and path whitelist, model state (ready / making / none) and NEW, ETag 304, a missing table or column tolerated, sensor online rules, no secret key: sensors still work |
 | `server/tests/test_crack_api.py` | The crack detection API used by the web UI |
 | `server/tests/test_replicate.py` | The replicator against in-memory fakes of both servers: inert without config, readings and artifacts both ways, no duplicates, a second run writes nothing, deleted readings stay deleted, newer version wins, models refused by a full target are skipped and finished later, changed files, timeouts, races, traversal, `--dry-run` writes nothing |
 | `server/tests/test_replicate_drift.py` | A column on one server only (a migration applied to one of them): everything else is still copied both ways, the column is never emptied and its name is logged; artifacts a server refuses end the run with exit code 1, passing failures do not |

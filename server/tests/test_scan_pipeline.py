@@ -233,10 +233,13 @@ class ScanPipelineTests(ServerTestCase):
         self.assertTrue((scan_dir / "model.glb").read_bytes().startswith(b"glTF"))
 
     def test_late_3d_model_is_added_to_the_saved_artifact(self):
-        # Tripo slower than the time limit: the scan returns, the row is written with the model later.
+        # Tripo slower than the time limit: the scan returns and the row gets the model later. The row is
+        # in the app before the model (finish_scan_artifact, or the Pi's own key from supabase/.env), or,
+        # on a server that allows neither, written together with the model.
         name, rows, output = self.run_scan("turntable_scan.py", keys="scan\n", HARNESS_OAK="1",
                                            SCAN_TIME_LIMIT="1", HARNESS_TRIPO_POLLS="20")
-        self.assertIn("will be added together with the model", output, output[-2500:])
+        self.assertTrue("the find is already in the app" in output or "will be added together with the model" in output,
+                        output[-2500:])
         self.assertIn("Waiting for the Tripo 3D model", output, output[-2500:])
         self.check_scan(name, rows, output, webcam=False)
 

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArchoAI Dashboard</title>
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/vendor/model-viewer.min.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="/static/logo.png" alt="ArchoAI" class="logo">
+    <span class="caption">DASHBOARD</span>
+  </div>
+  <div class="top-right">
+    <span id="server-chip" class="chip chip-off"><i class="dot"></i><span id="server-text"></span></span>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="ru">RU</button><button type="button" data-lang="en">EN</button>
+    </div>
+    <div class="clock"><span id="clock-time">--:--:--</span><span id="clock-date"></span></div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel hero-panel" aria-labelledby="hero-title">
+    <h2 class="label" id="hero-title"></h2>
+    <div id="hero" class="panel-body"></div>
+  </section>
+
+  <section class="panel grid-panel" aria-labelledby="grid-title">
+    <h2 class="label" id="grid-title"></h2>
+    <div id="grid-msg" class="msg" hidden></div>
+    <div id="grid" class="cards"></div>
+  </section>
+
+  <section class="panel metrics-panel" aria-labelledby="metrics-title">
+    <div class="tabs-head">
+      <h2 class="label" id="metrics-title">SPIKE</h2>
+    </div>
+    <div id="spike" class="panel-body"></div>
+    <h2 class="label box-title">BOX</h2>
+    <div id="box" class="panel-body"></div>
+  </section>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-name">
+    <button type="button" id="modal-close" class="modal-close" aria-label="Close">&times;</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

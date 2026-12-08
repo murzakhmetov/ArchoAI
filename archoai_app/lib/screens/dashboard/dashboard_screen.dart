@@ -7,7 +7,6 @@ import '../../config/localization.dart';
 import '../../models/sensor_data.dart';
 import '../../models/sensor_metric.dart';
 import '../../services/box_readings_service.dart';
-import '../../services/box_service.dart';
 import '../../services/redact.dart';
 import '../../services/spike_data_source.dart';
 import '../../widgets/metric_card.dart';
@@ -43,24 +42,20 @@ String? spikeStaleLabel(DateTime createdAt, {DateTime? now}) {
 /// How often the realtime stream of the SPIKE readings is opened afresh.
 const Duration streamRefreshInterval = Duration(minutes: 30);
 
-/// Spike: the ESP32 monitor (air and soil, Supabase). Box: the ESP32 with fans
-/// (readings in Supabase, fan control in Firebase).
+/// Spike: the ESP32 monitor (air and soil, Supabase). Box: air temperature and
+/// humidity of the box ESP32 (Supabase); its fans run by its own sensor.
 enum DashboardTab { spike, box }
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     this.visible = true,
-    this.boxService,
     this.boxReadings,
     this.spikeData,
   });
 
   /// False while another bottom-bar tab is shown: the BOX tab stops polling.
   final bool visible;
-
-  /// Firebase client of the Box fans; tests pass a fake one.
-  final BoxService? boxService;
 
   /// Source of the Box readings; tests pass a fake one.
   final BoxReadingsSource? boxReadings;
@@ -327,7 +322,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildSpikeTab(),
                   BoxTab(
                     active: widget.visible && _tab == DashboardTab.box,
-                    service: widget.boxService,
                     readings: widget.boxReadings,
                   ),
                 ],

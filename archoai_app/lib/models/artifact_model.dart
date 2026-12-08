@@ -16,6 +16,10 @@ class ArtifactModel {
   /// it is not a column of the shared `artifacts` table.
   final String? tripoTaskId;
   final DateTime createdAt;
+
+  /// Last change of the row on the server (artifacts.updated_at). Null for a
+  /// row without it (older rows, a server without the column, local storage).
+  final DateTime? updatedAt;
   final String status;
   
   // New archival fields
@@ -44,6 +48,7 @@ class ArtifactModel {
     this.photoUrls = const [],
     this.tripoTaskId,
     required this.createdAt,
+    this.updatedAt,
     this.status = 'pending',
     this.type = 'Unknown',
     this.material = 'Unknown',
@@ -66,6 +71,7 @@ class ArtifactModel {
       photoUrls: _stringList(json['photo_urls'] ?? json['photoUrls']),
       tripoTaskId: json['tripo_task_id'] as String?,
       createdAt: _date(json['created_at'] ?? json['createdAt']),
+      updatedAt: _optionalDate(json['updated_at'] ?? json['updatedAt']),
       status: json['status'] as String? ?? 'pending',
       type: json['type'] as String? ?? 'Unknown',
       material: json['material'] as String? ?? 'Unknown',
@@ -102,6 +108,9 @@ class ArtifactModel {
     return parsed ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   }
 
+  static DateTime? _optionalDate(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -112,6 +121,7 @@ class ArtifactModel {
       'photo_urls': photoUrls,
       'tripo_task_id': tripoTaskId,
       'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt?.toIso8601String(),
       'status': status,
       'type': type,
       'material': material,
@@ -134,6 +144,7 @@ class ArtifactModel {
     List<String>? photoUrls,
     String? tripoTaskId,
     DateTime? createdAt,
+    DateTime? updatedAt,
     String? status,
     String? type,
     String? material,
@@ -158,6 +169,7 @@ class ArtifactModel {
       tripoTaskId:
           clearTripoTaskId ? null : (tripoTaskId ?? this.tripoTaskId),
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       status: status ?? this.status,
       type: type ?? this.type,
       material: material ?? this.material,

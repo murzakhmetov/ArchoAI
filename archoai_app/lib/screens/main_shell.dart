@@ -6,7 +6,6 @@ import 'dashboard/dashboard_screen.dart';
 import 'artifacts/artifacts_screen.dart';
 import '../services/artifacts_source.dart';
 import '../services/box_readings_service.dart';
-import '../services/box_service.dart';
 import '../services/spike_data_source.dart';
 import 'chat/ai_chat_screen.dart';
 import 'profile/profile_screen.dart';
@@ -15,14 +14,12 @@ class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
     this.spikeData,
-    this.boxService,
     this.boxReadings,
     this.artifactsSource,
   });
 
   // Data sources of the dashboard and the artifact list; tests pass fakes.
   final SpikeDataSource? spikeData;
-  final BoxService? boxService;
   final BoxReadingsSource? boxReadings;
   final ArtifactsSource? artifactsSource;
 
@@ -38,7 +35,6 @@ class _MainShellState extends State<MainShell> {
         DashboardScreen(
           visible: _currentIndex == 0,
           spikeData: widget.spikeData,
-          boxService: widget.boxService,
           boxReadings: widget.boxReadings,
         ),
         // Not const: a language change rebuilds this list, and a const screen

@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/artifact_model.dart';
+import '../../models/model_progress.dart';
 import '../../services/tripo_service.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/model_storage.dart';
@@ -15,7 +17,24 @@ import '../../services/redact.dart';
 class ModelViewerScreen extends StatefulWidget {
   final ArtifactModel artifact;
 
-  const ModelViewerScreen({super.key, required this.artifact});
+  /// The live copy of the artifact's row. The artifacts screen updates it on
+  /// every realtime change, so a model the scanner adds later reaches this
+  /// screen. Null: the screen shows [artifact] as it is.
+  final ValueListenable<ArtifactModel>? liveArtifact;
+
+  /// True while the scanner is still making the model of the given row.
+  final bool Function(ArtifactModel row)? isModelBeingMade;
+
+  /// Builds the 3D view; tests pass a fake because the real one is a WebView.
+  final Widget Function(String src, String alt)? modelBuilder;
+
+  const ModelViewerScreen({
+    super.key,
+    required this.artifact,
+    this.liveArtifact,
+    this.isModelBeingMade,
+    this.modelBuilder,
+  });
 
   @override
   State<ModelViewerScreen> createState() => _ModelViewerScreenState();
@@ -25,22 +44,39 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
   bool _isDownloading = false;
   bool _isDownloaded = false;
   String? _localPath;
-  String? _currentModelUrl;
+  late ArtifactModel _artifact = widget.liveArtifact?.value ?? widget.artifact;
   bool _isLoadingLocal = false;
   String? _base64Model;
 
   @override
   void initState() {
     super.initState();
-    _currentModelUrl = widget.artifact.modelUrl;
+    widget.liveArtifact?.addListener(_onLiveRow);
     _checkLocalModel();
-    debugPrint('3D MODEL VIEWER: Initializing with ${widget.artifact.name}');
+    debugPrint('3D MODEL VIEWER: Initializing with ${_artifact.name}');
   }
 
+  /// A new copy of the row arrived: the model link, the task or the status
+  /// may have changed. The viewer reads them from _artifact.
+  void _onLiveRow() {
+    if (!mounted) return;
+    setState(() => _artifact = widget.liveArtifact!.value);
+  }
+
+  @override
+  void dispose() {
+    widget.liveArtifact?.removeListener(_onLiveRow);
+    super.dispose();
+  }
+
+  /// The scanner owns the model of this row and has not finished yet.
+  bool get _modelBeingMade =>
+      _base64Model == null && (widget.isModelBeingMade?.call(_artifact) ?? false);
+
   Future<void> _checkLocalModel() async {
-    final hasLocal = await LocalStorageService.instance.modelExists(widget.artifact.id);
+    final hasLocal = await LocalStorageService.instance.modelExists(_artifact.id);
     if (hasLocal) {
-      final path = await LocalStorageService.instance.getModelSavePath(widget.artifact.id);
+      final path = await LocalStorageService.instance.getModelSavePath(_artifact.id);
       if (mounted) {
         setState(() {
           _isDownloaded = true;
@@ -88,15 +124,15 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
   // devices can open it too. Remove that block to keep this screen strictly local.
 
   Future<void> _downloadModel() async {
-    final modelUrl = widget.artifact.modelUrl;
-    final taskId = widget.artifact.tripoTaskId;
+    final modelUrl = _artifact.modelUrl;
+    final taskId = _artifact.tripoTaskId;
     if ((modelUrl == null && taskId == null) || _isDownloading) return;
 
     setState(() => _isDownloading = true);
 
     try {
       final savePath = await LocalStorageService.instance
-          .getModelSavePath(widget.artifact.id);
+          .getModelSavePath(_artifact.id);
 
       if (taskId != null) {
         // Tripo links expire: when the stored one fails, the task hands out a
@@ -113,8 +149,8 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
       // device, and artifacts created in the scanner have no row there at all.
       try {
         await LocalStorageService.instance
-            .clearTripoTaskId(widget.artifact.id);
-        await LocalStorageService.instance.saveArtifact(widget.artifact
+            .clearTripoTaskId(_artifact.id);
+        await LocalStorageService.instance.saveArtifact(_artifact
             .copyWith(localModelPath: savePath, clearTripoTaskId: true));
       } catch (e) {
         debugPrint('Viewer: could not update the local records: $e');
@@ -139,7 +175,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
       // A model recovered from its Tripo task never reached the cloud: copy it
       // now so other devices can open it. Best effort, the file is safe locally.
       // Nothing below uses the context or the state, so it may outlive the screen.
-      final artifactId = widget.artifact.id;
+      final artifactId = _artifact.id;
       if (taskId != null && isDatabaseId(artifactId)) {
         try {
           final stored = await SupabaseService.instance.uploadArtifactModel(
@@ -158,7 +194,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
         _taskGone = true;
         try {
           await LocalStorageService.instance
-              .clearTripoTaskId(widget.artifact.id);
+              .clearTripoTaskId(_artifact.id);
         } catch (_) {}
       }
       if (!mounted) return;
@@ -178,7 +214,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
     final file = XFile(_localPath!);
     await Share.shareXFiles(
       [file],
-      text: '3D Model of ${widget.artifact.name}',
+      text: '3D Model of ${_artifact.name}',
       subject: 'ArchoAI 3D Artifact Export',
     );
   }
@@ -187,24 +223,15 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
   bool _taskGone = false;
 
   /// A stored link or a stored (still alive) Tripo task can deliver the model.
+  /// Never while the scanner makes the model: it owns the Tripo task, and a
+  /// download here would upload the same model twice.
   bool get _canDownload =>
-      widget.artifact.modelUrl != null ||
-      (widget.artifact.tripoTaskId != null && !_taskGone);
+      !_modelBeingMade &&
+      (_artifact.modelUrl != null ||
+          (_artifact.tripoTaskId != null && !_taskGone));
 
-  String get _modelSource {
-    // 1. If we have a local file already loaded as Base64, use it.
-    // This is the most reliable way to show local files in a Mobile WebView.
-    if (_base64Model != null) {
-      return _base64Model!;
-    }
-
-    // 2. Fallback to network URL (prioritizing Supabase/Tripo)
-    if (_currentModelUrl != null && _currentModelUrl!.isNotEmpty) {
-      return _currentModelUrl!;
-    }
-    
-    return '';
-  }
+  String get _modelSource =>
+      viewerModelSource(localSource: _base64Model, row: _artifact);
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +256,7 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              widget.artifact.name,
+              _artifact.name,
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -288,15 +315,18 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                 child: _modelSource.isNotEmpty
                     ? Stack(
                         children: [
-                          ModelViewer(
+                          KeyedSubtree(
                             key: ValueKey(_modelSource),
-                            src: _modelSource,
-                            alt: widget.artifact.name,
-                            autoPlay: true,
-                            autoRotate: true,
-                            cameraControls: true,
-                            backgroundColor: AppColors.surface,
-                            shadowIntensity: 0.5,
+                            child: widget.modelBuilder?.call(_modelSource, _artifact.name) ??
+                                ModelViewer(
+                                  src: _modelSource,
+                                  alt: _artifact.name,
+                                  autoPlay: true,
+                                  autoRotate: true,
+                                  cameraControls: true,
+                                  backgroundColor: AppColors.surface,
+                                  shadowIntensity: 0.5,
+                                ),
                           ),
                           // Diagnostic overlay (hidden by default, can be seen in code)
                           /*
@@ -328,6 +358,24 @@ class _ModelViewerScreenState extends State<ModelViewerScreen> {
                                   ),
                                 ),
                               ],
+                            ),
+                          )
+                        : _modelBeingMade
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const CircularProgressIndicator(color: AppColors.cyan),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    S.current.viewerModelMaking,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: AppColors.textSecondary),
+                                  ),
+                                ],
+                              ),
                             ),
                           )
                         : Center(

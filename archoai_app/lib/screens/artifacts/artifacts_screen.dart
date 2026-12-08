@@ -9,6 +9,7 @@ import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/artifact_location.dart';
 import '../../models/artifact_model.dart';
+import '../../models/model_progress.dart';
 import '../../services/artifacts_source.dart';
 import '../../services/supabase_service.dart';
 import '../../services/phone_location.dart';
@@ -29,8 +30,16 @@ bool artifactHasModel(ArtifactModel artifact) =>
     (artifact.modelUrl != null && artifact.modelUrl!.isNotEmpty) ||
     (artifact.tripoTaskId != null && artifact.tripoTaskId!.isNotEmpty);
 
+/// The live row of an open model viewer; refresh() makes the viewer look at it
+/// again (a row can go stale without changing).
+class _LiveRow extends ValueNotifier<ArtifactModel> {
+  _LiveRow(super.value);
+
+  void refresh() => notifyListeners();
+}
+
 class ArtifactsScreen extends StatefulWidget {
-  const ArtifactsScreen({super.key, this.locationSource, this.artifactsSource, this.photoStore});
+  const ArtifactsScreen({super.key, this.locationSource, this.artifactsSource, this.photoStore, this.modelProgress});
 
   /// Phone GPS; tests pass a fake one.
   final PhoneLocationSource? locationSource;
@@ -40,6 +49,9 @@ class ArtifactsScreen extends StatefulWidget {
 
   /// Where a replaced photo is stored; tests pass a fake one.
   final ArtifactPhotoStore? photoStore;
+
+  /// Which rows wait for the scanner's 3D model; tests pass one with their own clock.
+  final ModelProgress? modelProgress;
 
   @override
   State<ArtifactsScreen> createState() => _ArtifactsScreenState();
@@ -82,6 +94,59 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   StreamSubscription? _artifactsSubscription;
   Timer? _resubscribeTimer;
   int _streamFailures = 0;
+
+  /// Which rows wait for the scanner's 3D model (status 'processing').
+  late final ModelProgress _progress = widget.modelProgress ?? ModelProgress();
+
+  /// While such a row waits, the card is checked again every minute, so a row
+  /// the scanner abandoned stops saying "in progress" after 20 minutes.
+  Timer? _staleTimer;
+
+  /// The open model viewers' live rows, by artifact id.
+  final Map<String, _LiveRow> _liveRows = {};
+
+  /// Every new list: remember the waiting rows and hand the live rows to the
+  /// viewers that are open.
+  void _listChanged() {
+    _progress.observe(_artifacts);
+    for (final artifact in _artifacts) {
+      _liveRows[artifact.id]?.value = artifact;
+    }
+    if (_progress.isWatching) {
+      _staleTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!mounted) return;
+        setState(() {});
+        // Open viewers look at the row again, so a stale one leaves its spinner.
+        for (final live in _liveRows.values) {
+          live.refresh();
+        }
+        if (!_progress.isWatching) {
+          _staleTimer?.cancel();
+          _staleTimer = null;
+        }
+      });
+    } else {
+      _staleTimer?.cancel();
+      _staleTimer = null;
+    }
+  }
+
+  void _openViewer(ArtifactModel artifact) {
+    final live = _LiveRow(artifact);
+    _liveRows[artifact.id] = live;
+    Navigator.of(context)
+        .push(MaterialPageRoute(
+          builder: (_) => ModelViewerScreen(
+            artifact: artifact,
+            liveArtifact: live,
+            isModelBeingMade: _progress.isMaking,
+          ),
+        ))
+        // Not disposed: the closing route may still hold its listener.
+        .whenComplete(() {
+      if (_liveRows[artifact.id] == live) _liveRows.remove(artifact.id);
+    });
+  }
 
   @override
   void initState() {
@@ -160,6 +225,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
           _artifacts = updatedList;
           _isLoading = false;
           _loadError = null;
+          _listChanged();
         });
       },
       // A realtime hiccup must not become an unhandled async error.
@@ -187,6 +253,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   @override
   void dispose() {
     _resubscribeTimer?.cancel();
+    _staleTimer?.cancel();
     _artifactsSubscription?.cancel();
     super.dispose();
   }
@@ -200,6 +267,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
         _artifacts = data;
         _isLoading = false;
         _loadError = null;
+        _listChanged();
       });
       // The server answers again: a realtime stream waiting for its retry
       // does not have to wait any longer.
@@ -616,8 +684,11 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     // (a better one, when it came from the scanner's several views): ask first.
     // No model yet: it is made as before. Declining or dismissing the dialog
     // keeps the model and replaces the photo only.
+    // A row the scanner is still making a model for keeps its photo change
+    // only: no dialog and no second Tripo job.
+    final making = _progress.isMaking(artifact);
     final hadModel = artifactHasModel(artifact);
-    final replaceModel = hadModel ? await _confirmReplaceModel() : true;
+    final replaceModel = making ? false : (hadModel ? await _confirmReplaceModel() : true);
     if (!mounted) return;
 
     setState(() {
@@ -849,7 +920,9 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
   Widget _buildArtifactCard(ArtifactModel artifact) {
     final isUploading = _uploadingArtifactId == artifact.id;
     final hasImage = artifact.imagePath.isNotEmpty;
-    final hasModel = artifactHasModel(artifact);
+    final making = _progress.isMaking(artifact);
+    // A row the scanner is still working on never offers CREATE 3D.
+    final hasModel = making || artifactHasModel(artifact);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -1042,13 +1115,16 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
                       Expanded(
                         child: _buildActionButton(
                           icon: Icons.view_in_ar_rounded,
-                          label: hasModel ? S.current.model3dButton : S.current.create3dButton,
+                          busy: making,
+                          label: making
+                              ? S.current.model3dMaking
+                              : hasModel
+                                  ? S.current.model3dButton
+                                  : S.current.create3dButton,
                           color: hasModel ? AppColors.cyan : AppColors.textSecondary,
                           filled: hasModel,
                           onTap: hasModel
-                              ? () => Navigator.of(context).push(
-                                    MaterialPageRoute(builder: (_) => ModelViewerScreen(artifact: artifact)),
-                                  )
+                              ? () => _openViewer(artifact)
                               : (_isAiAnalyzing ? null : () => _generate3DForExisting(artifact)),
                         ),
                       ),
@@ -1166,6 +1242,7 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
     required Color color,
     required bool filled,
     required VoidCallback? onTap,
+    bool busy = false,
   }) {
     return Material(
       color: Colors.transparent,
@@ -1185,19 +1262,28 @@ class _ArtifactsScreenState extends State<ArtifactsScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: filled ? color : AppColors.textTertiary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
+              if (busy)
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                )
+              else
+                Icon(
+                  icon,
+                  size: 16,
                   color: filled ? color : AppColors.textTertiary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
+                ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: filled ? color : AppColors.textTertiary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
             ],

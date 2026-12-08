@@ -198,6 +198,7 @@ abstract class AppStrings {
   String get addPhotoButton;
   String get model3dButton;
   String get create3dButton;
+  String get model3dMaking;
   String get meshGenerating;
   String get modelDownloading;
   String get modelUploadingCloud;
@@ -254,6 +255,7 @@ abstract class AppStrings {
   String get viewerLoading;
   String get viewerNotSaved;
   String get viewerNoSource;
+  String get viewerModelMaking;
   String get hintRotate;
   String get hintZoom;
   String get hintPan;
@@ -471,6 +473,7 @@ class RuStrings extends AppStrings {
   @override String get addPhotoButton => 'ДОБАВИТЬ ФОТО';
   @override String get model3dButton => '3D МОДЕЛЬ ';
   @override String get create3dButton => 'СОЗДАТЬ 3D';
+  @override String get model3dMaking => '3D-МОДЕЛЬ ГОТОВИТСЯ';
   @override String get meshGenerating => 'Создание 3D-сетки...';
   @override String get modelDownloading => 'Скачивание 3D-модели...';
   @override String get modelUploadingCloud => 'Отправка 3D-модели в облако...';
@@ -527,6 +530,7 @@ class RuStrings extends AppStrings {
   @override String get viewerLoading => 'ЗАГРУЗКА 3D...';
   @override String get viewerNotSaved => 'Модель ещё не сохранена на этом устройстве.\nНажмите «СОХРАНИТЬ НА УСТРОЙСТВО», чтобы загрузить её.';
   @override String get viewerNoSource => 'Источник модели не найден';
+  @override String get viewerModelMaking => 'Сканер создаёт 3D-модель. Она появится здесь сама.';
   @override String get hintRotate => 'Вращение';
   @override String get hintZoom => 'Масштаб';
   @override String get hintPan => 'Сдвиг';
@@ -759,6 +763,7 @@ class EnStrings extends AppStrings {
   @override String get addPhotoButton => 'ADD PHOTO';
   @override String get model3dButton => '3D MODEL ';
   @override String get create3dButton => 'CREATE 3D';
+  @override String get model3dMaking => '3D MODEL IN PROGRESS';
   @override String get meshGenerating => 'Generating the 3D mesh...';
   @override String get modelDownloading => 'Downloading the 3D model...';
   @override String get modelUploadingCloud => 'Uploading the 3D model to the cloud...';
@@ -815,6 +820,7 @@ class EnStrings extends AppStrings {
   @override String get viewerLoading => 'LOADING 3D VIEW...';
   @override String get viewerNotSaved => 'The model is not saved on this device yet.\nTap SAVE TO DEVICE to fetch it.';
   @override String get viewerNoSource => 'Model source is missing';
+  @override String get viewerModelMaking => 'The scanner is making the 3D model. It appears here by itself.';
   @override String get hintRotate => 'Rotate';
   @override String get hintZoom => 'Zoom';
   @override String get hintPan => 'Pan';

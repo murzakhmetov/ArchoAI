@@ -1,7 +1,8 @@
 """Turntable scan: press ENTER (or R, or the start button on GPIO17), the NEMA 17 turns the artifact once and the camera takes
 6 photos on the way (0, 90, 135, 180, 270, 315 degrees: see SCAN_ANGLES). Then everything goes to the ArchoAI server on the
 Raspberry Pi AND to the Supabase cloud project (each gets its own copy, same artifact id), ready for
-the mobile app:
+the mobile app. The find is in the app right after the Gemini analysis; its 3D model is added to it
+when Tripo delivers it (the app loads it by itself):
 
   * the crack-marked main photo (DeepCrack) -> artifacts.image_path,
   * all 6 angle photos -> artifacts.photo_urls,
@@ -11,11 +12,12 @@ the mobile app:
     cd scripts/scripts && ./venv/bin/python turntable_scan.py
 
 A window shows the live camera picture and the scan progress (SCAN_PREVIEW=0: no window; without a
-desktop, e.g. over SSH, none is opened). A scan starts only on ENTER or R (in the terminal or in that
-window) or on the start button: a push button from GPIO17 (physical pin 11) to GND (physical pin 9),
-see scan_button.py (SCAN_BUTTON_GPIO: another pin, or off). A scan is the whole chain: 6 photos on
-the turntable, crack detection, upload, Tripo 3D model, Gemini analysis, database. Q (or Ctrl+C)
-ends the script.
+desktop, e.g. over SSH, none is opened). After a scan it shows the artifact's 3D model turning around
+its axis (SCAN_MODEL_PREVIEW=0: not shown); any key in the window or closing it brings the camera
+picture back. A scan starts only on ENTER or R (in the terminal or in that window) or on the start
+button: a push button from GPIO17 (physical pin 11) to GND (physical pin 9), see scan_button.py
+(SCAN_BUTTON_GPIO: another pin, or off). A scan is the whole chain: 6 photos on the turntable, crack
+detection, upload, Tripo 3D model, Gemini analysis, database. Q (or Ctrl+C) ends the script.
 Settings (archoai_app/.env or the environment): SUPABASE_URL, SUPABASE_KEY (the Pi),
 SUPABASE_FALLBACK_URL, SUPABASE_FALLBACK_KEY (the cloud; empty: the Pi only), GEMINI_API_KEY,
 TRIPO_API_KEY, CAMERA_INDEX, TURNTABLE_PORT (default: the Arduino found on USB),
@@ -54,6 +56,7 @@ import time
 import tty
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 # Everything this scanner prints is English, also the messages of the shared modules (lang.py).
 os.environ["ARCHOAI_LANG"] = "en"
@@ -69,7 +72,8 @@ from gemini_call import normalize_analysis
 from supabase_models import store_model
 from tripo_client import TripoClient, TripoError, hint_text
 from glb_shrink import model_for_server
-from camera_view import CameraView, preview_wanted
+from camera_view import MODEL_CAPTION, CameraView, preview_wanted
+import model_preview
 from glb_scale import scale_glb_to_height
 from oak_camera import OakCamera, oak_available
 import scan_views
@@ -398,49 +402,200 @@ def angle_name(i, step=None, count=None):
     return f"angle_{int(angles[i] if i < len(angles) else i * STEP_DEGREES):03d}.jpg"
 
 
-def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None,
-                   step=None, stored_models=None):
-    """Photos, model and the artifact row on one server. Returns a short result line.
+# The row of a scan goes in right after the Gemini analysis, before its 3D model: with this status (the
+# model is being made; the app shows the find and waits for it). The scanner then finishes the row with
+# the model, or without one ("pending", with the Tripo task): see row_finisher.
+PROCESSING = "processing"
+NIL_ID = "00000000-0000-0000-0000-000000000000"  # probe of finish_scan_artifact: no artifact has this id
+# The answer of a server without that function (HTTP 404 with one of these codes; supabase_models.py
+# reads its own function the same way).
+RPC_MISSING = ("PGRST202", "42883")
+# Requests to this machine (127.0.0.1) never go through a proxy from the environment (HTTP_PROXY and
+# the like): the Pi's secret key goes to its own server only.
+LOOPBACK_PROXIES = {"http": None, "https": None, "all": None}
+# The Pi's own keys, written by server/setup.sh (only readable by the user that set up the server).
+SUPABASE_ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "supabase", ".env")
 
-    glb may be a function returning (glb bytes or None, task id): it is called after the photos are
-    uploaded, so the uploads run while Tripo is still generating. step: degrees between the photos
-    (default STEP_DEGREES). stored_models ({server: model link}) collects the models this scan has
-    stored, so another attempt does not upload one again. Saving the same scan again is safe: the files
-    keep their paths, and an artifact id the server already has counts as saved."""
-    remote = not on_this_network(base_url)
 
-    def upload(image_bytes, path):
-        if remote:
-            UPLINK.wait_idle()  # after the uploads a scan waits for (UplinkGate)
-        return upload_photo(base_url, key, image_bytes, path)
+class ModelWait:
+    """The 3D model of the scan in progress, for its saves: ready() tells without waiting whether Tripo is
+    done, wait() (or calling it) waits for (glb bytes or None, task id)."""
 
-    image_url = upload(analyzed, f"scans/{scan_id}/analyzed.jpg")
-    photo_urls = [upload(photo, f"scans/{scan_id}/{angle_name(i, step, len(photos))}")
-                  for i, photo in enumerate(photos)]
-    if callable(glb):
-        glb, task_id = glb()
-    if remote:
-        UPLINK.wait_idle()
-    stored_models = {} if stored_models is None else stored_models
-    model_url = stored_models.get(base_url)
-    if model_url is None and glb is not None:
-        stored = store_model(glb, base_url, key, tripo_task_id=task_id, fallback_bucket=pipeline.MODEL_BUCKET_NAME,
-                             log=lambda line: print("  " + line))
-        model_url = stored.url if stored else None
-        if model_url:
-            stored_models[base_url] = model_url
-    # Only the analysis columns of info: one extra key or a missing name would make the database
-    # refuse the whole row (gemini_call.normalize_analysis).
-    row = dict(normalize_analysis(info), **(extra or {}), id=artifact_id, image_path=image_url,
-               photo_urls=photo_urls, status="complete" if model_url else "pending")
-    if model_url:
-        row["model_url"] = model_url
-    elif task_id:
-        # Tripo made (and billed) a model that did not reach this server: with the task id the app can
-        # still fetch it (the model viewer downloads it from the task).
-        row["tripo_task_id"] = task_id
-    headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json",
-               "Prefer": "return=minimal"}
+    def __init__(self, ready, model, wait):
+        self._ready, self._model, self._wait = ready, model, wait
+
+    def ready(self):
+        return self._ready.is_set()
+
+    @property
+    def task_id(self):
+        return self._model.get("task_id")
+
+    def wait(self):
+        return self._wait()
+
+    __call__ = wait
+
+
+class EarlyRows:
+    """The servers that may have this scan's row still waiting for its 3D model (status 'processing'). A
+    server goes in before its early row is sent (an answer that is lost still leaves the row there) and
+    out once that row is finished; while a server is in, the scan is not saved there. on_change(urls)
+    gets every change: the scan's copy in the outbox keeps them, so a scanner that stops (or a power cut)
+    leaves no such row unfinished for good."""
+
+    def __init__(self, urls=(), on_change=None):
+        self._urls, self._on_change, self._lock = set(urls), on_change, threading.Lock()
+
+    def _change(self, change, url):
+        with self._lock:
+            before = set(self._urls)
+            change(url)
+            if self._urls != before and self._on_change is not None:
+                self._on_change(sorted(self._urls))
+
+    def add(self, url):
+        self._change(self._urls.add, url)
+
+    def discard(self, url):
+        self._change(self._urls.discard, url)
+
+    def __contains__(self, url):
+        with self._lock:
+            return url in self._urls
+
+    def urls(self):
+        with self._lock:
+            return sorted(self._urls)
+
+
+def _json_headers(key):
+    return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+
+class RowRefused(RuntimeError):
+    """The server refused an artifacts row (HTTP 4xx): that row did not go in."""
+
+
+class ModelLinkRefused(RuntimeError):
+    """finish_scan_artifact() takes only links to the scan model buckets (models-NN, 3d1)."""
+
+
+class FunctionFinisher:
+    """Finishes a row with the server's finish_scan_artifact() (supabase/migrations/20261208000001): the
+    scanner's key may insert rows but not change them, and the function changes nothing but a row that is
+    still waiting for its model (status 'processing', no model link)."""
+
+    def __init__(self, base_url, key):
+        self.base_url, self.key = base_url, key
+
+    def finish(self, artifact_id, model_url, task_id):
+        """True when the row got its model (or, without one, its final status); False when nothing was left
+        to finish (an earlier attempt finished it, or the row is gone)."""
+        response = requests.post(f"{self.base_url}/rest/v1/rpc/finish_scan_artifact", headers=_json_headers(self.key),
+                                 json={"p_id": artifact_id, "p_model_url": model_url, "p_tripo_task_id": task_id},
+                                 timeout=60)
+        if response.status_code == 400 and model_url and "not a scan model link" in response.text:
+            raise ModelLinkRefused(f"finish_scan_artifact does not take the model link {model_url[:160]}")
+        if response.status_code != 200:
+            raise RuntimeError(f"finish_scan_artifact: HTTP {response.status_code} {response.text[:200]}")
+        return response.text.strip() == "true"
+
+
+class LocalKeyFinisher:
+    """This Pi's own server without that function yet: the row is changed with the Pi's secret key from
+    supabase/.env. The key only ever goes to 127.0.0.1 (this machine), never over the network, and the
+    change has the same limits as the function."""
+
+    def __init__(self, local_url, secret):
+        self.local_url, self.secret = local_url, secret
+
+    def finish(self, artifact_id, model_url, task_id):
+        values = {"model_url": model_url, "status": "complete", "tripo_task_id": None} if model_url else \
+            {"status": "pending", **({"tripo_task_id": task_id} if task_id else {})}
+        params = {"id": f"eq.{artifact_id}", "status": f"eq.{PROCESSING}", "or": "(model_url.is.null,model_url.eq.)"}
+        headers = dict(_json_headers(self.secret), Prefer="return=representation")
+
+        def patch():
+            return requests.patch(f"{self.local_url}/rest/v1/artifacts", params=params, headers=headers,
+                                  json=values, timeout=60, proxies=LOOPBACK_PROXIES)
+
+        response = patch()
+        if response.status_code == 400 and "tripo_task_id" in response.text and "tripo_task_id" in values:
+            values.pop("tripo_task_id")  # a database without that column (migration 20261113000001)
+            response = patch()
+        if response.status_code != 200:
+            raise RuntimeError(f"artifacts row update: HTTP {response.status_code} {response.text[:200]}")
+        try:
+            return bool(json.loads(response.text))  # the changed rows
+        except ValueError:
+            return True
+
+
+def env_file_values(path):
+    """KEY=VALUE lines of an env file, read like server/replicate.py reads them; {} when it cannot be read."""
+    values = {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):  # missing, another user's file (mode 600), or not text
+        return values
+    for line in lines:
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        name, sep, value = line.partition("=")
+        if sep and not name.startswith("#"):
+            values[name.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def this_pi_secret(base_url, key):
+    """(http://127.0.0.1:<port>, secret key) when base_url is this Pi's own server: it is on this network,
+    supabase/.env is readable and has the same publishable key as the scanner uses for it, and the server
+    on 127.0.0.1 accepts the secret key. None when it is not (or the server refuses that key). Raises
+    RuntimeError when the server on 127.0.0.1 does not answer (or answers with an error): that tells
+    nothing. No error text holds the key."""
+    if not on_this_network(base_url):
+        return None
+    values = env_file_values(SUPABASE_ENV)
+    secret = (values.get("ARCHOAI_SECRET_KEY") or "").strip()
+    if not secret or (values.get("ARCHOAI_PUBLISHABLE_KEY") or "").strip() != key:
+        return None  # not this Pi's server (or no keys)
+    local = f"http://127.0.0.1:{urlsplit(base_url).port or 54321}"
+    try:
+        response = requests.get(f"{local}/rest/v1/artifacts", params={"select": "id", "limit": "1"},
+                                headers=_json_headers(secret), timeout=10, proxies=LOOPBACK_PROXIES)
+    except requests.RequestException as exc:
+        raise RuntimeError(f"this Pi's server on {local} does not answer ({type(exc).__name__})") from None
+    if response.status_code in (401, 403):
+        return None  # e.g. a key that was rotated: the server does not take it
+    if response.status_code != 200:
+        raise RuntimeError(f"this Pi's server on {local}: HTTP {response.status_code}")
+    return local, secret
+
+
+def row_finisher(base_url, key):
+    """How the scanner can finish, on this server, a row it saved before its 3D model: the server's
+    finish_scan_artifact(), else (this Pi's own server) the Pi's secret key. None when the server has
+    neither: then the row is written once, together with the model, as before. Raises (RuntimeError or a
+    requests error) when an answer tells nothing: no answer, or an error instead of the function's answer
+    (or of the function's absence)."""
+    response = requests.post(f"{base_url}/rest/v1/rpc/finish_scan_artifact", headers=_json_headers(key),
+                             json={"p_id": NIL_ID}, timeout=15)
+    if response.status_code == 200:
+        return FunctionFinisher(base_url, key)
+    if not (response.status_code == 404 and any(code in response.text for code in RPC_MISSING)):
+        raise RuntimeError(f"finish_scan_artifact: HTTP {response.status_code} {response.text[:200]}")
+    local = this_pi_secret(base_url, key)
+    return LocalKeyFinisher(*local) if local else None
+
+
+def insert_row(base_url, key, row):
+    """POSTs one artifacts row; columns the server lacks are left out (and removed from row). Returns (the
+    left out columns, True when the server already has this artifact id). Raises RowRefused when the
+    server refused the row (HTTP 4xx), RuntimeError for any other error answer."""
+    headers = dict(_json_headers(key), Prefer="return=minimal")
     response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
     missing = []
     # A project without the newer migrations (tripo_task_id: 20261113000001, photo_urls: 20261128000001,
@@ -453,16 +608,137 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
         missing.append(column)
         response = requests.post(f"{base_url}/rest/v1/artifacts", headers=headers, json=row, timeout=60)
     if response.status_code == 409 and "23505" in response.text:
-        # The server already has this artifact id: an earlier attempt of this scan stored the row (its
-        # answer was lost, or the scan was sent again from the outbox). The scanner's key cannot change rows.
-        return "already there, an earlier attempt saved it"
+        return missing, True
     if response.status_code not in (200, 201):
-        raise RuntimeError(f"artifacts row: HTTP {response.status_code} {response.text[:200]}")
+        # 4xx: refused, the row is not there; anything else (no answer, 5xx from a gateway) tells nothing
+        error = RowRefused if 400 <= response.status_code < 500 else RuntimeError
+        raise error(f"artifacts row: HTTP {response.status_code} {response.text[:200]}")
+    return missing, False
+
+
+def saved_text(photo_count, row, model_url, missing):
+    """The result line of a save: photos, size, model, columns the server lacked."""
     note = f", without columns {', '.join(missing)} (migration needed)" if missing else ""
     if "photo_urls" in missing:
         note += ", without the list of angle photos"
     sizes = " and size" if all(column in row for column in scan_views.SIZE_COLUMNS) else ""
-    return f"{len(photo_urls)} photos{sizes}, 3D model: {'yes' if model_url else 'no'}{note}"
+    return f"{photo_count} photos{sizes}, 3D model: {'yes' if model_url else 'no'}{note}"
+
+
+def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None,
+                   step=None, stored_models=None, on_row=None, early_rows=None):
+    """Photos, model and the artifact row on one server. Returns a short result line.
+
+    glb: the model (bytes or None), or a function returning (glb bytes or None, task id) that is called
+    after the photos are uploaded, so the uploads run while Tripo is still generating. For a ModelWait whose
+    model is not there yet the row goes in at once with status 'processing' (on_row() is called then): the
+    app shows the find while its 3D model is being made, and the row gets the model when Tripo delivers
+    it. A server that does not let the scanner finish rows (row_finisher) gets the row once, together with
+    the model. step: degrees between the photos (default STEP_DEGREES). stored_models ({server: model link})
+    collects the models this scan has stored, so another attempt does not upload one again. early_rows
+    (EarlyRows, kept with the scan) holds the servers whose row may still wait for its model. Saving the
+    same scan again is safe: the files keep their paths, an artifact id the server already has counts as
+    saved, and such a row that still waits for its model gets it (the save fails while it cannot)."""
+    remote = not on_this_network(base_url)
+    early_rows = EarlyRows() if early_rows is None else early_rows
+
+    def upload(image_bytes, path):
+        if remote:
+            UPLINK.wait_idle()  # after the uploads a scan waits for (UplinkGate)
+        return upload_photo(base_url, key, image_bytes, path)
+
+    image_url = upload(analyzed, f"scans/{scan_id}/analyzed.jpg")
+    photo_urls = [upload(photo, f"scans/{scan_id}/{angle_name(i, step, len(photos))}")
+                  for i, photo in enumerate(photos)]
+    # Only the analysis columns of info: one extra key or a missing name would make the database
+    # refuse the whole row (gemini_call.normalize_analysis).
+    row = dict(normalize_analysis(info), **(extra or {}), id=artifact_id, image_path=image_url, photo_urls=photo_urls)
+    finisher, missing = None, []
+    if isinstance(glb, ModelWait) and not glb.ready():
+        try:
+            finisher = row_finisher(base_url, key)
+        except (requests.RequestException, RuntimeError) as exc:
+            print(f"  {name}: the find goes to the app together with its 3D model ({str(exc)[:160]}).")
+        if finisher is not None:
+            early = dict(row, status=PROCESSING)
+            if glb.task_id:
+                early["tripo_task_id"] = glb.task_id  # the app can still fetch the paid model if the scanner stops
+            early_rows.add(base_url)  # before it is sent: an answer that is lost leaves the row there
+            try:
+                missing, _ = insert_row(base_url, key, early)
+            except (requests.RequestException, RuntimeError) as exc:
+                # e.g. a dropped Wi-Fi connection: the row is written with the model instead (a row that did
+                # go in counts as there then, and gets its model). A refusal leaves no row to finish.
+                if isinstance(exc, RowRefused):
+                    early_rows.discard(base_url)
+                print(f"  {name}: the find could not go to the app before its 3D model ({str(exc)[:160]}); "
+                      "it goes there with the model.")
+                finisher = None
+            else:
+                row = early
+                if on_row is not None:
+                    on_row()
+    if callable(glb):
+        glb, task_id = glb()
+    if remote:
+        UPLINK.wait_idle()
+    stored_models = {} if stored_models is None else stored_models
+    model_url = stored_models.get(base_url)
+    if model_url is None and glb is not None:
+        stored = store_model(glb, base_url, key, tripo_task_id=task_id, fallback_bucket=pipeline.MODEL_BUCKET_NAME,
+                             log=lambda line: print("  " + line))
+        model_url = stored.url if stored else None
+        if model_url:
+            stored_models[base_url] = model_url
+    if finisher is not None:
+        # A model that did not come (or reach this server) leaves the row "pending" with the Tripo task,
+        # like a row written without one.
+        finished, model_url = finish_row(name, base_url, finisher, artifact_id, model_url, task_id, stored_models)
+        early_rows.discard(base_url)
+        if not finished:
+            # Nothing left to finish: another sender of this scan finished the row (a copy of it from the
+            # outbox), or the row is gone (deleted in the app meanwhile).
+            return "already there, an earlier attempt saved it"
+        return saved_text(len(photo_urls), row, model_url, missing)
+    row["status"] = "complete" if model_url else "pending"
+    if model_url:
+        row["model_url"] = model_url
+    elif task_id:
+        # Tripo made (and billed) a model that did not reach this server: with the task id the app can
+        # still fetch it (the model viewer downloads it from the task).
+        row["tripo_task_id"] = task_id
+    missing, existed = insert_row(base_url, key, row)
+    if existed and base_url in early_rows:
+        # The server already has this artifact id, and this scan may have sent that row before its model
+        # (its answer was lost, or the scanner stopped before the model came): the row gets the model now.
+        # A server that does not answer here, or no longer lets the scanner finish rows, fails the save:
+        # the scan stays kept (with the server in early_rows) and is tried again at the next start.
+        finisher = row_finisher(base_url, key)
+        if finisher is None:
+            raise RuntimeError("its row of this scan may still wait for its 3D model, and the server no longer "
+                               "lets the scanner finish rows (apply supabase/migrations/"
+                               "20261208000001_finish_scan_artifact.sql there); the scan stays kept until it can")
+        finish_row(name, base_url, finisher, artifact_id, model_url, task_id, stored_models)
+    early_rows.discard(base_url)
+    if existed:
+        # An earlier attempt of this scan stored the row (its answer was lost, or the scan was sent again
+        # from the outbox).
+        return "already there, an earlier attempt saved it"
+    return saved_text(len(photo_urls), row, model_url, missing)
+
+
+def finish_row(name, base_url, finisher, artifact_id, model_url, task_id, stored_models):
+    """finisher.finish() of a row saved before its model: (whether it changed the row, the model link the
+    row got). A link the server does not take (a model stored in another bucket, see
+    SUPABASE_MODEL_BUCKET_NAME) leaves the row without the model, with the Tripo task: the app can
+    still fetch the model from there."""
+    try:
+        return finisher.finish(artifact_id, model_url, task_id), model_url
+    except ModelLinkRefused as exc:
+        print(f"  {name}: WARNING: {exc}: the row is saved without its 3D model (the app can fetch it from "
+              "the Tripo task).")
+        stored_models.pop(base_url, None)  # of no use for this server's rows
+        return finisher.finish(artifact_id, None, task_id), None
 
 
 OPTIONAL_COLUMNS = ("photo_urls", "length_mm", "width_mm", "height_mm", "tripo_task_id")
@@ -522,10 +798,11 @@ def save_raw_shots(shots, folder):
 
 
 # A scan stays on the Pi's disk until a server has its artifact row: scans/outbox/<scan id>/ holds
-# scan.json (the artifact's fields and id, the Tripo task, the models already stored), analyzed.jpg,
-# angle_<degrees>.jpg and, once Tripo delivered it, model.glb. It is written before the uploads start
-# and removed when a server confirms the row, so a failed save, Ctrl+C or a power cut leaves the scan
-# there. The scanner sends what it finds at its next start (start_outbox_sender); --send-outbox sends it
+# scan.json (the artifact's fields and id, the Tripo task, the models already stored, the servers whose
+# row went in before its model: early_rows), analyzed.jpg, angle_<degrees>.jpg and, once Tripo delivered
+# it, model.glb. It is written before the uploads start and removed when a server has the finished row
+# (with the model, or for good without one) and no server has a row of it still waiting for its model,
+# so a failed save, Ctrl+C or a power cut leaves the scan there. The scanner sends what it finds at its next start (start_outbox_sender); --send-outbox sends it
 # at once.
 OUTBOX_DIR = os.path.join(SCANS_DIR, "outbox")
 
@@ -621,7 +898,8 @@ def kept_scans():
 
 
 def send_kept_scan(folder, targets):
-    """One scan from the outbox to every server of targets. True when a server has its row now."""
+    """One scan from the outbox to every server of targets. True when a server has its row now and no
+    server has a row of it still waiting for its 3D model (early_rows in scan.json)."""
     try:
         with open(os.path.join(folder, "scan.json"), encoding="utf-8") as f:
             state = json.load(f)
@@ -635,23 +913,32 @@ def send_kept_scan(folder, targets):
     glb = files.get(state.get("model"))
     photos = [files[name] for name in state["photos"]]
     models = dict(state.get("models") or {})
+    # Rows of servers that are no longer configured cannot be finished from here.
+    configured = {base_url for _, base_url, _ in servers()}
+    early = EarlyRows(url for url in state.get("early_rows") or [] if url in configured)
     smaller, saved = {}, False
     for name, base_url, key in targets:
         try:
             line = save_to_server(name, base_url, key, state["scan_id"], state["artifact_id"], files["analyzed.jpg"],
                                   photos, model_for_server(name, glb, smaller), state.get("tripo_task_id"),
-                                  state["info"], state.get("extra"), step=state.get("step"), stored_models=models)
+                                  state["info"], state.get("extra"), step=state.get("step"), stored_models=models,
+                                  early_rows=early)
             print(f"    {name}: saved ({line}).")
             saved = True
         except Exception as exc:  # the other server may still take it
             print(f"    {name}: ERROR: {exc}")
-    if not saved and models != (state.get("models") or {}):
+    waiting = [name for name, base_url, _ in servers() if base_url in early]
+    if saved and waiting:
+        print(f"    On {', '.join(waiting)} the find is in the app WITHOUT its 3D model: it is added at the next start.")
+    done = saved and not waiting
+    if not done and (models != (state.get("models") or {}) or early.urls() != sorted(state.get("early_rows") or [])):
         state["models"] = models  # a model stored now is not uploaded again next time
+        state["early_rows"] = early.urls()
         try:
             write_file(os.path.join(folder, "scan.json"), json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))
         except OSError:
             pass
-    return saved
+    return done
 
 
 def send_outbox():
@@ -729,16 +1016,21 @@ TRIPO_UPLOAD_HEAD_START = 120  # seconds Gemini waits for the Tripo upload at mo
 # a saved scan from a failed one. Colours are RGB, as CameraView.set_info takes them.
 RESULT_LINE = "9-result"
 RESULT_OK, RESULT_WARN, RESULT_BAD, RESULT_WAIT = (140, 255, 140), (255, 210, 90), (255, 120, 120), (190, 190, 190)
-_last_scan = {"number": 0}
-_last_scan_lock = threading.Lock()
+_last_scan = {"number": 0, "over": 0, "model": None}  # over: the last scan that has returned;
+_last_scan_lock = threading.Lock()                     # model: (number, preview, caption) of its 3D model
+# After a scan the window shows its 3D model turning (camera_view.CameraView.show_model).
+MODEL_PREVIEW = (os.getenv("SCAN_MODEL_PREVIEW") or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def new_scan_number(view):
-    """Number of the scan that starts now. The previous scan's result and artifact lines go."""
+    """Number of the scan that starts now. The previous scan's result and artifact lines go, and its 3D
+    model: one that arrived between the key press (main() hides the model) and this point must not stay."""
     with _last_scan_lock:
         _last_scan["number"] += 1
+        _last_scan["model"] = None  # a late model of the previous scan must not cover this one
         view.set_info(RESULT_LINE, "")
         view.set_info("2-artifact", "")
+        view.hide_model()
         return _last_scan["number"]
 
 
@@ -752,6 +1044,38 @@ def show_result(view, number, line):
                 view.set_info(RESULT_LINE, *line())
             except Exception as exc:  # only a screen line: it must not fail a save or keep a saved scan
                 print(f"  (the result line could not be shown: {exc})")
+
+
+def model_caption(height_m):
+    """Top line of the model view: with the height the OAK-D measured, if it did."""
+    return f"{MODEL_CAPTION}, {height_m * 1000:.0f} mm tall" if height_m else MODEL_CAPTION
+
+
+def offer_model(view, number, glb, caption):
+    """The Tripo thread of scan ``number``, once the saves have its model: the turning model for the
+    window, shown when the scan is over (now, or later by scan_over()), unless a newer scan has started."""
+    if not (MODEL_PREVIEW and glb and view.window_open) or number != _last_scan["number"]:
+        return  # (a newer scan: checked again below, under the lock)
+    preview = model_preview.load(glb)  # about a second on the Pi; None (and a printed reason) if it cannot be shown
+    if preview is None:
+        return
+    with _last_scan_lock:
+        if number != _last_scan["number"]:
+            return  # a newer scan has the window
+        if _last_scan["over"] == number:
+            view.show_model(preview, caption)
+        else:
+            _last_scan["model"] = (number, preview, caption)  # scan_over() shows it
+
+
+def scan_over(view, number):
+    """Scan ``number`` has returned (the scanner is ready again): its model is shown if it is there (once:
+    it is taken out of _last_scan)."""
+    with _last_scan_lock:
+        _last_scan["over"] = number
+        held, _last_scan["model"] = _last_scan["model"], None
+        if held is not None and held[0] == number:
+            view.show_model(held[1], held[2])
 
 
 def saved_line(targets, saved_at, has_model):
@@ -770,9 +1094,11 @@ def saved_line(targets, saved_at, has_model):
 
 def scan(table, view, camera=None):
     """One scan. Tripo starts as soon as the photos are ready; DeepCrack, Gemini and the photo uploads
-    run while it generates. If Tripo is not done within the time limit the scan returns (the next one
-    can start) and the artifact row is written with the model as soon as Tripo delivers. Until a server
-    has the row, the scan is kept in the outbox (OutboxEntry)."""
+    run while it generates. Right after Gemini the find goes to the app (the artifact row, status
+    'processing'), and the row gets its 3D model when Tripo delivers it (save_to_server). If Tripo is
+    not done within the time limit the scan returns (the next one can start) and the model is added in
+    the background. Until a server has the finished row (and no server a row of it still waiting for its
+    model), the scan is kept in the outbox (OutboxEntry)."""
     started = time.monotonic()
     number = new_scan_number(view)
     # Each view's background removal (~2.5 s) runs while the table turns to the next one: the
@@ -848,6 +1174,7 @@ def scan(table, view, camera=None):
         finally:
             tripo_uploaded.set()
             model_ready.set()
+        offer_model(view, number, model["glb"], model_caption(views.height_m))  # after the saves got it
 
     threading.Thread(target=tripo, daemon=True).start()  # prints [3.5/5]
 
@@ -899,28 +1226,56 @@ def scan(table, view, camera=None):
             wait_for_model(model_ready, model, view, returned)
             with smaller_lock:
                 return model_for_server(name, model["glb"], smaller), model["task_id"]
-        return wait
+        return ModelWait(model_ready, model, wait)
 
     targets = servers()
     results = [None] * len(targets)
     saved_at = [None] * len(targets)  # seconds after the press when each server took the scan
     has_model = [False] * len(targets)  # whether that server's row got the 3D model
+    in_app_at = [None] * len(targets)  # seconds after the press when each server had the row before its model
     stored_models = {}  # {server: model link}: another attempt does not upload the model again
+    # the servers whose row may still wait for its model: the kept copy records them at once
+    early_rows = EarlyRows(on_change=None if entry is None else lambda urls: entry.update(early_rows=urls))
 
     def result_line(done=False):
         # (text, colour) of this scan's line under READY. done: no save is running any more.
         if any(at is not None for at in saved_at):
-            return saved_line(targets, saved_at, has_model)
+            text, color = saved_line(targets, saved_at, has_model)
+            # a server whose save failed while its row may already be there (early_rows: also when the answer to
+            # that row was lost): the find is there without its model, and the kept scan finishes it
+            waiting = [target[0] for target, result in zip(targets, results)
+                       if result is False and target[1] in early_rows]
+            if waiting:
+                return (f"{text}; {', '.join(waiting)}: 3D model "
+                        + ("added at the next start" if entry is not None else "missing"), RESULT_WARN)
+            return text, color
+        in_app = [(target[0], at) for target, at in zip(targets, in_app_at) if at is not None]
+        if in_app:
+            where = "all servers" if len(in_app) == len(targets) > 1 else ", ".join(name for name, _ in in_app)
+            if not (done or all(result is not None for result in results)):
+                return (f"Last scan in the app ({where}, {min(at for _, at in in_app):.0f} s); 3D model in progress",
+                        RESULT_OK)
+            return (f"Last scan in the app ({where}) WITHOUT its 3D model"
+                    + (": it is added at the next start" if entry is not None else ""), RESULT_WARN)
         if done or all(result is not None for result in results):
             return "Last scan NOT saved on a server" + (": kept on the Pi" if entry is not None else ""), RESULT_BAD
         if model_ready.is_set():
             return "Last scan: still being saved (see the terminal)", RESULT_WAIT
         return "Last scan: the find is added when its 3D model is ready", RESULT_WAIT
 
+    def in_app(i, name):
+        # on_row of save_to_server: the server has the row before its model, so the find is in the app.
+        def mark():
+            in_app_at[i] = time.monotonic() - started
+            print(f"  [{in_app_at[i]:.0f} s] {name}: the find is in the app now; its 3D model follows.", flush=True)
+            show_result(view, number, result_line)
+        return mark
+
     def save(i, name, base_url, key):
         try:
             line = save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, model_for(name),
-                                  None, info, extra, stored_models=stored_models)
+                                  None, info, extra, stored_models=stored_models, on_row=in_app(i, name),
+                                  early_rows=early_rows)
         except Exception as exc:  # the other server still gets its copy
             print(f"  {name}: ERROR: {exc}")
             results[i] = False
@@ -936,13 +1291,14 @@ def scan(table, view, camera=None):
             show_result(view, number, result_line)
 
     def finish():
-        # After the saves: the kept copy goes once a server has the scan. Else it also gets the paid
-        # model and stays in the outbox for send_outbox().
+        # After the saves: the kept copy goes once a server has the scan and no server has a row of it
+        # still waiting for its model. Else it also gets the paid model and stays in the outbox for
+        # send_outbox().
         for thread in threads:
             thread.join()
         if returned.is_set():  # the scan ended before its saves: their outcome replaces the waiting line
             show_result(view, number, lambda: result_line(done=True))
-        saved = any(results)
+        saved = any(results) and not early_rows.urls()
         if entry is not None:
             if not saved:
                 model_ready.wait()
@@ -985,8 +1341,11 @@ def scan(table, view, camera=None):
             # Tripo delivered: a slow server is still taking its copy (another one may have it already).
             print(f"\nThe scan is still being saved ({seconds:.0f} s): the rest is done in the background. "
                   "You can scan the next one.")
+        elif any(at is not None for at in in_app_at):
+            print(f"\nThe 3D model is still being built ({model['progress']}%, {seconds:.0f} s): the find is already in "
+                  "the app, its 3D model is added to it automatically. You can scan the next one.")
         else:
-            # The scanner's key may insert rows but not change them, so the row is written together with
+            # A server that does not let the scanner finish rows (row_finisher) gets the row together with
             # the model: the photos are uploaded, the row follows as soon as Tripo delivers.
             print(f"\nThe 3D model is still being built ({model['progress']}%, {seconds:.0f} s): the photos are on the servers, the artifact "
                   "will be added together with the model automatically. You can scan the next one.")
@@ -1003,6 +1362,12 @@ def scan(table, view, camera=None):
     elif any(results):
         where = ", ".join(target[0] for target, result in zip(targets, results) if result)
         print(f"\nScan saved on {where} only (the other server: see its error above), {seconds:.0f} s.")
+        waiting = [target[0] for target in targets if target[1] in early_rows]
+        if waiting:
+            print(f"On {', '.join(waiting)} the find may already be in the app WITHOUT its 3D model: "
+                  + (f"the scan stays in scans/outbox/{scan_id} and finishes that row at the next start."
+                     if entry is not None else "it could not be kept on the Pi (see the warning above), so that "
+                     "row keeps waiting; the app can still fetch the model from the Tripo task."))
     else:
         print(f"\nScan not saved on any server ({seconds:.0f} s).")
         if entry is None:
@@ -1134,6 +1499,8 @@ def run_scan(table, view, camera=None):
     except Exception as exc:  # one failed scan must not end the session
         print(f"\nScan error: {exc}")
         show_result(view, _last_scan["number"], lambda: ("Last scan FAILED: see the terminal", RESULT_BAD))
+    finally:
+        scan_over(view, _last_scan["number"])  # its 3D model is shown if Tripo has delivered it
 
 
 def stop_on_signal(signum, frame):
@@ -1189,6 +1556,7 @@ def main():
                     if key == "q":
                         break
                     if key == "r":
+                        view.hide_model()  # a scan started from the terminal or the button: the camera picture
                         worker = threading.Thread(target=run_scan, args=(table, view, cap), daemon=True)
                         worker.start()
                     elif keys.closed and button.description is None and not view.window_open:
@@ -1207,8 +1575,8 @@ def main():
                     while worker.is_alive():
                         view.update()
                 if any(t.is_alive() for t in LATE_SAVES):
-                    print("\nWaiting for the Tripo 3D model to save the artifact (Ctrl+C: do not wait; the scan stays "
-                          "in scans/outbox and is saved at the next start)...")
+                    print("\nWaiting for the Tripo 3D model of the last scan (Ctrl+C: do not wait; the scan stays "
+                          "in scans/outbox and is finished at the next start)...")
                     try:
                         while any(t.is_alive() for t in LATE_SAVES):
                             view.update()

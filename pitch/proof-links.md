@@ -95,9 +95,9 @@ waits on the Pi in an outbox and is sent later.
 
 #### Where is a scan saved? (A)
 On two servers when both are on: the Raspberry Pi's own database and the Supabase cloud, each with its
-own copy. While the cloud project is paused, only on the Pi.
-- **Show:** [the two servers in the code](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/scripts/scripts/turntable_scan.py#L165-L180) · [the real log: saved on the Pi and in the cloud](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/docs/evidence/2026-12-03-oak-turntable/logs/scan4_pot_191s.log#L43-L46)
-- **Do not say:** the cloud copy is always there (it was paused on 7 December).
+own copy. When the cloud cannot be reached (for example while it is paused), only on the Pi.
+- **Show:** [the two servers in the code](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/scripts/scripts/turntable_scan.py#L165-L180) · [the real log: saved on the Pi and in the cloud (the cloud without the size)](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/docs/evidence/2026-12-03-oak-turntable/logs/scan4_pot_191s.log#L43-L46)
+- **Do not say:** the cloud copy is always there (a free cloud project pauses after a week without use), or that both copies are the same. In the logged scan of 3 December the cloud had no size columns yet (log line 44), so the size was saved on the Pi only. The cloud gets the size once migration `20261203000001` is applied there.
 
 #### What does the start button do? (S)
 It is a push button from GPIO17 to ground on the Pi. One press starts one full scan, like ENTER or R on
@@ -114,10 +114,13 @@ for byte the same as a public file. We tested it ourselves.
 - **Do not say:** "we trained it", "our dataset", "Custom Crack500", "90 epochs", "40,000 images" or "3D CNN".
 
 #### What does F1 85 % mean? Is the test fair? (A)
-F1 combines precision (86 %) and recall (84 %), pixel by pixel, against cracks drawn by people. We ran
-the scanner's own crack step on 237 public test photos: F1 0.853. On a second set (asphalt) it was 0.55.
-- **Show:** [results tables](https://github.com/murzakhmetov/ArchoAI/blob/main/docs/evidence/2026-12-05-deepcrack-metrics/README.md#results) · [the code that was tested](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/scripts/scripts/util/inference_utils.py#L253-L273)
-- **Do not say:** "we labelled the photos" (the dataset authors did) or "98.7 % accuracy". Do not hide the 0.55.
+F1 combines precision (86 %) and recall (84 %), pixel by pixel, against cracks drawn by the dataset
+authors. We ran the scanner's own crack step on the 237 test photos of the public DeepCrack data set:
+F1 0.853. We did not train the weights, so we cannot prove which photos they were trained on. Our check
+says these 237 behave like photos the model did not train on, but that is inference, not proof. They are
+concrete, not pottery. On a second set (asphalt) it was 0.55.
+- **Show:** [results tables](https://github.com/murzakhmetov/ArchoAI/blob/main/docs/evidence/2026-12-05-deepcrack-metrics/README.md#results) · [is it a fair test? our check](https://github.com/murzakhmetov/ArchoAI/blob/main/docs/evidence/2026-12-05-deepcrack-training/README.md#in-short) · [the code that was tested](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/scripts/scripts/util/inference_utils.py#L253-L273)
+- **Do not say:** "we labelled the photos" (the dataset authors did), "98.7 % accuracy", or that the model surely never saw these photos (likely, not proven). Do not hide the 0.55.
 
 #### Does it work on pottery? (A)
 Not measured. Both test sets are concrete, asphalt and walls. On our glazed vessel it marked small areas
@@ -168,15 +171,15 @@ are not saved.
 
 #### How accurate are the sensors? (S)
 They are low-cost sensors: good for changes and trends, not lab values. We did not test them against a
-reference. Soil moisture and the gas sensor are calibrated by hand.
-- **Show:** [the hand calibration values](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/monitoring.cpp#L53-L72)
-- **Do not say:** "±2 °C" or "±5 %" as if we proved it. Read the sensor datasheets before the final.
+reference. Soil moisture and the gas sensor need a one-time calibration by hand; the values are in the code.
+- **Show:** [the calibration values](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/monitoring.cpp#L53-L72)
+- **Do not say:** "±2 °C" or "±5 %" as if we proved it, or that the gas sensor is calibrated: its clean-air value in the code (R0 = 76.63) is the usual default of MQ-135 code. Say it only if you measured your own R0 outdoors, as the code comment says. Read the sensor datasheets before the final.
 
 #### What if a sensor breaks? (S)
 A missing soil or gas reading is sent as empty (null), never as a fake 0. The soil probe's 85 °C
-power-on value is thrown away. In the box, if the sensor gives no good reading for 30 s, the fans run at
-100 % to be safe.
-- **Show:** [the 85 °C check](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/monitoring.cpp#L108-L129) · [the box: lost sensor, full fans](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L283-L294)
+power-on value is thrown away. In the box, in auto mode, if the sensor gives no good reading for 30 s,
+the fans run at 100 % to be safe.
+- **Show:** [the 85 °C check](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/monitoring.cpp#L108-L129) · [the box: sensor counted as lost after 30 s](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L283-L294) · [auto mode: lost sensor gives 100 %](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L143-L145)
 - **Do not say:** the DHT11 is checked the same way (if it fails, the Spike skips that send).
 
 #### How does the box decide when to run the fans? (S)
@@ -185,12 +188,12 @@ switch down later (below 27 °C and 68 %; off below 24 °C and 58 %), so they do
 - **Show:** [the thresholds](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L70-L80) · [the rule](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L141-L150)
 - **Do not say:** the box uses the soil numbers, or that it is a smooth control (it has 3 levels: 0, 60 and 100 %).
 
-#### How does the app switch the fans? What if the connection is lost? (S)
-The app writes a command (auto or manual, on or off, power) to a Firebase database. The box reads it
-every 2 s and reports its state every 5 s. If the box hears nothing from Firebase for 60 s, it goes back
-to auto. A closed app keeps the last command.
-- **Show:** [the box side](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L11-L18) · [back to auto after 60 s](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L165-L176) · [the app side](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/box_service.dart#L60-L71)
-- **Do not say:** the app talks to the box directly, or that fan control works without internet.
+#### Can you switch the fans from the app? (S)
+No. Since app version 1.1.5 the app only shows the box's air temperature and humidity, and the box switches
+its fans by itself, from its own sensor. Its code can still take a manual command from a Firebase database
+(it checks every 2 s and goes back to auto after 60 s with no answer), but the app no longer sends one.
+- **Show:** [the box side](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L11-L18) · [back to auto after 60 s](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L165-L176)
+- **Do not say:** that the app switches the fans, or that the app talks to the box directly.
 
 #### Does the box copy the soil climate, with a Peltier, mist or oxygen? (S)
 Not yet. Today it measures its own air temperature and humidity and runs fans. A Peltier element, a mist
@@ -212,11 +215,15 @@ from the table and gives its size in millimetres; the accelerometer gives "up".
 - **Do not say:** the size is exact (see "How accurate is the 3D model?").
 
 #### Can someone send fake data with the key in the firmware? (A)
-The key in the firmware is a public (publishable) key, not a secret one. The database lets it add only
-sensor values inside set ranges, at most one row per 2 s. Someone on the same network with the key could
-still add in-range rows: a known trade-off, written in the code.
-- **Show:** [the trade-off note](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/supabase/migrations/20261113000003_sensor_data_device_insert.sql#L1-L10) · [the current rule with the ranges](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/supabase/migrations/20261128000003_soil_and_air_ppm.sql#L38-L52)
-- **Do not say:** the data cannot be faked.
+The key in the firmware is a public (publishable) key, not a secret one, and it is in our public
+repository. It can only add, never change or delete: sensor readings inside set ranges (at most one row
+per 2 s) and, because the scanner uses the same kind of key, new finds and 3D model files while there is
+room. So anyone who has the key and can reach the server can add fake rows: a known trade-off, written in
+the code. The Spike sends only to the Pi, which can be reached only on its Wi-Fi. The cloud copy has the
+same rules, and its address and key are in the repository too, so it is open to the internet whenever it
+is running.
+- **Show:** [the trade-off note](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/supabase/migrations/20261113000003_sensor_data_device_insert.sql#L1-L10) · [the current rule with the ranges](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/supabase/migrations/20261128000003_soil_and_air_ppm.sql#L38-L52) · [what the public key may do](https://github.com/murzakhmetov/ArchoAI/blob/main/supabase/README.md#who-may-do-what)
+- **Do not say:** the data cannot be faked, or that only people on our network can add data.
 
 #### Did you test the firmware? (S)
 The fan rule, empty readings and the 85 °C case are tested on a PC: GitHub compiles the real firmware
@@ -227,14 +234,15 @@ ESP32, and the newest fixes are not flashed onto the boards yet.
 
 #### Does ArchoAI work in the field with no internet? (S)
 In part. With no network the Spike still measures and shows its values, and the box runs its fans in auto
-mode. The scanner needs the internet (Tripo and Gemini), and so does fan control from the app (Firebase).
+mode. The scanner still makes the photos, the size and the crack map on the Pi and keeps the scan there.
+The 3D model (Tripo) and the passport (Gemini) need the internet.
 - **Show:** [the box keeps working offline](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/box_fans/box_fans.ino#L296-L307) · [today and planned](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#64-archoai-today-as-checked-in-the-code-and-what-is-planned)
 - **Do not say:** the whole system works offline. We have no battery data yet.
 
 ## 4. App and servers
 
 #### What does the app show? (A)
-Four tabs: Dashboard (SPIKE: the air and soil values; BOX: the box climate and the fans), Artifacts (the
+Four tabs: Dashboard (SPIKE: the air and soil values; BOX: the box's air temperature and humidity), Artifacts (the
 collection with the 3D viewer), AI chat and Profile.
 - **Show:** [the four tabs](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/screens/main_shell.dart#L37-L49) · [the five Spike values](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/models/sensor_metric.dart#L9-L14)
 - **Do not say:** the app shows oxygen or controls the Spike.
@@ -252,11 +260,11 @@ screen says there is not enough data.
 - **Do not say:** weeks of data, or smoothed or predicted values.
 
 #### What if the app cannot reach the Pi? (A)
-At start the app asks the Pi and the cloud copy at the same time and uses the Pi if it answers in 2.5 s,
-else the cloud. Sign-in also moves to the cloud if the Pi does not answer. In Profile you can also pick
-the server by hand.
-- **Show:** [how the server is chosen](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/backend_config.dart#L244-L264) · [sign-in on the other server](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/supabase_service.dart#L95-L122)
-- **Do not say:** it switches in the middle of a session, or that the cloud works now (it was paused on 7 December).
+At start the app asks the Pi and the cloud copy at the same time. It uses the Pi if the Pi answers within
+2.5 s, else the cloud if the cloud answers within 6 s, else it stays on the Pi. Sign-in also moves to the
+cloud if the Pi does not answer. In Profile you can also pick the server by hand.
+- **Show:** [how the server is chosen](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/backend_config.dart#L238-L266) · [the 2.5 s and 6 s waits](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/backend_service.dart#L25-L38) · [sign-in on the other server](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/supabase_service.dart#L95-L122)
+- **Do not say:** it switches in the middle of a session, or that the cloud works now, unless you checked it that day (a free cloud project pauses after a week without use).
 
 #### Does the app send the password to a wrong server? (A)
 No. Before a password is sent, the app checks that the server gives a real Supabase answer (not a Wi-Fi
@@ -284,18 +292,21 @@ the English texts contain no Russian letters.
 - **Do not say:** the AI chat always answers in the chosen language.
 
 #### How do you protect keys and user data? (A)
-Keys are in settings files that git ignores, and the app removes keys from error messages. The database
-has row-level security: the sensor key may only add readings within the ranges. Honest limits: keys inside
-a phone app can be extracted, any signed-in user can edit artifacts, and this is a prototype.
+Secret keys and passwords are in files that git ignores (`.env`, `secrets.h`, `replica.env`), and the app
+removes keys from error messages. The keys you can find in the code are public (publishable) keys on
+purpose: the database has row-level security, and such a key can only add data (readings within the
+ranges, new finds, 3D model files), never change or delete it. Honest limits: keys inside a phone app can
+be extracted, any signed-in user can edit artifacts, and this is a prototype.
 - **Show:** [files git ignores](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/.gitignore#L22-L29) · [key removal](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/redact.dart#L32-L42) · [who may do what](https://github.com/murzakhmetov/ArchoAI/blob/main/supabase/README.md#who-may-do-what)
-- **Do not say:** "fully secure", or that each user sees only their own data.
+- **Do not say:** "fully secure", "there are no keys in the code", or that each user sees only their own data.
 
 #### Why a server on a Raspberry Pi? (A)
-The Pi runs the Supabase stack in Docker (database, accounts, files, realtime), so the scanner, the box
-and the app work on a local Wi-Fi without the internet. Only the API port is open to the network. The
-cloud copy is for use anywhere.
+The Pi runs the Supabase stack in Docker (database, accounts, files, realtime), so the Spike's readings,
+the app's data and the saved scans work on a local Wi-Fi without the internet. The 3D model (Tripo), the
+passport (Gemini) and the AI chat still need the internet. Only the
+API port is open to the network. The cloud copy is for use anywhere.
 - **Show:** [how it is wired](https://github.com/murzakhmetov/ArchoAI/blob/main/server/README.md#how-it-is-wired)
-- **Do not say:** the Pi can be reached from anywhere.
+- **Do not say:** the Pi can be reached from anywhere, or that the whole system works without the internet.
 
 #### What if the Pi breaks? (A)
 `server/backup.py` saves the rows and every file (with checksums) and can restore them into a new
@@ -304,10 +315,11 @@ server; it keeps the newest 3 backups. It runs by hand or from a timer you set u
 - **Do not say:** backups run by themselves.
 
 #### Did you test the real app against the real server? (A)
-Yes, on the Pi: an end-to-end test runs the real app, posts a reading like the ESP32, checks that it
-appears live, then finds a Pi artifact in the collection. It runs on the Pi, not on GitHub.
-- **Show:** [the end-to-end test](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/integration_test/pi_server_test.dart#L118-L144) · [scanner tests on the Pi, 3 December](https://github.com/murzakhmetov/ArchoAI/blob/main/docs/evidence/2026-12-03-oak-turntable/README.md#tests)
-- **Do not say:** it runs on every GitHub push.
+We have an end-to-end test for that. It drives the real app (a Linux build of the same code) against the
+Pi server: it signs up, posts a reading like the ESP32, waits for it to appear live on the dashboard,
+then lists the Pi's artifacts. It runs on the Pi, not on GitHub.
+- **Show:** [the end-to-end test](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/integration_test/pi_server_test.dart#L118-L144) · [what each Pi test proves](https://github.com/murzakhmetov/ArchoAI/blob/main/server/README.md#tests)
+- **Do not say:** it runs on every GitHub push, or that GitHub has a log of it. Say "we ran it and it passed" only if you ran it again (`bash server/tests/run_app_e2e.sh` on the Pi; it removes its test account and reading).
 
 ## 5. Tests
 
@@ -337,7 +349,7 @@ sections 1 and 2.
 | Terracotta Army: the paint began to curl after 15 s and flaked off in 4 min (reports say) | National Geographic, TU Munich | [4.1](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#41-terracotta-army-xian-china) |
 | Mary Rose: sprayed for about 30 years (1982–2013) | Mary Rose Trust | [4.2](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#42-mary-rose-tudor-warship-raised-11-october-1982) |
 | Ötzi: kept at about −6 °C and 98–99 % humidity | South Tyrol Museum of Archaeology | [4.4](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#44-ötzi-the-iceman-south-tyrol-museum-bolzano) |
-| Urysay-2 near Oral: the wooden box was lifted out in one block | Lukpanova et al. 2024 | [5.1](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#51-what-is-known) |
+| Urysay-2 (West Kazakhstan region): the degraded wooden box was lifted out in one block and scanned by MRI | Lukpanova 2022; Lukpanova et al. 2024 | [5.1](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#51-what-is-known) |
 | Drawing one sherd by hand: 10 minutes to 1 hour | Mara and Sablatnig, TU Wien | [8.2](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#82-how-long-manual-recording-takes) |
 | UK: 27 % of museums had no room for archaeological archives (2013) | Society for Museum Archaeologists, via DigVentures | [8.1](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#81-archives-running-out-of-space) |
 | First aid today: bags with silica gel, damp cloths, cool shade | NPS, WA Museum, Battlefields Trust | [6.1](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#61-what-people-do-now) |
@@ -350,10 +362,12 @@ depending on the material.
 - **Do not say:** "80 % is lost in 30 minutes" (we found no source).
 
 #### Your slide says "Orasai". What is it? (A)
-We think it is the Urysay-2 burial mound near Oral (5th century BC). In kurgan 13 a wooden box was lifted
-out in one block, scanned by MRI, conserved and rebuilt in 3D.
-- **Show:** [the sources](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#51-what-is-known) · [what has no source](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#52-what-we-found-no-source-for)
-- **Do not say:** the wood rotted as soon as it met the air (no source).
+We think it is the Urysay-2 burial mound in our West Kazakhstan region (end of the 6th to the beginning
+of the 5th century BC), excavated in 2021 by Yana Lukpanova of the regional museum. In kurgan 13 the
+wooden box was "strongly degraded wood", so it was lifted out in one block, scanned by MRI, conserved and
+rebuilt in 3D.
+- **Show:** [the 2024 study of the box, in English](https://en.maiask.ru/data/documents/18_06_Lukpanova_i_drENG.htm) · [the excavation report, in Russian](https://cyberleninka.ru/article/n/issledovaniya-kurgannogo-kompleksa-urysay-2) · [all our sources](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#51-what-is-known)
+- **Do not say:** the wood rotted as soon as it met the air (no source), "near Oral" (it is in the region, not near the city), or that there was silk in the box (no source).
 
 #### Is drawing a sherd the same job as your 3-minute scan? (A)
 No. The TU Wien number is for drawing the profile of one sherd by hand. Our 3 minutes give photos, size,
@@ -363,10 +377,14 @@ a crack map, a passport and a 3D model. We compare them carefully.
 
 ## 7. AI tools, what is new, cost, rules
 
+**Before the final:** open your report and check that it names every AI tool below (Tripo, Gemini, Groq,
+the DeepCrack weights, and the AI assistants for code, the website and the pitch). Say "as declared in
+our report" only if it does.
+
 #### Which AI tools did you use? (A)
 Tripo (the 3D model), Gemini (the passport and the chat), Groq (backup for Gemini), the public DeepCrack
 weights (the crack map), and AI assistants for code, the website and the pitch, as declared in our
-report. The WRO 2026 rules ask teams to declare every use of AI.
+report. As far as we know, the WRO 2026 rules ask teams to declare every use of AI.
 - **Show:** [the rule and our list](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/wro-judging.md#4-project-rules) · [Gemini first, Groq backup](https://github.com/murzakhmetov/ArchoAI/blob/70f56aee077c55b47a57b313037c42dadf1ad554/archoai_app/lib/services/ai_service.dart#L28-L41)
 - **Do not say:** we trained an AI model ourselves.
 
@@ -385,11 +403,12 @@ box with fans and a scanner into one kit. Today the box runs fans only.
 - **Do not say:** professionals do nothing, or nobody measures conditions.
 
 #### How are you different from a professional 3D scanner? (A)
-Professional scanners cost from about 560 US dollars (desktop) to about 29,800 (Artec Leo) and are mainly
-scanners. ArchoAI is a low-cost kit that also measures the size, marks cracks, writes a passport and keeps
-a record in about 3 minutes. We do not claim a better 3D model.
+Cheap desktop 3D scanners cost about 560 to 2,000 US dollars, professional portable ones about 9,800 to
+29,800 (Artec), and they are mainly scanners. ArchoAI is not the cheapest scanner: it is one kit that also
+measures the soil, keeps the find in a monitored box, measures its size, marks cracks and writes a
+passport, in about 3 minutes per scan. We do not claim a better 3D model.
 - **Show:** [prices with sources](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/problem-research.md#84-nearby-technology-and-prices) · [our accuracy](https://github.com/murzakhmetov/ArchoAI/blob/main/docs/evidence/2026-12-03-oak-turntable/README.md#accuracy-in-percent--точность-в-процентах)
-- **Do not say:** we are as accurate as Artec.
+- **Do not say:** we are as accurate as Artec, or cheaper than every scanner (our kit is about 660–720 dollars by our estimate).
 
 #### What does it cost? (S)
 Our estimate, not yet checked against receipts: TidalSpike about 80 dollars, box and scanner 310–370,
@@ -400,8 +419,8 @@ Tripo credits: about 15–30 US cents by our estimate.
 
 #### Which parts did you buy, and which did you make? (S)
 Bought: the Raspberry Pi 5, the OAK-D Lite, ESP32 boards, sensors, the motor and the cloud services. Our
-work, as declared in the report: the design of the box and the Spike, the wiring, the firmware, the
-turntable, the scanner program and the app (with AI assistants, as declared).
+work: the design of the box and the Spike, the wiring, the firmware, the turntable, the scanner program and
+the app (with AI assistants).
 - **Show:** [the rule: built and coded by the team](https://github.com/murzakhmetov/ArchoAI/blob/main/pitch/wro-judging.md#4-project-rules)
 - **Do not say:** the Pi, the camera or the AI models are our own work.
 
@@ -409,8 +428,10 @@ turntable, the scanner program and the app (with AI assistants, as declared).
 
 If a judge asks for one of these, say honestly that it is not measured or not built yet.
 
-- **Sensor accuracy:** no datasheet values in the repository and no test against a reference instrument.
-  Read the DHT11, DS18B20 and MQ-135 datasheets before the final.
+- **Sensor accuracy:** no accuracy figures in the repository and no test against a reference instrument.
+  The MQ-135 ppm formula uses the curve constants of its datasheet, and its clean-air value R0 (76.63) is
+  the usual default of MQ-135 code, so most likely not measured on our sensor. Read the DHT11, DS18B20 and MQ-135
+  datasheets before the final.
 - **3D accuracy:** one vessel and one ruler measurement. No test on real archaeological finds or in the field.
 - **Turntable angle:** not measured; only the step arithmetic is proven.
 - **Crack AI:** not tested on ceramics; the mm on the crack picture are not tested; its speed on the Pi is
@@ -426,6 +447,7 @@ If a judge asks for one of these, say honestly that it is not measured or not bu
 - **Cost:** no receipts or parts list; the Tripo cost per scan is not checked.
 - **WRO rules:** taken from search results and national pages, not from the official PDF. Read the AI
   declaration rule yourselves.
-- **Cloud copy:** paused on 7 December. GitHub cannot show whether copying runs on the demo Pi.
+- **Cloud copy:** its state was not checked: the cloud project (`wvhdhfddtusppjmsgmvn`) is on another Supabase
+  account, and a free project pauses after a week without use. GitHub cannot show whether copying runs on the demo Pi.
 - **Groq backup in the demo app:** it needs a Groq key. Test it before you say it works.
 - **Slide 4's four reasons** (climate, handling, first care, money) are our own summary, not a quote.

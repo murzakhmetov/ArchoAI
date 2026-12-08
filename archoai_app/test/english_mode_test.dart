@@ -3,7 +3,6 @@
 //
 // Every screen is pumped with the existing fakes and seams (no network). The
 // only Cyrillic that may show in English mode is data from the database.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:archoai_app/config/localization.dart';
@@ -16,7 +15,6 @@ import 'package:archoai_app/screens/main_shell.dart';
 import 'package:archoai_app/screens/profile/profile_screen.dart';
 import 'package:archoai_app/services/artifacts_source.dart';
 import 'package:archoai_app/services/box_readings_service.dart';
-import 'package:archoai_app/services/box_service.dart';
 import 'package:archoai_app/services/language_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
 import 'package:flutter/material.dart';
@@ -99,22 +97,6 @@ List<BoxReading> _boxRows(DateTime at) => [
       BoxReading(temperature: 23.4, humidity: 55.0, createdAt: at),
     ];
 
-/// Firebase answer: the fans' state (fresh unless [stateAgeSeconds] says
-/// otherwise) and the command the app last wrote.
-MockClient _firebase({int stateAgeSeconds = 0, String mode = 'auto', int status = 200, bool controlManual = false}) =>
-    MockClient((req) async {
-      if (status != 200) return http.Response('{}', status);
-      if (req.method == 'PATCH') return http.Response(req.body, 200);
-      final updated = DateTime.now().millisecondsSinceEpoch - stateAgeSeconds * 1000;
-      return http.Response(
-        jsonEncode({
-          'state': {'fan_on': true, 'fan_power': 60, 'mode': mode, 'updated_at': updated},
-          if (controlManual) 'control': {'mode': 'manual', 'enabled': true, 'power': 60},
-        }),
-        200,
-      );
-    });
-
 ArtifactModel _artifact({String? modelUrl}) => ArtifactModel(
       id: 'a1',
       name: 'Amphora',
@@ -142,12 +124,10 @@ void _tallScreen(WidgetTester tester) {
 Widget _dashboard({
   required SpikeDataSource spike,
   BoxReadingsSource? box,
-  MockClient? firebase,
 }) =>
     MaterialApp(
       home: DashboardScreen(
         spikeData: spike,
-        boxService: BoxService(client: firebase ?? _firebase()),
         boxReadings: box ?? _BoxReadings(_boxRows(DateTime.now())),
       ),
     );
@@ -235,45 +215,30 @@ void main() {
       await _settle(tester);
     }
 
-    testWidgets('fresh readings and fans on auto', (tester) async {
+    testWidgets('fresh readings, and no fan card', (tester) async {
       _tallScreen(tester);
       await tester.pumpWidget(_dashboard(spike: _Spike([_reading(DateTime.now())])));
       await openBox(tester);
 
-      expect(find.text('FANS'), findsOneWidget);
-      expect(find.text('Running · 60%'), findsOneWidget);
-      expect(find.text('Auto mode'), findsOneWidget);
-      _expectNoRussian(tester, 'BOX, auto');
+      expect(find.text('23.4'), findsOneWidget);
+      expect(find.text('55.0'), findsOneWidget);
+      // Since 1.1.5 the ESP32 runs its fans by its own sensor.
+      expect(find.text('FANS'), findsNothing);
+      expect(find.text('Auto mode'), findsNothing);
+      _expectNoRussian(tester, 'BOX, fresh');
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('manual mode shows the power slider', (tester) async {
-      _tallScreen(tester);
-      await tester.pumpWidget(_dashboard(
-        spike: _Spike([_reading(DateTime.now())]),
-        firebase: _firebase(mode: 'manual', controlManual: true),
-      ));
-      await openBox(tester);
-
-      expect(find.text('Power'), findsOneWidget);
-      expect(find.text('ESP32 mode: manual'), findsOneWidget);
-      _expectNoRussian(tester, 'BOX, manual');
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('an offline ESP32 and an old reading', (tester) async {
+    testWidgets('an old reading', (tester) async {
       _tallScreen(tester);
       await tester.pumpWidget(_dashboard(
         spike: _Spike([_reading(DateTime.now())]),
         box: _BoxReadings(_boxRows(DateTime.now().subtract(const Duration(days: 1)))),
-        firebase: _firebase(stateAgeSeconds: 300),
       ));
       await openBox(tester);
 
-      expect(find.text('ESP32 is offline'), findsOneWidget);
-      expect(find.textContaining('Last reply at '), findsOneWidget);
       expect(find.textContaining('No fresh data. Updated '), findsOneWidget);
-      _expectNoRussian(tester, 'BOX, offline');
+      _expectNoRussian(tester, 'BOX, old reading');
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -288,17 +253,16 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('both sources failing show English banners', (tester) async {
+    testWidgets('a failing data server shows an English banner', (tester) async {
       _tallScreen(tester);
       await tester.pumpWidget(_dashboard(
         spike: _Spike([_reading(DateTime.now())]),
         box: _BoxReadings(const [], fail: true),
-        firebase: _firebase(status: 500),
       ));
       await openBox(tester);
 
       expect(find.textContaining('No connection to the data server'), findsOneWidget);
-      expect(find.textContaining('No connection to Firebase: Firebase: HTTP 500 (read)'), findsOneWidget);
+      expect(find.textContaining('Firebase'), findsNothing);
       _expectNoRussian(tester, 'BOX, errors');
       await tester.pumpWidget(const SizedBox());
     });
@@ -388,7 +352,6 @@ void main() {
     Widget shell() => MaterialApp(
           home: MainShell(
             spikeData: _Spike([_reading(DateTime.now())]),
-            boxService: BoxService(client: _firebase()),
             boxReadings: _BoxReadings(_boxRows(DateTime.now())),
             artifactsSource: _Artifacts([_artifact()]),
           ),

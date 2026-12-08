@@ -64,12 +64,7 @@ List<BoxReading> _readings() => [
       BoxReading(temperature: 23.4, humidity: 55.0, createdAt: DateTime(2026, 12, 1, 10, 0, 5)),
     ];
 
-MockClient _firebase() => MockClient((req) async {
-      if (req.method == 'PATCH') return http.Response(req.body, 200);
-      return http.Response(jsonEncode({'state': _fanState}), 200);
-    });
-
-/// The cards have sparklines, so the fan controls sit below an 800x600 screen.
+/// The cards have sparklines: a tall screen keeps the whole tab on screen.
 void _tallScreen(WidgetTester tester) {
   tester.view.physicalSize = const Size(800, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -181,7 +176,7 @@ void main() {
     });
 
     Widget host(List<BoxReading> rows) => MaterialApp(
-          home: Scaffold(body: BoxTab(service: BoxService(client: _firebase()), readings: _FakeReadings(rows))),
+          home: Scaffold(body: BoxTab(readings: _FakeReadings(rows))),
         );
 
     testWidgets('a reading from yesterday is dimmed and marked, a fresh one is not', (tester) async {
@@ -212,7 +207,7 @@ void main() {
     testWidgets('no readings explains where they are kept', (tester) async {
       _tallScreen(tester);
       await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: BoxTab(service: BoxService(client: _firebase()), readings: _FakeReadings(const []))),
+        home: Scaffold(body: BoxTab(readings: _FakeReadings(const []))),
       ));
       await tester.pump();
       await tester.pump();
@@ -223,12 +218,11 @@ void main() {
   });
 
   group('BoxTab', () {
-    Widget host(BoxService service, BoxReadingsSource readings) =>
-        MaterialApp(home: Scaffold(body: BoxTab(service: service, readings: readings)));
+    Widget host(BoxReadingsSource readings) => MaterialApp(home: Scaffold(body: BoxTab(readings: readings)));
 
-    testWidgets('shows only air temperature and humidity from Supabase, and the fans', (tester) async {
+    testWidgets('shows only air temperature and humidity from Supabase, and no fan card', (tester) async {
       _tallScreen(tester);
-      await tester.pumpWidget(host(BoxService(client: _firebase()), _FakeReadings(_readings())));
+      await tester.pumpWidget(host(_FakeReadings(_readings())));
       await tester.pump();
       await tester.pump();
 
@@ -237,201 +231,40 @@ void main() {
       expect(find.text('ВЛАЖНОСТЬ ВОЗДУХА'), findsOneWidget);
       expect(find.text('23.4'), findsOneWidget, reason: 'the newest reading');
       expect(find.text('55.0'), findsOneWidget);
-      expect(find.text('Работают · 60%'), findsOneWidget);
       expect(find.byType(StatusBadge), findsNothing);
+      // Since 1.1.5 the ESP32 runs its fans by its own sensor: no card, no switch.
+      expect(find.byType(FanControlCard), findsNothing);
+      expect(find.text('ВЕНТИЛЯТОРЫ'), findsNothing);
+      expect(find.byKey(const Key('fan-auto')), findsNothing);
+      expect(find.text('ESP32 не на связи'), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('a Supabase failure keeps the fan card', (tester) async {
+    testWidgets('a Supabase failure shows its banner and nothing about Firebase', (tester) async {
       _tallScreen(tester);
-      await tester.pumpWidget(host(
-        BoxService(client: _firebase()),
-        _FakeReadings(const [], error: Exception('server down')),
-      ));
+      await tester.pumpWidget(host(_FakeReadings(const [], error: Exception('server down'))));
       await tester.pump();
       await tester.pump();
 
       expect(find.byType(MetricCard), findsNothing);
       expect(find.textContaining('Нет связи с сервером данных'), findsOneWidget);
-      expect(find.text('Работают · 60%'), findsOneWidget);
+      expect(find.textContaining('Firebase'), findsNothing);
+      expect(find.text('Нет данных с ESP32 (Box)'), findsNothing, reason: 'the banner already says why');
 
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('a Firebase failure keeps the readings', (tester) async {
+    testWidgets('no readings yet shows a hint and nothing else', (tester) async {
       _tallScreen(tester);
-      final firebase = MockClient((_) async => http.Response('{"error":"Permission denied"}', 401));
-      await tester.pumpWidget(host(BoxService(client: firebase), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.byType(MetricCard), findsNWidgets(2));
-      expect(find.textContaining('Нет связи с Firebase'), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('no readings yet shows a hint and the fan controls', (tester) async {
-      _tallScreen(tester);
-      final firebase = MockClient((_) async => http.Response('null', 200));
-      await tester.pumpWidget(host(BoxService(client: firebase), _FakeReadings(const [])));
+      await tester.pumpWidget(host(_FakeReadings(const [])));
       await tester.pump();
       await tester.pump();
 
       expect(find.text('Нет данных с ESP32 (Box)'), findsOneWidget);
-      // Empty Firebase: the ESP32 never reported.
-      expect(find.text('ESP32 не на связи'), findsOneWidget);
-      expect(find.byKey(const Key('fan-auto')), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('turning auto off starts manual from the real fan state, the switch then turns them off',
-        (tester) async {
-      _tallScreen(tester);
-      Map<String, dynamic> control = {'mode': 'auto', 'enabled': true, 'power': 100};
-      final writes = <Map<String, dynamic>>[];
-      final client = MockClient((req) async {
-        if (req.method == 'PATCH') {
-          final body = jsonDecode(req.body) as Map<String, dynamic>;
-          writes.add(body);
-          control = body;
-          return http.Response(req.body, 200);
-        }
-        return http.Response(jsonEncode({'state': _fanState, 'control': control}), 200);
-      });
-      await tester.pumpWidget(host(BoxService(client: client), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.byKey(const Key('fan-enabled')), findsNothing);
-      await tester.ensureVisible(find.byKey(const Key('fan-auto')));
-      await tester.tap(find.byKey(const Key('fan-auto')));
-      await tester.pump();
-      await tester.pump();
-      expect(writes.last, {'mode': 'manual', 'enabled': true, 'power': 60});
-
-      await tester.ensureVisible(find.byKey(const Key('fan-enabled')));
-      await tester.tap(find.byKey(const Key('fan-enabled')));
-      await tester.pump();
-      await tester.pump();
-      expect(writes.last, {'mode': 'manual', 'enabled': false, 'power': 60});
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('a poll that started during a write does not bring the old mode back', (tester) async {
-      _tallScreen(tester);
-      final patch = Completer<http.Response>();
-      final pendingGets = <Completer<http.Response>>[];
-      var gets = 0;
-      final autoBody = jsonEncode({'state': _fanState, 'control': {'mode': 'auto'}});
-      final client = MockClient((req) {
-        if (req.method == 'PATCH') return patch.future;
-        gets++;
-        if (gets == 1) return Future.value(http.Response(autoBody, 200));
-        final c = Completer<http.Response>();
-        pendingGets.add(c);
-        return c.future;
-      });
-      await tester.pumpWidget(host(BoxService(client: client), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-
-      await tester.ensureVisible(find.byKey(const Key('fan-auto')));
-      await tester.tap(find.byKey(const Key('fan-auto')));
-      await tester.pump();
-      expect(find.byKey(const Key('fan-enabled')), findsOneWidget);
-
-      // Next poll starts while the PATCH is still running.
-      await tester.pump(const Duration(seconds: 3));
-      expect(pendingGets, hasLength(1));
-
-      patch.complete(http.Response('{}', 200));
-      await tester.pump();
-      pendingGets.single.complete(http.Response(autoBody, 200));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.byKey(const Key('fan-enabled')), findsOneWidget, reason: 'manual mode must stay on screen');
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('only one write at a time: slider and switches are locked during a write', (tester) async {
-      _tallScreen(tester);
-      final patch = Completer<http.Response>();
-      var patches = 0;
-      final body = jsonEncode({
-        'state': _fanState,
-        'control': {'mode': 'manual', 'enabled': true, 'power': 50},
-      });
-      final client = MockClient((req) {
-        if (req.method == 'PATCH') {
-          patches++;
-          return patch.future;
-        }
-        return Future.value(http.Response(body, 200));
-      });
-      await tester.pumpWidget(host(BoxService(client: client), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-
-      await tester.ensureVisible(find.byKey(const Key('fan-enabled')));
-      await tester.tap(find.byKey(const Key('fan-enabled')));
-      await tester.pump();
-      expect(patches, 1);
-
-      final slider = tester.widget<Slider>(find.byKey(const Key('fan-power')));
-      expect(slider.onChanged, isNull);
-      await tester.tap(find.byKey(const Key('fan-auto')));
-      await tester.pump();
-      expect(patches, 1);
-
-      patch.complete(http.Response('{}', 200));
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('the fan card waits for the first Firebase answer', (tester) async {
-      _tallScreen(tester);
-      final firstGet = Completer<http.Response>();
-      final client = MockClient((req) => firstGet.future);
-      await tester.pumpWidget(host(BoxService(client: client), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.byType(MetricCard), findsNWidgets(2), reason: 'readings already arrived');
-      expect(find.byKey(const Key('fan-auto')), findsNothing, reason: 'no command before the real state is known');
-
-      firstGet.complete(http.Response(jsonEncode({'state': _fanState}), 200));
-      await tester.pump();
-      await tester.pump();
-      expect(find.byKey(const Key('fan-auto')), findsOneWidget);
-      expect(find.text('Работают · 60%'), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('a first Firebase answer that is an error shows no fan card yet', (tester) async {
-      _tallScreen(tester);
-      var gets = 0;
-      final client = MockClient((_) async {
-        gets++;
-        if (gets == 1) return http.Response('{"error":"Permission denied"}', 401);
-        return http.Response(jsonEncode({'state': _fanState}), 200);
-      });
-      await tester.pumpWidget(host(BoxService(client: client), _FakeReadings(_readings())));
-      await tester.pump();
-      await tester.pump();
-      expect(find.textContaining('Нет связи с Firebase'), findsOneWidget);
       expect(find.byKey(const Key('fan-auto')), findsNothing);
-
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pump();
-      expect(find.byKey(const Key('fan-auto')), findsOneWidget);
-      expect(find.textContaining('Нет связи с Firebase'), findsNothing);
+      // The fan card used to keep a spinner here while Firebase answered.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
     });
@@ -439,7 +272,7 @@ void main() {
     testWidgets('a failed refresh keeps the last readings and says so', (tester) async {
       _tallScreen(tester);
       final readings = _FakeReadings(_readings());
-      await tester.pumpWidget(host(BoxService(client: _firebase()), readings));
+      await tester.pumpWidget(host(readings));
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('Нет связи с сервером данных'), findsNothing);
@@ -456,11 +289,13 @@ void main() {
     testWidgets('a hung readings request times out and polling goes on', (tester) async {
       _tallScreen(tester);
       final hang = _HangingReadings();
-      await tester.pumpWidget(host(BoxService(client: _firebase()), hang));
+      await tester.pumpWidget(host(hang));
       await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'waiting for the first readings');
       await tester.pump(const Duration(seconds: 11));
       await tester.pump();
       expect(find.textContaining('Нет связи с сервером данных'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       final calls = hang.calls;
       await tester.pump(const Duration(seconds: 3));
       expect(hang.calls, greaterThan(calls));
@@ -491,7 +326,6 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: DashboardScreen(
           spikeData: _FakeSpike(spikeRows()),
-          boxService: BoxService(client: _firebase()),
           boxReadings: _FakeReadings(_readings()),
         ),
       ));
@@ -524,39 +358,29 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('polls the Box sources only while BOX is selected', (tester) async {
+    testWidgets('polls the Box readings only while BOX is selected', (tester) async {
       _tallScreen(tester);
-      var gets = 0;
-      final firebase = MockClient((_) async {
-        gets++;
-        return http.Response(jsonEncode({'state': _fanState}), 200);
-      });
       final readings = _FakeReadings(_readings());
       await tester.pumpWidget(MaterialApp(
         home: DashboardScreen(
           spikeData: _FakeSpike(spikeRows()),
-          boxService: BoxService(client: firebase),
           boxReadings: readings,
         ),
       ));
       await tester.pump(const Duration(seconds: 5));
-      expect(gets, 0);
       expect(readings.calls, 0);
 
       await tester.tap(find.byKey(const Key('dashboard-tab-box')));
       await tester.pump();
       await tester.pump();
-      expect(gets, greaterThan(0));
       expect(readings.calls, greaterThan(0));
-      expect(find.text('Работают · 60%'), findsOneWidget);
       expect(find.text('23.4'), findsOneWidget);
+      expect(find.byType(FanControlCard), findsNothing);
 
       await tester.tap(find.byKey(const Key('dashboard-tab-spike')));
       await tester.pump();
-      final firebaseCalls = gets;
       final readingCalls = readings.calls;
       await tester.pump(const Duration(seconds: 10));
-      expect(gets, firebaseCalls);
       expect(readings.calls, readingCalls);
 
       await tester.pumpWidget(const SizedBox());
@@ -564,17 +388,11 @@ void main() {
 
     testWidgets('BOX does not poll while another bottom-bar tab is shown', (tester) async {
       _tallScreen(tester);
-      var gets = 0;
-      final firebase = MockClient((_) async {
-        gets++;
-        return http.Response(jsonEncode({'state': _fanState}), 200);
-      });
       final readings = _FakeReadings(_readings());
       Widget app(bool visible) => MaterialApp(
             home: DashboardScreen(
               visible: visible,
               spikeData: _FakeSpike(spikeRows()),
-              boxService: BoxService(client: firebase),
               boxReadings: readings,
             ),
           );
@@ -582,20 +400,18 @@ void main() {
       await tester.tap(find.byKey(const Key('dashboard-tab-box')));
       await tester.pump();
       await tester.pump();
-      expect(gets, greaterThan(0));
+      expect(readings.calls, greaterThan(0));
 
       await tester.pumpWidget(app(false));
       await tester.pump();
-      final firebaseCalls = gets;
       final readingCalls = readings.calls;
       await tester.pump(const Duration(seconds: 10));
-      expect(gets, firebaseCalls);
       expect(readings.calls, readingCalls);
 
       await tester.pumpWidget(app(true));
       await tester.pump();
       await tester.pump();
-      expect(gets, greaterThan(firebaseCalls), reason: 'polling resumes when the dashboard is back');
+      expect(readings.calls, greaterThan(readingCalls), reason: 'polling resumes when the dashboard is back');
 
       await tester.pumpWidget(const SizedBox());
     });
