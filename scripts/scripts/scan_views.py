@@ -8,6 +8,7 @@ that holds it in every view. Without it (USB webcam) the photos are used as they
                     and the real size of the artifact.
 """
 import math
+import os
 from dataclasses import dataclass, field
 
 import cv2
@@ -17,6 +18,15 @@ import depth_scan as ds
 
 CRACK_SIZE = (512, 512)  # DeepCrack resolution for a square crop of the artifact (3.5 s on the Pi 5)
 TRIPO_MAX_BYTES = 19_000_000  # Tripo accepts up to 20 MB per photo
+# Longest side of the cut-outs sent to Tripo (TRIPO_MAX_SIDE, default 1024): Tripo works at about that
+# size anyway, and 2048 px PNGs (~3.5 MB each) broke the upload on a phone hotspot; 1024 px is ~4x less.
+try:
+    TRIPO_MAX_SIDE = max(256, int(os.getenv("TRIPO_MAX_SIDE") or 1024))
+except ValueError:
+    TRIPO_MAX_SIDE = 1024
+# TRIPO_IMAGE_FORMAT: webp (default) or png. A 1024 px WebP cut-out is ~80 KB, the PNG ~1.4 MB: on a
+# busy venue Wi-Fi (measured 9 KB/s upload) the four PNGs took >10 minutes and Tripo gave up.
+TRIPO_IMAGE_FORMAT = "png" if (os.getenv("TRIPO_IMAGE_FORMAT") or "").strip().lower() == "png" else "webp"
 SIZE_COLUMNS = ("length_mm", "width_mm", "height_mm")
 
 
@@ -104,9 +114,12 @@ def prepare(shots, log=print):
     tripo = []
     for i, (image, mask) in enumerate(zip(images, masks)):
         if mask is not None:
-            png = ds.cutout_png(image, mask, box)
-            if len(png) <= TRIPO_MAX_BYTES:
-                tripo.append((png, f"view_{i + 1}.png", "image/png"))
+            if TRIPO_IMAGE_FORMAT == "webp":
+                cut = ds.cutout_webp(image, mask, box, max_side=TRIPO_MAX_SIDE)
+            else:
+                cut = ds.cutout_png(image, mask, box, max_side=TRIPO_MAX_SIDE)
+            if len(cut) <= TRIPO_MAX_BYTES:
+                tripo.append((cut, f"view_{i + 1}.{TRIPO_IMAGE_FORMAT}", f"image/{TRIPO_IMAGE_FORMAT}"))
                 continue
         tripo.append((photos[i], f"view_{i + 1}.jpg", "image/jpeg"))
 

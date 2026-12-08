@@ -340,6 +340,10 @@ def combine(measurements):
 
 
 TABLE_CHROMA_DISTANCE = 18  # a pixel this close to the table colour (Lab a/b, lightness ignored) is table
+TABLE_HUE_MIN_CHROMA = 20    # a table this colourful also claims its shadow by hue angle (see table_like)
+TABLE_HUE_DEGREES = 20       # ... pixels within this of the table's hue angle (Lab a/b) ...
+TABLE_SHADOW_MIN_CHROMA = 8  # ... that still have this much colour
+TABLE_SHADOW_DARKER = 12     # ... and are this much darker (Lab L) than the table
 
 
 def table_like(small, seed=None):
@@ -354,6 +358,12 @@ def table_like(small, seed=None):
     none = np.zeros((sh, sw), bool)
     if saturated.sum() < 0.03 * lower.shape[0] * lower.shape[1]:
         return none
+    # A desk lit by a tinted lamp is "saturated" too, in nearly the turntable's hue (a cyan room light:
+    # desk hue 99, S 176; green turntable hue 91, S 250): the median of both is neither colour, and the
+    # table was then ignored. A painted turntable is far more saturated: use only that when it is there.
+    vivid = saturated & (lower[:, :, 1] > 210) & (lower[:, :, 2] > 90)
+    if vivid.sum() >= 0.03 * lower.shape[0] * lower.shape[1]:
+        saturated = vivid
     hue = lower[:, :, 0].astype(int)
     hist = np.bincount(hue[saturated], minlength=180).astype(float)
     smooth = np.convolve(np.concatenate([hist[-15:], hist, hist[:15]]), np.ones(31), mode="same")[15:-15]
@@ -367,7 +377,64 @@ def table_like(small, seed=None):
         art = np.median(lab[seed > 0], axis=0)
         if np.hypot(art[1] - colour[1], art[2] - colour[2]) < 2 * TABLE_CHROMA_DISTANCE:
             return none  # the artifact has the table's colour: no help from colour
-    return np.hypot(lab[:, :, 1] - colour[1], lab[:, :, 2] - colour[2]) < TABLE_CHROMA_DISTANCE
+    a, b = lab[:, :, 1] - 128, lab[:, :, 2] - 128
+    near = np.hypot(a - (colour[1] - 128), b - (colour[2] - 128)) < TABLE_CHROMA_DISTANCE
+    table_chroma = np.hypot(colour[1] - 128, colour[2] - 128)
+    if table_chroma >= TABLE_HUE_MIN_CHROMA:
+        # The artifact's shadow on the table is darker and greyer: its chroma falls out of the
+        # distance above, and GrabCut gave the artifact a "skirt" of shadowed table that Tripo built
+        # into a wider foot. The shadow keeps the table's hue angle (Lab a/b direction), which a
+        # dark artifact does not share; only darker pixels with some colour left count (the blend
+        # of a light artifact's edge with the table is not shadow: it cost ~1 mm of height).
+        hue = np.degrees(np.arctan2(colour[2] - 128, colour[1] - 128))
+        turn = np.abs((np.degrees(np.arctan2(b, a)) - hue + 180) % 360 - 180)
+        shadow = lab[:, :, 0] < colour[0] - TABLE_SHADOW_DARKER  # a shadow is darker than the table
+        near |= shadow & (turn < TABLE_HUE_DEGREES) & (np.hypot(a, b) > TABLE_SHADOW_MIN_CHROMA)
+    return near
+
+
+def drop_thin_parts(mask, keep_touching=None, share=0.2, protect=None, protect_share=0.3):
+    """``mask`` (uint8 0/1) without pieces stuck to its side: a window sill, a cable or the room behind
+    the artifact that GrabCut took for it (Tripo then models "ears" or a "handle"). An opening with a
+    kernel of ``share`` of the mask's width cuts off what is thinner than that; the part connected
+    to ``keep_touching`` (or the biggest part) is kept. A cut-off piece that the depth camera saw at
+    the artifact's distance (at least ``protect_share`` of it in ``protect``, the depth seed) is
+    real, a handle or a spout, and is given back."""
+    rows = np.count_nonzero(mask, axis=1)
+    if not rows.any():
+        return mask
+    # the artifact's own width: the median over its rows (strips stuck to its side make the outline
+    # much wider in a few rows only, and a kernel sized by those ate the neck)
+    k = int(np.median(rows[rows > 0]) * share)
+    if k < 3:
+        return mask
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    opened = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(opened)
+    if count < 2:
+        return mask
+    ids = None
+    if keep_touching is not None:
+        ids = np.unique(labels[(keep_touching > 0) & (opened > 0)])
+        ids = ids[ids > 0]
+    if ids is None or not ids.size:
+        ids = [1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))]
+    body = np.isin(labels, ids).astype(np.uint8)
+    # give back the original outline right at the body (the opening also rounds real corners a
+    # little), but not the stumps of what was cut off
+    r = max(3, k // 6)
+    near = cv2.dilate(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+    result = (mask & near).astype(np.uint8)
+    if protect is not None:
+        cut = ((mask > 0) & (result == 0)).astype(np.uint8)
+        count, labels = cv2.connectedComponents(cut)
+        if count > 1:
+            seen = np.bincount(labels[protect > 0].ravel(), minlength=count)
+            size = np.bincount(labels.ravel(), minlength=count)
+            real = [i for i in range(1, count) if seen[i] >= protect_share * size[i]]
+            if real:
+                result[np.isin(labels, real)] = 1
+    return result
 
 
 def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, grow=0.6, table=None):
@@ -418,6 +485,9 @@ def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, g
             bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
             cv2.grabCut(small, gc, None, bgd, fgd, iterations, cv2.GC_INIT_WITH_MASK)
             refined = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+            # the depth seed bleeds onto the table at the artifact's foot (and overrides the table
+            # marks above): what has the table's colour is table in the end
+            refined[on_table] = 0
             # keep the part connected to the depth seed (no stray background islands)
             count, labels = cv2.connectedComponents(refined)
             keep = np.unique(labels[(sure_fg > 0) & (refined > 0)])
@@ -426,6 +496,7 @@ def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, g
             found = cv2.findContours(refined, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             filled = np.zeros_like(refined)
             cv2.drawContours(filled, found[0] if len(found) == 2 else found[1], -1, 1, -1)
+            filled = drop_thin_parts(filled, sure_fg, protect=seed)
             if 0.3 < filled.sum() / max(1, seed.sum()) < 4.0:  # a sane result, else keep the seed
                 result = filled
         except cv2.error:
@@ -503,7 +574,14 @@ def crop(image, box):
     return image[y0:y1, x0:x1]
 
 
-def cutout_png(image, mask, box, max_side=2048):
+def cutout_webp(image, mask, box, max_side=1024, quality=92):
+    """WebP (lossy, with alpha) of the artifact like cutout_png: ~15-20 times smaller than the PNG
+    (about 80 KB instead of 1.4 MB at 1024 px), so four views reach Tripo even over a venue Wi-Fi
+    that uploads only ~10 KB/s."""
+    return cutout_png(image, mask, box, max_side=max_side, fmt=".webp", params=[cv2.IMWRITE_WEBP_QUALITY, quality])
+
+
+def cutout_png(image, mask, box, max_side=2048, fmt=".png", params=None):
     """PNG (RGBA) of the artifact in the crop box, transparent around it, at most max_side pixels."""
     rgb = crop(image, box)
     alpha = crop(mask.astype(np.uint8) * 255, box)
@@ -511,9 +589,9 @@ def cutout_png(image, mask, box, max_side=2048):
     rgba = np.dstack([rgb, alpha])
     if rgba.shape[0] > max_side:
         rgba = cv2.resize(rgba, (max_side, max_side), interpolation=cv2.INTER_AREA)
-    ok, buffer = cv2.imencode(".png", rgba, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    ok, buffer = cv2.imencode(fmt, rgba, params if params is not None else [cv2.IMWRITE_PNG_COMPRESSION, 6])
     if not ok:
-        raise RuntimeError("could not encode the PNG")
+        raise RuntimeError(f"could not encode the {fmt[1:].upper()}")
     return buffer.tobytes()
 
 

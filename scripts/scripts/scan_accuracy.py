@@ -256,7 +256,7 @@ def load_shots(out_dir):
     from oak_camera import Shot
     raw = os.path.join(out_dir, "raw")
     shots = []
-    # A scan of the turntable scanner has SCAN_STEPS views (default 6): read as many as there are.
+    # A scan of the turntable scanner has SCAN_ANGLES views (default 6): read as many as there are.
     count = len(glob.glob(os.path.join(raw, "view_*.npz")))
     if count == 0:
         raise FileNotFoundError(f"no view_<n>.npz in {raw}")

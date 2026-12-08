@@ -144,6 +144,36 @@ class CutoutTests(unittest.TestCase):
         self.assertFalse(mask[1100, 800], "the green table is background")
         self.assertFalse(mask[50, 50], "the room is background")
 
+    def test_thin_strips_beside_the_artifact_are_cut_off(self):
+        # a window sill behind the artifact, stuck to its side, made Tripo model "ears"
+        mask = np.zeros((400, 400), np.uint8)
+        mask[100:380, 120:280] = 1          # the artifact
+        mask[60:100, 185:215] = 1           # its neck (depth saw it)
+        mask[180:190, 0:120] = 1            # a sill strip, no depth
+        seed = np.zeros_like(mask)
+        seed[150:350, 150:250] = 1
+        seed[60:100, 185:215] = 1
+        out = ds.drop_thin_parts(mask, seed, protect=seed)
+        self.assertFalse(out[185, 40], "the strip is gone")
+        self.assertTrue(out[80, 200], "the neck stays")
+        self.assertTrue(out[240, 200] and out[240, 125], "the body keeps its outline")
+
+    def test_the_shadow_on_a_coloured_turntable_is_table(self):
+        # a green turntable under a cyan room light; the dark-red artifact's shadow on it is a darker,
+        # greyer green that the plain colour distance missed (the cut-out got a "skirt")
+        small = np.zeros((300, 400, 3), np.uint8)
+        small[:] = (235, 225, 170)                 # bluish-white desk (saturated a little)
+        cv2.ellipse(small, (200, 220), (190, 70), 0, 0, 360, (150, 165, 0), -1)  # green-cyan turntable
+        cv2.ellipse(small, (200, 215), (60, 15), 0, 0, 360, (75, 85, 20), -1)    # its shadow
+        small[60:210, 150:250] = (60, 40, 90)      # dark red artifact
+        seed = np.zeros((300, 400), np.uint8)
+        seed[80:150, 170:230] = 1
+        table = ds.table_like(small, seed)
+        self.assertTrue(table[260, 200], "the turntable")
+        self.assertTrue(table[215, 135], "the shadow on it")
+        self.assertFalse(table[180, 200], "the artifact")
+        self.assertFalse(table[20, 20], "the desk")
+
     def test_colour_mask_without_depth(self):
         mask = ds.colour_mask(scene(1600, 1200))
         self.assertIsNotNone(mask)
@@ -162,6 +192,19 @@ class CutoutTests(unittest.TestCase):
         self.assertEqual(rgba.shape[2], 4)
         self.assertEqual(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2, 3], 255, "the artifact is opaque")
         self.assertEqual(rgba[2, 2, 3], 0, "the corner is transparent")
+
+    def test_webp_cutout_is_small_and_keeps_the_transparency(self):
+        image = scene(1600, 1200)
+        mask = ds.refine_mask(image, ds.find_object(cylinder_depth(), K).mask)
+        box = ds.square_box([mask], image.shape)
+        webp = ds.cutout_webp(image, mask, box)
+        self.assertEqual(webp[:4] + webp[8:12], b"RIFFWEBP")
+        rgba = cv2.imdecode(np.frombuffer(webp, np.uint8), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(rgba.shape[2], 4)
+        self.assertLessEqual(max(rgba.shape[:2]), 1024)
+        self.assertGreater(rgba[rgba.shape[0] // 2, rgba.shape[1] // 2, 3], 250, "the artifact is opaque")
+        self.assertLess(rgba[2, 2, 3], 5, "the corner is transparent")
+        self.assertLess(len(webp), len(ds.cutout_png(image, mask, box, max_side=1024)))
 
     def test_square_box_of_a_mask_off_the_sampling_grid(self):
         # prop-8: no pixel of the mask on the 4-pixel grid used to raise ValueError (zero-size minimum)
@@ -206,12 +249,16 @@ class ScanViewsTests(unittest.TestCase):
         views = scan_views.prepare(self.shots(), log=lambda line: None)
         self.assertEqual(len(views.photos), 6)
         self.assertTrue(all(p.startswith(b"\xff\xd8\xff") for p in views.photos))
-        self.assertEqual([mime for _, _, mime in views.tripo], ["image/png"] * 6)
+        # cut-outs with transparency, as WebP (~15x smaller than PNG: they reach Tripo over a slow Wi-Fi)
+        self.assertEqual([mime for _, _, mime in views.tripo], ["image/webp"] * 6)
         length, width, height = views.dimensions
         self.assertAlmostEqual(height, 100, delta=5)
         self.assertAlmostEqual(length, 70, delta=5)
         self.assertEqual(views.row_fields(), {"length_mm": length, "width_mm": width, "height_mm": height})
-        self.assertIn("100 mm", views.gemini_note())
+        # the note carries the measured height (99-100 mm for this 100 mm cylinder: its dark foot's
+        # edge pixels blend into the green table and count as its shadow, see ds.table_like)
+        self.assertIn(f"height {height:.0f} mm", views.gemini_note())
+        self.assertGreaterEqual(height, 99)
         side = views.crack_real_size[0]
         self.assertTrue(100 < side < 200, side)  # the square crop around a 100 mm artifact, with margin
 

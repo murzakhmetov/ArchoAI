@@ -1,5 +1,5 @@
-"""Turntable scan: press ENTER (or R, or the start button on GPIO17), the NEMA 17 turns the artifact in 60 degree steps and the webcam takes a
-photo at every step (6 photos, one full turn). Then everything goes to the ArchoAI server on the
+"""Turntable scan: press ENTER (or R, or the start button on GPIO17), the NEMA 17 turns the artifact once and the camera takes
+6 photos on the way (0, 90, 135, 180, 270, 315 degrees: see SCAN_ANGLES). Then everything goes to the ArchoAI server on the
 Raspberry Pi AND to the Supabase cloud project (each gets its own copy, same artifact id), ready for
 the mobile app:
 
@@ -19,7 +19,8 @@ ends the script.
 Settings (archoai_app/.env or the environment): SUPABASE_URL, SUPABASE_KEY (the Pi),
 SUPABASE_FALLBACK_URL, SUPABASE_FALLBACK_KEY (the cloud; empty: the Pi only), GEMINI_API_KEY,
 TRIPO_API_KEY, CAMERA_INDEX, TURNTABLE_PORT (default: the Arduino found on USB),
-SCAN_STEPS (default 6 photos per turn), SCAN_SETTLE_SECONDS (pause after each move, default 0.8),
+SCAN_ANGLES (photo angles, default 0,90,135,180,270,315: 6 photos with exactly front, left, back, right
+for Tripo), SCAN_STEPS (instead: that many photos at equal angles), SCAN_SETTLE_SECONDS (pause after each move, default 0.8),
 SCAN_TIME_LIMIT (whole scan, default 240 s: a model Tripo delivers later is added to the artifact then),
 SCAN_SAVE_RAW (default 1: the OAK-D photos, depth maps and the model stay in scans/<scan id>/ for
 scan_accuracy.py; not saved when less than SCAN_RAW_MIN_FREE_GB, default 2, is free on the disk).
@@ -75,11 +76,43 @@ import scan_views
 import scan_button
 from turntable import Turntable, turn_moves as turn_moves_in_steps
 
-SCAN_STEPS = int(os.getenv("SCAN_STEPS") or 6)
-STEP_DEGREES = 360.0 / SCAN_STEPS
+# Tripo multiview wants front, left, back and right: photos at exactly 0, 90, 180 and 270 degrees.
+# 6 photos 60 degrees apart have no 90 and 270 (the 60 and 300 degree photos then went to Tripo as
+# "left" and "right", and the model came out crooked), so the default 6 photos are those 4 plus the two
+# diagonals 135 and 315.
+DEFAULT_ANGLES = (0, 90, 135, 180, 270, 315)
+
+
+def scan_angles():
+    """Photo angles of one turn (degrees, ascending, below 360) from SCAN_ANGLES or SCAN_STEPS."""
+    text = (os.getenv("SCAN_ANGLES") or "").strip()
+    if text:
+        try:
+            angles = sorted({float(a) % 360 for a in text.replace(";", ",").split(",") if a.strip()})
+            if len(angles) >= 2:
+                return [int(a) if a == int(a) else a for a in angles]
+        except ValueError:
+            pass
+        print(f"SCAN_ANGLES={text!r} is not a list of at least 2 angles: using the default.")
+    steps = (os.getenv("SCAN_STEPS") or "").strip()
+    if steps:
+        return [i * 360.0 / int(steps) for i in range(int(steps))]
+    return list(DEFAULT_ANGLES)
+
+
+SCAN_ANGLES = scan_angles()
+SCAN_STEPS = len(SCAN_ANGLES)
+STEP_DEGREES = 360.0 / SCAN_STEPS  # the mean move (older outbox entries name photos by it)
+
+
+def photo_angles(count):
+    """Angles of ``count`` photos of a turn: SCAN_ANGLES, or equal steps for another count."""
+    if count == len(SCAN_ANGLES) and STEP_DEGREES == 360.0 / len(SCAN_ANGLES):
+        return list(SCAN_ANGLES)
+    return [i * STEP_DEGREES if count == SCAN_STEPS else i * 360.0 / count for i in range(count)]
 SETTLE_SECONDS = float(os.getenv("SCAN_SETTLE_SECONDS") or 0.8)
 # Tripo multiview takes up to four views (front, left, back, right): the photos closest to
-# 0, 90, 180 and 270 degrees are used (with 6 steps: 0, 60 or 120, 180, 240 or 300).
+# 0, 90, 180 and 270 degrees are used.
 TRIPO_ANGLES = {"front": 0, "left": 90, "back": 180, "right": 270}
 
 
@@ -88,8 +121,9 @@ def tripo_views(photos):
     that is the nearest for two views (fewer than 4 photos per turn) is sent once, under the first
     name: with 3 photos 0 -> front, 120 -> left, 240 -> right, and no back."""
     chosen = {}
+    angles = photo_angles(len(photos))
     for name, target in TRIPO_ANGLES.items():
-        best = min(range(len(photos)), key=lambda i: abs(((i * STEP_DEGREES - target) + 180) % 360 - 180))
+        best = min(range(len(photos)), key=lambda i: abs(((angles[i] - target) + 180) % 360 - 180))
         if best not in chosen.values():
             chosen[name] = best
     return {name: photos[i] for name, i in chosen.items()}
@@ -126,19 +160,25 @@ def open_camera():
 
 def turn_moves(table):
     """Degrees of each move of one turn. With the table's steps per turn known the moves are whole
-    steps that add up to exactly one turn (turntable.turn_moves); else SCAN_STEPS equal moves."""
+    steps that add up to exactly one turn; else the plain differences of SCAN_ANGLES."""
+    angles = photo_angles(SCAN_STEPS) + [360.0]
     try:
         steps_per_turn = table.steps_per_turn
     except (AttributeError, RuntimeError, ValueError, IndexError):
-        return [STEP_DEGREES] * SCAN_STEPS
-    return turn_moves_in_steps(steps_per_turn, SCAN_STEPS)
+        return [angles[i + 1] - angles[i] for i in range(SCAN_STEPS)]
+    if angles[:-1] == [i * 360.0 / SCAN_STEPS for i in range(SCAN_STEPS)]:
+        return turn_moves_in_steps(steps_per_turn, SCAN_STEPS)
+    # cumulative targets rounded to whole steps (see turntable.turn_moves): exactly one turn in all
+    targets = [int(a * steps_per_turn / 360.0 + 0.5) for a in angles]
+    return [(targets[i + 1] - targets[i]) * 360.0 / steps_per_turn for i in range(SCAN_STEPS)]
 
 
 def capture_turn(table, view, camera=None):
     """One full turn: photo, turn by one step, ... The table ends where it started. With the OAK-D
     (camera has shot()) every photo is a 13 MP Shot with depth, taken with focus, exposure and white
     balance fixed for the whole turn; else JPEG bytes from the live picture."""
-    print(f"\n[1/5] Capture: {SCAN_STEPS} photos, turning {STEP_DEGREES:g}° each")
+    angles = photo_angles(SCAN_STEPS)
+    print(f"\n[1/5] Capture: {SCAN_STEPS} photos at {', '.join(f'{a:g}°' for a in angles)}")
     oak = camera is not None and hasattr(camera, "shot")
     if oak:
         view.set_status("Focus and exposure...")
@@ -148,12 +188,12 @@ def capture_turn(table, view, camera=None):
     moves = turn_moves(table)
     try:
         for i in range(SCAN_STEPS):
-            angle = f"{i * STEP_DEGREES:g}°"
+            angle = f"{angles[i]:g}°"
             view.set_status(f"Photo {i + 1}/{SCAN_STEPS} ({angle})")
             time.sleep(SETTLE_SECONDS)  # the table and the artifact stop shaking
             photos.append(camera.shot() if oak else view.photo(after=time.monotonic()))
-            print(f"  Photo {i + 1}/{SCAN_STEPS} ({angle}) taken. Turning {STEP_DEGREES:g}°...")
-            view.set_status(f"Photo {i + 1}/{SCAN_STEPS} taken, turning {STEP_DEGREES:g}°...")
+            print(f"  Photo {i + 1}/{SCAN_STEPS} ({angle}) taken. Turning {moves[i]:g}°...")
+            view.set_status(f"Photo {i + 1}/{SCAN_STEPS} taken, turning {moves[i]:.0f}°...")
             table.rotate(moves[i])
     finally:
         if oak:
@@ -278,9 +318,13 @@ def upload_photo(base_url, key, image_bytes, path):
     return f"{base_url}/storage/v1/object/public/{pipeline.BUCKET_NAME}/{path}"
 
 
-def angle_name(i, step=None):
-    """File name of the i-th photo of a turn, e.g. angle_060.jpg (step: degrees per photo, default STEP_DEGREES)."""
-    return f"angle_{int(i * (STEP_DEGREES if step is None else step)):03d}.jpg"
+def angle_name(i, step=None, count=None):
+    """File name of the i-th photo of a turn, e.g. angle_090.jpg. step: degrees per photo (older outbox
+    entries); else the angle of photo i of ``count`` (default SCAN_STEPS) photos, see photo_angles."""
+    if step is not None:
+        return f"angle_{int(i * step):03d}.jpg"
+    angles = photo_angles(SCAN_STEPS if count is None else count)
+    return f"angle_{int(angles[i] if i < len(angles) else i * STEP_DEGREES):03d}.jpg"
 
 
 def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, glb, task_id, info, extra=None,
@@ -293,7 +337,7 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
     stored, so another attempt does not upload one again. Saving the same scan again is safe: the files
     keep their paths, and an artifact id the server already has counts as saved."""
     image_url = upload_photo(base_url, key, analyzed, f"scans/{scan_id}/analyzed.jpg")
-    photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/{angle_name(i, step)}")
+    photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/{angle_name(i, step, len(photos))}")
                   for i, photo in enumerate(photos)]
     if callable(glb):
         glb, task_id = glb()
@@ -730,7 +774,7 @@ def scan(table, view, camera=None):
     with kept_lock:
         try:
             kept["entry"] = OutboxEntry(scan_id, {
-                "scan_id": scan_id, "artifact_id": artifact_id, "info": info, "extra": extra, "step": STEP_DEGREES,
+                "scan_id": scan_id, "artifact_id": artifact_id, "info": info, "extra": extra, "step": STEP_DEGREES if photo_angles(SCAN_STEPS) == [i * STEP_DEGREES for i in range(SCAN_STEPS)] else None,
                 "photos": names, "tripo_task_id": model["task_id"], "model": None, "models": {},
             }, dict(zip(names, photos), **{"analyzed.jpg": analyzed}))
         except OSError as exc:

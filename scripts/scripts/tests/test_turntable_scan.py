@@ -241,6 +241,35 @@ class TripoViewTests(unittest.TestCase):
                     views = ts.tripo_views(photos)
                 self.assertEqual(self.sent(views), expected)
 
+    def test_default_six_photos_give_tripo_exact_front_left_back_right(self):
+        # 6 photos 60 degrees apart sent the 60 and 300 degree photos as "left" / "right" (crooked
+        # models); the default angles hold all four Tripo views exactly
+        with mock.patch.dict(os.environ, {"SCAN_ANGLES": "", "SCAN_STEPS": ""}):
+            angles = ts.scan_angles()
+        self.assertEqual(angles, [0, 90, 135, 180, 270, 315])
+        photos = [f"a{a}".encode() for a in angles]
+        with mock.patch.object(ts, "SCAN_ANGLES", angles), mock.patch.object(ts, "SCAN_STEPS", 6), \
+                mock.patch.object(ts, "STEP_DEGREES", 60.0):
+            views = ts.tripo_views(photos)
+            names = [ts.angle_name(i) for i in range(6)]
+
+            class Table:
+                steps_per_turn = 200
+            moves = ts.turn_moves(Table())
+        self.assertEqual(self.sent(views), {"front": "a0", "left": "a90", "back": "a180", "right": "a270"})
+        self.assertEqual(names, ["angle_000.jpg", "angle_090.jpg", "angle_135.jpg", "angle_180.jpg",
+                                 "angle_270.jpg", "angle_315.jpg"])
+        self.assertEqual(moves, [90.0, 45.0, 45.0, 90.0, 45.0, 45.0])
+        self.assertAlmostEqual(sum(moves), 360.0)
+
+    def test_scan_angles_and_steps_settings(self):
+        for env, expected in (({"SCAN_ANGLES": "0, 120, 240"}, [0, 120, 240]),
+                              ({"SCAN_ANGLES": "", "SCAN_STEPS": "4"}, [0.0, 90.0, 180.0, 270.0]),
+                              ({"SCAN_ANGLES": "nonsense", "SCAN_STEPS": ""}, [0, 90, 135, 180, 270, 315])):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ts.scan_angles(), expected)
+
     def test_a_list_of_views_is_named_in_order(self):
         self.assertEqual(self.sent([b"a0", b"a90", b"a180"]), {"front": "a0", "left": "a90", "back": "a180"})
 
