@@ -84,6 +84,11 @@ _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024   # sanity limit for the GLB held in mem
 _MAX_DOWNLOAD_SECONDS = 600.0             # wall-clock cap of one download attempt (reads are bounded one by one)
 _DOWNLOAD_CHUNK_BYTES = 8192              # small on purpose: the cap is checked once per chunk, and a slow
 #                                           trickle needs a long time to fill a big chunk
+_MIN_UPLOAD_TIMEOUT = 20.0               # upload timeout for a small file ...
+_SLOW_UPLOAD_BYTES_PER_S = 4000          # ... plus its size at a slow venue Wi-Fi's upload rate
+_MIN_PARTED_BYTES = 4 * 1024 * 1024       # smaller models come in one stream (ranges pay off on big ones)
+_PART_STALL_SECONDS = 15.0               # a range without a byte for this long is resumed
+_PART_ATTEMPTS = 8                       # attempts per range (each resumes where the last stopped)
 _CONNECT_TIMEOUT = 10.0                   # a dead host must not hold up a call for minutes
 
 _MAX_ATTEMPTS = 3                         # per call, the first try included
@@ -565,6 +570,11 @@ class TripoClient:
         self.upload_timeout = upload_timeout
         self.download_timeout = download_timeout
         self.max_download_bytes = _MAX_DOWNLOAD_BYTES
+        # TRIPO_DOWNLOAD_PARTS: byte ranges downloaded at once (default 8, 1 = one stream)
+        try:
+            self.download_parts = max(1, min(16, int(os.getenv("TRIPO_DOWNLOAD_PARTS") or 8)))
+        except ValueError:
+            self.download_parts = 8
         self.max_download_seconds = _MAX_DOWNLOAD_SECONDS
 
     @classmethod
@@ -622,7 +632,9 @@ class TripoClient:
             "POST",
             "/files",
             idempotent=True,
-            timeout=self.upload_timeout,
+            # A stalled upload on a lossy Wi-Fi used to wait the whole upload_timeout (120 s) before
+            # its retry; a small file gets a timeout that fits its size (~36 s for an 85 KB view).
+            timeout=min(self.upload_timeout, max(_MIN_UPLOAD_TIMEOUT, 15 + len(data) / _SLOW_UPLOAD_BYTES_PER_S)),
             files={"file": (filename, bytes(data), mime)},
         )
         token = payload.get("file_token")
@@ -779,7 +791,65 @@ class TripoClient:
         parts = _split_url(url) if isinstance(url, str) else None
         if parts is None or parts.scheme not in ("http", "https") or not parts.netloc:
             raise TripoInputError("Refusing to download: not an http(s) URL")
+        if self.download_parts > 1:
+            try:
+                glb = self._download_in_parts(url)
+                if glb is not None:
+                    return glb
+            except TripoError as err:
+                logger.info("download in parts failed (%s); one stream instead", err)
         return self._with_retries(lambda: self._download_once(url), lambda err: err.transient)
+
+    def _download_in_parts(self, url: str) -> Optional[bytes]:
+        """The model in ``download_parts`` byte ranges at once, or None when the server does not
+        offer ranges (then the caller downloads it in one stream).
+
+        On a lossy venue Wi-Fi one TCP stream stalls again and again: the 16.5 MB model took 57-59 s
+        in one stream and 15-30 s in 8 ranges (measured 2026-12-08, S3 behind Tripo's links). A part
+        that stalls for ``_PART_STALL_SECONDS`` is resumed where it stopped."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        shown = _redact_url(url)
+        started = self._monotonic()
+        try:
+            head = self._session.head(url, allow_redirects=True, timeout=(_CONNECT_TIMEOUT, 30))
+            size = int(head.headers.get("Content-Length") or 0)
+            ranges = "bytes" in (head.headers.get("Accept-Ranges") or "").lower()
+        except Exception:  # no HEAD, a test double, a refused connection: the plain download decides
+            return None
+        if head.status_code != 200 or not ranges or size < _MIN_PARTED_BYTES:
+            return None
+        if size > self.max_download_bytes:
+            raise TripoError(f"Model file from {shown} is larger than "
+                             f"{self.max_download_bytes // (1024 * 1024)} MB")
+        count = max(1, min(self.download_parts, size // (_MIN_PARTED_BYTES // 4)))
+        edges = [size * i // count for i in range(count + 1)]
+
+        def part(i: int) -> bytes:
+            first, last = edges[i], edges[i + 1] - 1
+            got = bytearray()
+            for _attempt in range(_PART_ATTEMPTS):
+                if self._monotonic() - started > self.max_download_seconds:
+                    break
+                try:
+                    with self._session.get(url, headers={"Range": f"bytes={first + len(got)}-{last}"},
+                                           stream=True, timeout=(_CONNECT_TIMEOUT, _PART_STALL_SECONDS)) as response:
+                        if response.status_code != 206:
+                            raise TripoError(f"Model download from {shown}: no byte range (HTTP {response.status_code})")
+                        for chunk in response.iter_content(chunk_size=65536):
+                            got += chunk
+                            if len(got) > last - first + 1:
+                                raise TripoError(f"Model download from {shown}: a range was longer than asked")
+                except (OSError, ValueError):  # a stall or a dropped connection: resume this part
+                    pass
+                if len(got) == last - first + 1:
+                    return bytes(got)
+            raise TripoError(f"Model download from {shown}: a part did not arrive", transient=True,
+                             hint=_HINT_NETWORK)
+
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            pieces = list(pool.map(part, range(count)))
+        return self._checked_glb(bytearray().join(pieces), shown)
 
     @staticmethod
     def extract_model_url(output: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -1116,6 +1186,11 @@ class TripoClient:
                     close()
                 except Exception:  # closing a finished response must not hide the real outcome
                     logger.debug("closing the download response failed", exc_info=True)
+        return self._checked_glb(buffer, shown)
+
+    @staticmethod
+    def _checked_glb(buffer: bytearray, shown: str) -> bytes:
+        """The downloaded bytes when they are one complete GLB, else TripoError."""
         if not buffer:
             raise TripoError(f"Model file from {shown} is empty")
         if not buffer.startswith(_GLB_MAGIC):

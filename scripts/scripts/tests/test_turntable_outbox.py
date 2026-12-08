@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -135,7 +136,9 @@ class LineView(FakeView):
 
 def tripo(gate=None, task=TASK, glb=GLB):
     """make_3d_model stand-in: creates the task at once, delivers the model when gate is set."""
-    def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
+    def make_3d_model(views, timeout=None, on_progress=None, on_task=None, on_uploaded=None):
+        if on_uploaded is not None:
+            on_uploaded()  # the photos are at Tripo: Gemini may use the upload now
         on_task(task)
         if gate is not None:
             gate.wait(10)
@@ -316,7 +319,7 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(self.net.rows, {PI: {}, CLOUD: {}})
 
     def test_a_tripo_failure_says_saved_without_its_model(self):
-        def tripo_fails(views, timeout=None, on_progress=None, on_task=None):
+        def tripo_fails(views, timeout=None, on_progress=None, on_task=None, on_uploaded=None):
             on_task(TASK)
             return None, TASK  # e.g. no credits left: make_3d_model reports it and returns no model
 
@@ -375,7 +378,8 @@ class OutboxTests(unittest.TestCase):
         view = LineView()
         with mock.patch.object(ts.requests, "post", post), mock.patch.object(ts, "SCAN_TIME_LIMIT", 2.0):
             output = self.scan_with(view)
-            self.assertIn("The scan is still being saved", output)
+            self.assertIn("SUCCESS! Scan saved on Raspberry Pi with its 3D model", output)
+            self.assertIn("goes on in the background", output)
             self.assertNotIn("still being built", output)
             self.assertRegex(view.result()[0], r"^Last scan saved on Raspberry Pi \(\d+ s\)$")
             release.set()
@@ -383,6 +387,29 @@ class OutboxTests(unittest.TestCase):
                 job.join(10)
         self.only_row(CLOUD)
         self.assertRegex(view.result()[0], r"^Last scan saved on all servers \(\d+ s\)$")
+
+    def test_a_slow_cloud_does_not_hold_the_scan_once_the_pi_has_it(self):
+        # On a venue Wi-Fi (~9 KB/s up) the cloud copy takes minutes: the scan used to wait for it
+        # until the time limit. Now it ends when the Pi (this network) has the find.
+        release = threading.Event()
+        self.gates.append(release)
+        fast_post = self.net.post
+
+        def post(url, *args, **kwargs):
+            if url.startswith(CLOUD):
+                release.wait(20)
+            return fast_post(url, *args, **kwargs)
+
+        view = LineView()
+        with mock.patch.object(ts.requests, "post", post), mock.patch.object(ts, "SCAN_TIME_LIMIT", 60.0):
+            started = time.monotonic()
+            output = self.scan_with(view)
+            self.assertLess(time.monotonic() - started, 10, "the scan waited for the cloud")
+            self.assertIn("SUCCESS! Scan saved on Raspberry Pi with its 3D model", output)
+            release.set()
+            for job in ts.LATE_SAVES:
+                job.join(20)
+        self.only_row(CLOUD)
 
     def test_a_late_save_that_fails_everywhere_replaces_the_waiting_line(self):
         # Tripo is late, so the screen waits for the model; then no server takes the scan. The waiting

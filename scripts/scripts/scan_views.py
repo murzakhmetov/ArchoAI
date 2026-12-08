@@ -6,6 +6,9 @@ that holds it in every view. Without it (USB webcam) the photos are used as they
 
   prepare(shots) -> ScanViews: the photos to store, the inputs for Tripo, DeepCrack and Gemini,
                     and the real size of the artifact.
+  analyze_shot(shot) -> ViewResult: the work of one view (most of the time), so the scanner can run it
+                    while the turntable moves to the next view; prepare(shots, analyzed=[...]) then
+                    only crops and encodes.
 """
 import math
 import os
@@ -28,6 +31,14 @@ except ValueError:
 # busy venue Wi-Fi (measured 9 KB/s upload) the four PNGs took >10 minutes and Tripo gave up.
 TRIPO_IMAGE_FORMAT = "png" if (os.getenv("TRIPO_IMAGE_FORMAT") or "").strip().lower() == "png" else "webp"
 SIZE_COLUMNS = ("length_mm", "width_mm", "height_mm")
+# Longest side of the photo Gemini analyses (GEMINI_MAX_SIDE, default 1280). Gemini scales every image
+# down to about that size itself, so a bigger one only costs upload time: the 1711 px crop (~670 KB)
+# needed >45 s on a venue Wi-Fi with ~9 KB/s upload and Gemini timed out; 1280 px is ~300 KB. Crack
+# detection (DeepCrack) and the stored photos keep the full resolution.
+try:
+    GEMINI_MAX_SIDE = max(512, int(os.getenv("GEMINI_MAX_SIDE") or 1280))
+except ValueError:
+    GEMINI_MAX_SIDE = 1280
 
 
 def size_ok(value):
@@ -82,38 +93,66 @@ def from_webcam(photos):
 TILTED_DEG = 10  # a camera looking down more than this must see the turntable top for a size
 
 
-def prepare(shots, log=print):
-    """ScanViews from OAK-D shots (or plain JPEG bytes from the webcam)."""
+@dataclass
+class ViewResult:
+    """One view analysed (analyze_shot): the decoded photo, the depth detection, the artifact mask,
+    its measurement and a note for the log (or None)."""
+    image: np.ndarray
+    detection: object = None
+    mask: np.ndarray = None
+    measurement: object = None
+    note: str = None
+
+
+def analyze_shot(shot, index=0):
+    """Decode, find, cut out and measure one OAK-D view (~2.5 s on the Pi 5, GrabCut most of it)."""
+    image = cv2.imdecode(np.frombuffer(shot.jpeg, np.uint8), cv2.IMREAD_COLOR)
+    unsure = getattr(shot, "depth_stale", False) or getattr(shot, "up_assumed", False)
+    # A depth frame older than the photo, or a guessed gravity axis, would give a wrong size: none.
+    det = None if unsure else ds.find_object(shot.depth, shot.intrinsics, shot.up)
+    if det is not None:
+        mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
+        measurement = ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up)
+        note = None
+        if measurement is None:
+            tilt = 0.0 if shot.up is None else ds.tilt_degrees(shot.up)
+            reason = (f"the camera looks down {tilt:.0f} degrees, sizes need {ds.MAX_MEASURE_TILT_DEG} or less"
+                      if abs(tilt) > ds.MAX_MEASURE_TILT_DEG else "too little of the artifact in view")
+            note = f"view {index + 1}: no size ({reason})"
+        return ViewResult(image, det, mask, measurement, note)
+    return ViewResult(image, None, ds.colour_mask(image), None,
+                      f"view {index + 1}: depth/IMU not fresh, no size" if unsure else
+                      f"view {index + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
+
+
+def gemini_jpeg(image, box):
+    """The square crop for Gemini, at most GEMINI_MAX_SIDE pixels (see there)."""
+    square = ds.crop(image, box)
+    if square.shape[0] > GEMINI_MAX_SIDE:
+        square = cv2.resize(square, (GEMINI_MAX_SIDE, GEMINI_MAX_SIDE), interpolation=cv2.INTER_AREA)
+    return ds.jpeg(square, quality=90)
+
+
+def prepare(shots, log=print, analyzed=None, tripo_indexes=None):
+    """ScanViews from OAK-D shots (or plain JPEG bytes from the webcam). analyzed: the ViewResult of
+    every shot when analyze_shot already ran (during the capture); tripo_indexes: only these views
+    need a cut-out for Tripo (the others get their plain photo, no encoding time spent)."""
     if not shots or isinstance(shots[0], (bytes, bytearray)):
         return from_webcam(shots)
-    images = [cv2.imdecode(np.frombuffer(s.jpeg, np.uint8), cv2.IMREAD_COLOR) for s in shots]
-    detections, masks, measurements, notes = [], [], [], []
-    for i, (shot, image) in enumerate(zip(shots, images)):
-        unsure = getattr(shot, "depth_stale", False) or getattr(shot, "up_assumed", False)
-        # A depth frame older than the photo, or a guessed gravity axis, would give a wrong size: none.
-        det = None if unsure else ds.find_object(shot.depth, shot.intrinsics, shot.up)
-        detections.append(det)
-        if det is not None:
-            mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
-            measurements.append(ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up))
-            if measurements[-1] is None:
-                tilt = 0.0 if shot.up is None else ds.tilt_degrees(shot.up)
-                reason = (f"the camera looks down {tilt:.0f} degrees, sizes need {ds.MAX_MEASURE_TILT_DEG} or less"
-                          if abs(tilt) > ds.MAX_MEASURE_TILT_DEG else "too little of the artifact in view")
-                notes.append(f"view {i + 1}: no size ({reason})")
-        else:
-            mask = ds.colour_mask(image)
-            measurements.append(None)
-            notes.append(f"view {i + 1}: depth/IMU not fresh, no size" if unsure else
-                         f"view {i + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
-        masks.append(mask)
+    if analyzed is None:
+        analyzed = [analyze_shot(shot, i) for i, shot in enumerate(shots)]
+    images = [r.image for r in analyzed]
+    detections = [r.detection for r in analyzed]
+    masks = [r.mask for r in analyzed]
+    measurements = [r.measurement for r in analyzed]
+    notes = [r.note for r in analyzed if r.note]
     found = [m for m in masks if m is not None]
     box = ds.square_box(found, images[0].shape)
     photos = [ds.jpeg(ds.crop(image, box)) for image in images]
 
     tripo = []
     for i, (image, mask) in enumerate(zip(images, masks)):
-        if mask is not None:
+        if mask is not None and (tripo_indexes is None or i in tripo_indexes):
             if TRIPO_IMAGE_FORMAT == "webp":
                 cut = ds.cutout_webp(image, mask, box, max_side=TRIPO_MAX_SIDE)
             else:
@@ -160,7 +199,7 @@ def prepare(shots, log=print):
     for note in notes:
         log("  " + note)
     return ScanViews(photos=photos, tripo=tripo, crack_input=ds.jpeg(crack_image), crack_real_size=crack_real_size,
-                     gemini_input=photos[0], dimensions=dimensions, notes=notes)
+                     gemini_input=gemini_jpeg(images[0], box), dimensions=dimensions, notes=notes)
 
 
 class OakGuide:

@@ -173,7 +173,7 @@ def turn_moves(table):
     return [(targets[i + 1] - targets[i]) * 360.0 / steps_per_turn for i in range(SCAN_STEPS)]
 
 
-def capture_turn(table, view, camera=None):
+def capture_turn(table, view, camera=None, on_shot=None):
     """One full turn: photo, turn by one step, ... The table ends where it started. With the OAK-D
     (camera has shot()) every photo is a 13 MP Shot with depth, taken with focus, exposure and white
     balance fixed for the whole turn; else JPEG bytes from the live picture."""
@@ -192,6 +192,8 @@ def capture_turn(table, view, camera=None):
             view.set_status(f"Photo {i + 1}/{SCAN_STEPS} ({angle})")
             time.sleep(SETTLE_SECONDS)  # the table and the artifact stop shaking
             photos.append(camera.shot() if oak else view.photo(after=time.monotonic()))
+            if on_shot is not None:
+                on_shot(i, photos[-1])  # e.g. start its background removal while the table turns
             print(f"  Photo {i + 1}/{SCAN_STEPS} ({angle}) taken. Turning {moves[i]:g}°...")
             view.set_status(f"Photo {i + 1}/{SCAN_STEPS} taken, turning {moves[i]:.0f}°...")
             table.rotate(moves[i])
@@ -246,25 +248,89 @@ def viewer_unsupported_extensions(glb):
     return [name for name in required if name in VIEWER_UNSUPPORTED_EXTENSIONS]
 
 
-def tripo_upload_workers():
-    """TRIPO_UPLOAD_WORKERS: how many photos go to Tripo at the same time (default 1; 4 is faster on a
-    strong Wi-Fi, but a phone hotspot drops the connection)."""
+class UplinkGate:
+    """The Wi-Fi upload is shared: on a venue network (measured ~9 KB/s up) a cloud copy of the last
+    scan (~5 MB of photos and the model) took the bandwidth from the uploads a scan waits for (Tripo
+    views, the Gemini photo), and those timed out. Those uploads run inside urgent(); a copy to a
+    server outside this network calls wait_idle() before each file, so it goes in the pauses."""
+
+    def __init__(self):
+        self._busy = 0
+        self._lock = threading.Condition()
+
+    def urgent(self):
+        gate = self
+
+        class _Urgent:
+            def __enter__(self):
+                with gate._lock:
+                    gate._busy += 1
+
+            def __exit__(self, *exc):
+                with gate._lock:
+                    gate._busy -= 1
+                    gate._lock.notify_all()
+        return _Urgent()
+
+    def wait_idle(self, timeout=600.0):
+        """Wait until no urgent upload runs (at most ``timeout`` seconds: a stuck one must not block
+        the copy for ever). True when idle."""
+        with self._lock:
+            return self._lock.wait_for(lambda: self._busy == 0, timeout)
+
+
+UPLINK = UplinkGate()
+
+
+def on_this_network(url):
+    """True for a server on this Pi or in the local network (its uploads do not use the internet)."""
+    import ipaddress
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or "").lower()
+    if host == "localhost" or "." not in host or host.endswith((".local", ".lan", ".home", ".internal")):
+        return True  # a name only the local network resolves (raspberrypi.local, pi.lan)
     try:
-        return max(1, int(os.getenv("TRIPO_UPLOAD_WORKERS", "1")))
+        address = ipaddress.ip_address(host)
     except ValueError:
-        return 1
+        return False
+    return address.is_private or address.is_loopback
 
 
-def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
+SMALL_VIEW_BYTES = 512 * 1024  # views up to this size go to Tripo at the same time by default
+
+
+def tripo_upload_workers(views=None):
+    """TRIPO_UPLOAD_WORKERS: how many photos go to Tripo at the same time. Default: all four when every
+    view is small (the ~85 KB WebP cut-outs: on a lossy venue Wi-Fi 11-16 s instead of 20-23 s one by
+    one, and one stalled upload no longer holds the others), else 1 (four ~3.5 MB PNGs at once broke
+    a phone hotspot's connection every time)."""
+    small = views is not None and all(len(v[0] if isinstance(v, tuple) else v) <= SMALL_VIEW_BYTES for v in views)
+    try:
+        return max(1, int(os.getenv("TRIPO_UPLOAD_WORKERS") or (4 if small else 1)))
+    except ValueError:
+        return 4 if small else 1
+
+
+def make_3d_model(views, timeout=None, on_progress=None, on_task=None, on_uploaded=None):
     """Tripo multiview model from up to 4 views: {view name: view} as tripo_views() gives them, or a
     list, named front, left, back, right in order. A view is JPEG bytes or (bytes, filename, mime),
     e.g. a PNG cut-out. Returns (glb bytes, task id) or (None, task id or None). timeout: seconds to
-    wait for the model (default TRIPO_WAIT_TIMEOUT_SECONDS); on_task(task_id) is called once it exists."""
+    wait for the model (default TRIPO_WAIT_TIMEOUT_SECONDS); on_task(task_id) is called once it exists,
+    on_uploaded() once the photos are at Tripo."""
     if not pipeline.TRIPO_API_KEY:
         print("\n[3.5/5] TRIPO_API_KEY is not set: no 3D model.")
         return None, None
     print(f"\n[3.5/5] 3D model with Tripo ({len(views)} views)...")
     task_id = None
+    # Uploads, waiting and the model download all count as urgent: on a lossy Wi-Fi a cloud copy
+    # running in the background also slowed the download (UplinkGate).
+    with UPLINK.urgent():
+        return _make_3d_model(views, timeout, on_progress, on_task, on_uploaded)
+
+
+def _make_3d_model(views, timeout, on_progress, on_task, on_uploaded):
+    task_id = None
+    times = [time.monotonic()]
     try:
         client = TripoClient.from_env()
         # Every photo keeps the name of the view it was picked for: named by position, a short list
@@ -272,10 +338,12 @@ def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
         names = list(views) if isinstance(views, dict) else list(pipeline.TRIPO_VIEW_ORDER)
         views = list(views.values()) if isinstance(views, dict) else list(views)
         views = [v if isinstance(v, tuple) else (v, f"view_{i + 1}.jpg", "image/jpeg") for i, v in enumerate(views)]
-        # Uploads one at a time by default: four ~3.5 MB cut-outs at once broke the connection on a phone
-        # hotspot every time (ConnectionError after 36 s), one by one they took 13-18 s.
-        with ThreadPoolExecutor(max_workers=max(1, min(len(views), tripo_upload_workers()))) as pool:
+        # Small views (WebP cut-outs) go at the same time, big ones one by one: see tripo_upload_workers.
+        with ThreadPoolExecutor(max_workers=max(1, min(len(views), tripo_upload_workers(views)))) as pool:
             tokens = list(pool.map(lambda v: client.upload_image(*v), views))
+        times.append(time.monotonic())
+        if on_uploaded is not None:
+            on_uploaded()
         try:
             task_id = client.create_multiview_to_model(dict(zip(names, tokens)))
         except TripoError as exc:
@@ -292,12 +360,15 @@ def make_3d_model(views, timeout=None, on_progress=None, on_task=None):
             on_task(task_id)
         task = client.wait_for_task(task_id, timeout=timeout or pipeline.TRIPO_WAIT_TIMEOUT_SECONDS,
                                     on_progress=on_progress or pipeline.print_tripo_progress)
+        times.append(time.monotonic())
         glb = client.download(task.model_url)  # Tripo links are temporary: keep the file itself
+        times.append(time.monotonic())
         unsupported = viewer_unsupported_extensions(glb)
         if unsupported:
             print(f"\n  WARNING: the model uses {', '.join(unsupported)}; the mobile app cannot open it. "
                   "Remove TRIPO_COMPRESS from archoai_app/.env.")
-        print(f"\n  3D model ready ({len(glb) / 1e6:.1f} MB).")
+        print(f"\n  3D model ready ({len(glb) / 1e6:.1f} MB; Tripo: photo upload {times[1] - times[0]:.0f} s, "
+              f"generation {times[2] - times[1]:.0f} s, download {times[3] - times[2]:.0f} s).")
         return glb, task_id
     except TripoError as exc:
         print(f"\n  Tripo error: {exc}" + (f"\n  Hint: {hint_text(exc.hint)}" if exc.hint else ""))
@@ -336,11 +407,20 @@ def save_to_server(name, base_url, key, scan_id, artifact_id, analyzed, photos, 
     (default STEP_DEGREES). stored_models ({server: model link}) collects the models this scan has
     stored, so another attempt does not upload one again. Saving the same scan again is safe: the files
     keep their paths, and an artifact id the server already has counts as saved."""
-    image_url = upload_photo(base_url, key, analyzed, f"scans/{scan_id}/analyzed.jpg")
-    photo_urls = [upload_photo(base_url, key, photo, f"scans/{scan_id}/{angle_name(i, step, len(photos))}")
+    remote = not on_this_network(base_url)
+
+    def upload(image_bytes, path):
+        if remote:
+            UPLINK.wait_idle()  # after the uploads a scan waits for (UplinkGate)
+        return upload_photo(base_url, key, image_bytes, path)
+
+    image_url = upload(analyzed, f"scans/{scan_id}/analyzed.jpg")
+    photo_urls = [upload(photo, f"scans/{scan_id}/{angle_name(i, step, len(photos))}")
                   for i, photo in enumerate(photos)]
     if callable(glb):
         glb, task_id = glb()
+    if remote:
+        UPLINK.wait_idle()
     stored_models = {} if stored_models is None else stored_models
     model_url = stored_models.get(base_url)
     if model_url is None and glb is not None:
@@ -642,6 +722,8 @@ def send_outbox_command():
 
 # Whole scan (photos, cut-outs, cracks, Gemini, 3D model, saving) in at most this many seconds.
 SCAN_TIME_LIMIT = float(os.getenv("SCAN_TIME_LIMIT") or 240)
+ANALYSIS_WORKERS = 2          # background removal of the views during the capture (run_scan)
+TRIPO_UPLOAD_HEAD_START = 120  # seconds Gemini waits for the Tripo upload at most (UplinkGate)
 
 # How the last scan ended, in a line under the status until the next scan starts: READY alone cannot tell
 # a saved scan from a failed one. Colours are RGB, as CameraView.set_info takes them.
@@ -693,7 +775,20 @@ def scan(table, view, camera=None):
     has the row, the scan is kept in the outbox (OutboxEntry)."""
     started = time.monotonic()
     number = new_scan_number(view)
-    shots = capture_turn(table, view, camera)
+    # Each view's background removal (~2.5 s) runs while the table turns to the next one: the
+    # photos are ready ~15 s sooner. Two workers: the camera and the turntable need a core too.
+    analysis = ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS)
+    pending = {}
+
+    def on_shot(i, shot):
+        if not isinstance(shot, (bytes, bytearray)):
+            pending[i] = analysis.submit(scan_views.analyze_shot, shot, i)
+
+    try:
+        shots = capture_turn(table, view, camera, on_shot=on_shot)
+    except BaseException:
+        analysis.shutdown(wait=False, cancel_futures=True)
+        raise
     scan_id = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
     artifact_id = str(uuid.uuid4())  # the same id on every server
     if shots and not isinstance(shots[0], (bytes, bytearray)):
@@ -708,12 +803,18 @@ def scan(table, view, camera=None):
             print(f"  Raw photos and depth: scans/{scan_id}/raw")
         else:
             print(raw_skipped_line())
-    views = scan_views.prepare(shots)
+    try:
+        analyzed = [pending[i].result() for i in range(len(shots))] if len(pending) == len(shots) else None
+    finally:
+        analysis.shutdown(wait=False, cancel_futures=True)
+    tripo_indexes = set(tripo_views(list(range(len(shots)))).values())
+    views = scan_views.prepare(shots, analyzed=analyzed, tripo_indexes=tripo_indexes)
     photos = views.photos
     print(f"  [{time.monotonic() - started:.0f} s] photos ready, starting Tripo")
 
     model = {"glb": None, "task_id": None, "progress": 0}
     model_ready = threading.Event()
+    tripo_uploaded = threading.Event()  # the Gemini photo waits for the Tripo views (UplinkGate)
     kept = {"entry": None}  # this scan's copy in the outbox, once written
     kept_lock = threading.Lock()
 
@@ -730,7 +831,8 @@ def scan(table, view, camera=None):
 
     def tripo():
         try:
-            glb, task_id = make_3d_model(tripo_views(views.tripo), on_progress=progress, on_task=task_created)
+            glb, task_id = make_3d_model(tripo_views(views.tripo), on_progress=progress, on_task=task_created,
+                                         on_uploaded=tripo_uploaded.set)
             if glb is not None and views.height_m:
                 try:
                     glb, factor = scale_glb_to_height(glb, views.height_m)
@@ -744,6 +846,7 @@ def scan(table, view, camera=None):
             if glb is not None:
                 print(f"  [{time.monotonic() - started:.0f} s] 3D model downloaded")
         finally:
+            tripo_uploaded.set()
             model_ready.set()
 
     threading.Thread(target=tripo, daemon=True).start()  # prints [3.5/5]
@@ -756,8 +859,13 @@ def scan(table, view, camera=None):
         analyzed = pipeline.analyze_cracks_with_ml(views.crack_input)
     view.set_status("Artifact analysis (Gemini), 3D model in progress...")
     view.set_info("2-artifact", "Artifact condition (Gemini): analyzing...", (190, 190, 190))
+    # The Tripo views go first: the model is what the scan waits for longest, and a shared slow upload
+    # made both time out. On a normal network this wait is a second or two.
+    if not tripo_uploaded.wait(TRIPO_UPLOAD_HEAD_START):
+        print(f"  The Tripo upload takes more than {TRIPO_UPLOAD_HEAD_START:.0f} s: Gemini starts anyway.")
     try:
-        info = pipeline.analyze_artifact_with_gemini(views.gemini_input, views.gemini_note())  # prints [4/5]
+        with UPLINK.urgent():
+            info = pipeline.analyze_artifact_with_gemini(views.gemini_input, views.gemini_note())  # prints [4/5]
         view.set_info("2-artifact", condition_line(info), (140, 255, 140))
     except Exception as exc:
         # Gemini stayed busy on every model: the photos and the model must not be lost. The artifact
@@ -847,10 +955,29 @@ def scan(table, view, camera=None):
     job = threading.Thread(target=finish, daemon=True)
     job.start()
     deadline = started + SCAN_TIME_LIMIT
-    for thread in threads:
+    # The scan is done once the servers on this network (the Pi) have it: a copy over a slow internet
+    # link (the cloud) goes on in the background and must not hold the next scan. Without a local
+    # server every server counts.
+    near = [i for i, target in enumerate(targets) if on_this_network(target[1])] or list(range(len(threads)))
+    local = [threads[i] for i in near]
+    for thread in local:
         thread.join(max(0.0, deadline - time.monotonic()))
     seconds = time.monotonic() - started
     if any(thread.is_alive() for thread in threads):
+        if not any(thread.is_alive() for thread in local):
+            # The Pi has the scan (with its model or the reason why not): only the far copy is left.
+            returned.set()
+            if any(results[i] for i in near):
+                where = ", ".join(targets[i][0] for i in near if results[i])
+                print(f"\nSUCCESS! Scan saved on {where} {'with its 3D model' if any(has_model[i] for i in near) else 'WITHOUT a 3D model'} "
+                      f"in {seconds:.0f} s ({seconds / 60:.1f} min). The copy for the other server goes on in the "
+                      "background. You can scan the next one.")
+            else:
+                print(f"\nNot saved on {targets[near[0]][0]} (see the error above), {seconds:.0f} s; the other "
+                      "server is still being tried in the background. You can scan the next one.")
+            show_result(view, number, result_line)
+            LATE_SAVES.append(job)
+            return
         # First: once returned is set, finish() writes the line when the last save ends, so the line
         # below cannot be the last word on a scan whose saves end right now.
         returned.set()

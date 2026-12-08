@@ -262,6 +262,34 @@ class TripoViewTests(unittest.TestCase):
         self.assertEqual(moves, [90.0, 45.0, 45.0, 90.0, 45.0, 45.0])
         self.assertAlmostEqual(sum(moves), 360.0)
 
+    def test_servers_on_this_network(self):
+        for url, local in (("http://10.0.2.228:54321", True), ("http://172.20.10.3:54321", True),
+                           ("http://127.0.0.1:54331", True), ("http://localhost:54321", True),
+                           ("http://raspberrypi.local:54321", True), ("http://pi.lan:54321", True),
+                           ("https://wvhdhfddtusppjmsgmvn.supabase.co", False), ("http://8.8.8.8", False)):
+            with self.subTest(url=url):
+                self.assertEqual(ts.on_this_network(url), local)
+
+    def test_a_far_upload_waits_for_the_urgent_ones(self):
+        # the cloud copy of the last scan must not take the slow Wi-Fi from Tripo and Gemini
+        import threading
+        gate, order = ts.UplinkGate(), []
+        started = threading.Event()
+
+        def far_copy():
+            started.set()
+            gate.wait_idle(5)
+            order.append("cloud")
+        with gate.urgent():
+            worker = threading.Thread(target=far_copy)
+            worker.start()
+            started.wait(2)
+            worker.join(0.3)
+            order.append("tripo")
+        worker.join(5)
+        self.assertEqual(order, ["tripo", "cloud"])
+        self.assertTrue(gate.wait_idle(0.1))
+
     def test_scan_angles_and_steps_settings(self):
         for env, expected in (({"SCAN_ANGLES": "0, 120, 240"}, [0, 120, 240]),
                               ({"SCAN_ANGLES": "", "SCAN_STEPS": "4"}, [0.0, 90.0, 180.0, 270.0]),
@@ -273,7 +301,7 @@ class TripoViewTests(unittest.TestCase):
     def test_a_list_of_views_is_named_in_order(self):
         self.assertEqual(self.sent([b"a0", b"a90", b"a180"]), {"front": "a0", "left": "a90", "back": "a180"})
 
-    def concurrent_uploads(self, env):
+    def concurrent_uploads(self, env, views=(b"a0", b"a90", b"a180", b"a270")):
         import threading
         import time as _time
         tripo, lock, state = RecordingTripo(), threading.Lock(), {"now": 0, "max": 0}
@@ -291,18 +319,25 @@ class TripoViewTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(ts, "TripoClient", types.SimpleNamespace(from_env=lambda: tripo)), \
                 contextlib.redirect_stdout(io.StringIO()):
-            ts.make_3d_model([b"a0", b"a90", b"a180", b"a270"])
+            ts.make_3d_model(list(views))
         self.assertEqual(len(tripo.sent), 4)
         return state["max"]
 
-    def test_photos_go_to_tripo_one_at_a_time_by_default(self):
+    def test_big_photos_go_to_tripo_one_at_a_time_by_default(self):
         # four ~3.5 MB cut-outs at once broke the connection on a phone hotspot every time
         os.environ.pop("TRIPO_UPLOAD_WORKERS", None)
-        self.assertEqual(self.concurrent_uploads({}), 1)
+        big = [b"a" * (ts.SMALL_VIEW_BYTES + 1)] * 4
+        self.assertEqual(self.concurrent_uploads({}, big), 1)
+
+    def test_small_photos_go_to_tripo_at_the_same_time_by_default(self):
+        # ~85 KB WebP cut-outs: one stalled upload on a lossy Wi-Fi must not hold the others
+        os.environ.pop("TRIPO_UPLOAD_WORKERS", None)
+        self.assertEqual(self.concurrent_uploads({}), 4)
 
     def test_tripo_upload_workers_setting(self):
         self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "4"}), 4)
-        self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "x"}), 1)
+        self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "1"}), 1)
+        self.assertEqual(self.concurrent_uploads({"TRIPO_UPLOAD_WORKERS": "x"}), 4)  # small views: default
 
 
 @unittest.skipIf(ts is None, "pyserial is not installed")

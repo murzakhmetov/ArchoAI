@@ -509,7 +509,9 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"], {"Authorization": f"Bearer {KEY}"})
         self.assertEqual(kwargs["files"], {"file": ("view_1.jpg", b"\xff\xd8jpeg", "image/jpeg")})
         self.assertNotIn("json", kwargs)
-        self.assertEqual(kwargs["timeout"], (10.0, 120.0))
+        # a small file gets a short timeout (a stall is retried sooner on a lossy Wi-Fi), never above
+        # upload_timeout
+        self.assertEqual(kwargs["timeout"], (10.0, 20.0))
         self.assertIs(kwargs["allow_redirects"], False)
 
     def test_upload_mime_can_be_changed(self):
@@ -1921,3 +1923,74 @@ class QualityOptionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DownloadInPartsTests(unittest.TestCase):
+    """The model in byte ranges at once (a lossy venue Wi-Fi stalls one stream again and again)."""
+
+    def glb(self, size=9 * 1024 * 1024):  # big enough for all 8 parts (one per MB at least)
+        body = bytearray(os.urandom(size))
+        body[0:4] = b"glTF"
+        body[4:8] = (2).to_bytes(4, "little")
+        body[8:12] = size.to_bytes(4, "little")
+        return bytes(body)
+
+    def session(self, data, ranges=True, drop_once=True):
+        import threading
+
+        class Response:
+            def __init__(self, status, body, headers=None, fail_after=None):
+                self.status_code, self.body, self.headers, self.fail_after = status, body, headers or {}, fail_after
+
+            def iter_content(self, chunk_size=1):
+                for i in range(0, len(self.body), chunk_size):
+                    if self.fail_after is not None and i >= self.fail_after:
+                        raise requests.exceptions.ConnectionError("stalled")
+                    yield self.body[i:i + chunk_size]
+
+            def close(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        lock, state = threading.Lock(), {"gets": 0, "dropped": not drop_once}
+
+        class Session:
+            def head(self, url, **kwargs):
+                return Response(200, b"", {"Content-Length": str(len(data)),
+                                           "Accept-Ranges": "bytes" if ranges else "none"})
+
+            def get(self, url, headers=None, **kwargs):
+                with lock:
+                    state["gets"] += 1
+                    drop = not state["dropped"]
+                    state["dropped"] = True
+                if not headers or "Range" not in headers:
+                    return Response(200, data, {"Content-Length": str(len(data))})
+                first, last = (int(x) for x in headers["Range"].split("=")[1].split("-"))
+                # the first range breaks off half way: it must be resumed, not restarted or lost
+                return Response(206, data[first:last + 1], fail_after=(last - first) // 2 if drop else None)
+
+        return Session(), state
+
+    def test_parts_are_joined_and_a_broken_part_is_resumed(self):
+        data = self.glb()
+        session, state = self.session(data)
+        client = TripoClient(KEY, session=session)
+        self.assertEqual(client.download("https://dl.example/model.glb"), data)
+        self.assertGreater(state["gets"], client.download_parts, "the broken part was asked for again")
+
+    def test_without_ranges_the_model_comes_in_one_stream(self):
+        data = self.glb()
+        session, state = self.session(data, ranges=False)
+        client = TripoClient(KEY, session=session)
+        self.assertEqual(client.download("https://dl.example/model.glb"), data)
+        self.assertEqual(state["gets"], 1)
+
+    def test_one_part_setting(self):
+        with mock.patch.dict(os.environ, {"TRIPO_DOWNLOAD_PARTS": "1"}):
+            self.assertEqual(TripoClient(KEY, session=self.session(self.glb())[0]).download_parts, 1)

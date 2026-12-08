@@ -245,6 +245,24 @@ class ScanViewsTests(unittest.TestCase):
         self.assertIsNone(views.height_m, "the 3D model must not be scaled by a guessed height")
         self.assertTrue(any("tilted 30-35 degrees" in line for line in lines), lines)
 
+    def test_views_analysed_during_the_capture_give_the_same_result(self):
+        shots = self.shots()
+        whole = scan_views.prepare(shots, log=lambda line: None)
+        analyzed = [scan_views.analyze_shot(shot, i) for i, shot in enumerate(shots)]
+        early = scan_views.prepare(shots, log=lambda line: None, analyzed=analyzed, tripo_indexes={0, 1, 3, 4})
+        self.assertEqual(early.dimensions, whole.dimensions)
+        self.assertEqual(early.photos, whole.photos)
+        self.assertEqual([early.tripo[i] for i in (0, 1, 3, 4)], [whole.tripo[i] for i in (0, 1, 3, 4)])
+        # a view Tripo does not get is not encoded as a cut-out (time), it keeps its photo
+        self.assertEqual(early.tripo[2][2], "image/jpeg")
+
+    def test_the_gemini_photo_is_small(self):
+        # Gemini scales images down itself; a full crop only cost upload time on a slow Wi-Fi
+        image = scene(4000, 3000)
+        jpeg = scan_views.gemini_jpeg(image, (500, 0, 3500, 3000))
+        decoded = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(decoded.shape[:2], (scan_views.GEMINI_MAX_SIDE, scan_views.GEMINI_MAX_SIDE))
+
     def test_oak_views(self):
         views = scan_views.prepare(self.shots(), log=lambda line: None)
         self.assertEqual(len(views.photos), 6)
