@@ -6,6 +6,7 @@ Run from scripts/scripts:  python -m unittest discover -s tests -v
 import contextlib
 import io
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import sys
 import threading
 import time

@@ -6,6 +6,7 @@ Run from scripts/scripts:  python -m unittest discover -s tests -v
 """
 import json
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import struct
 import sys
 import unittest
@@ -74,6 +75,16 @@ class FindAndMeasureTests(unittest.TestCase):
 
     def test_object_off_centre_is_still_found_when_it_touches_the_middle(self):
         self.assertIsNotNone(ds.find_object(cylinder_depth(shift_x=60), K))
+
+    def test_views_whose_depth_missed_the_top_leave_the_height_to_the_others(self):
+        # a glossy neck without depth: 98 mm in five views, 117 mm in the one that saw it
+        views = [ds.Measurement(98, 90, top_missing=True)] * 5 + [ds.Measurement(117, 89)]
+        self.assertEqual(ds.combine(views)[2], 117)
+        self.assertEqual(ds.combine([ds.Measurement(98, 90, top_missing=True)] * 2)[2], 98,
+                         "no view saw the top: the depth heights are still better than none")
+        self.assertEqual(ds.combine([(100, 80), None, (110, 80), None])[2], 105, "plain tuples still work")
+        h, w = ds.Measurement(1.0, 2.0)
+        self.assertEqual((h, w), (1.0, 2.0))
 
     def test_combine_views_of_one_turn(self):
         # an oval artifact: 90 mm one way, 60 mm the other, 100 mm tall
@@ -215,6 +226,131 @@ class CutoutTests(unittest.TestCase):
                 x0, y0, x1, y1 = ds.square_box([mask], mask.shape)
                 self.assertEqual(x1 - x0, y1 - y0)
                 self.assertTrue(0 <= x0 <= x <= x1 <= 640 and 0 <= y0 <= y <= y1 <= 480)
+
+    def test_each_tripo_view_has_the_artifact_in_its_middle(self):
+        # an artifact off the turntable's axis moved left and right in the shared box: crooked models
+        mask = np.zeros((300, 400), bool)
+        mask[100:200, 310:390] = True
+        box = (100, 50, 300, 250)
+        x0, y0, x1, y1 = ds.centred_box(mask, box)
+        self.assertEqual((x1 - x0, y1 - y0), (200, 200), "the same size")
+        self.assertAlmostEqual((x0 + x1) / 2, 350, delta=2)
+        self.assertAlmostEqual((y0 + y1) / 2, 150, delta=2)
+        image = np.full((300, 400, 3), 200, np.uint8)
+        part = ds.crop(image, (x0, y0, x1, y1))
+        self.assertEqual(part.shape, (200, 200, 3), "a box past the photo is padded")
+        self.assertEqual(int(part[100, 199, 0]), 0, "with zeros (transparent in a cut-out)")
+        self.assertEqual(int(part[100, 0, 0]), 200)
+        self.assertEqual(ds.centred_box(np.zeros((300, 400), bool), box), box)
+
+    def test_white_balance_from_the_backdrop(self):
+        # a cool LED light: white wall B 230 / R 119, and Tripo made a maroon jar blue
+        image = np.full((400, 400, 3), (230, 173, 119), np.uint8)
+        image[150:380, 150:250] = (117, 62, 60)      # the jar
+        image[300:400, :150] = (150, 165, 0)        # green table below (not used)
+        mask = np.zeros((400, 400), bool)
+        mask[150:380, 150:250] = True
+        gains = ds.white_balance_gains(image, mask)
+        self.assertIsNotNone(gains)
+        fixed = ds.apply_gains(image, gains)
+        b, g, r = (int(v) for v in fixed[50, 50])
+        self.assertLessEqual(max(abs(b - g), abs(r - g)), 2, "the wall is grey")
+        self.assertGreater(int(fixed[200, 200, 2]), int(image[200, 200, 2]), "the jar is redder")
+        self.assertIsNone(ds.white_balance_gains(image, np.zeros((400, 400), bool)))
+        top = np.zeros((400, 400), bool)
+        top[2:300, 150:250] = True
+        self.assertIsNone(ds.white_balance_gains(image, top), "no backdrop above the artifact")
+        dark = np.full((400, 400, 3), 20, np.uint8)
+        self.assertIsNone(ds.white_balance_gains(dark, mask), "a dark backdrop says nothing")
+
+    def test_white_balance_of_a_turn_is_one_setting(self):
+        image = np.full((400, 400, 3), (230, 173, 119), np.uint8)
+        mask = np.zeros((400, 400), bool)
+        mask[150:380, 150:250] = True
+        gains = scan_views.white_balance([image, image, image], [mask, None, mask])
+        self.assertAlmostEqual(float(gains[2]), 173 / 119, places=2)
+        grey = np.full((400, 400, 3), 180, np.uint8)
+        self.assertIsNone(scan_views.white_balance([grey], [mask]), "a grey backdrop: photos stay")
+        with mock.patch.dict(os.environ, {"SCAN_WHITE_BALANCE": "0"}):
+            self.assertIsNone(scan_views.white_balance([image], [mask]))
+
+    def test_a_white_sheet_calibration_comes_first(self):
+        import tempfile
+        import white_card
+        image = np.full((400, 400, 3), (230, 173, 119), np.uint8)
+        mask = np.zeros((400, 400), bool)
+        mask[150:380, 150:250] = True
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "white_balance.json")
+            sheet = np.array([209.0, 139.0, 131.0])     # a sheet under a cool LED light at 6500 K
+            gains = white_card.gains_of(sheet)
+            self.assertAlmostEqual(float(gains[0]), 139 / 209, places=3)
+            white_card.save(gains, 6500, sheet, 16000, path=path)
+            with mock.patch.dict(os.environ, {"SCAN_WHITE_CARD": path, "SCAN_WB_KELVIN": "6500"}):
+                lines = []
+                used = scan_views.white_balance([image], [mask], lines.append)
+                np.testing.assert_allclose(used, gains, atol=1e-3)
+                self.assertIn("white sheet", lines[0])
+            with mock.patch.dict(os.environ, {"SCAN_WHITE_CARD": path, "SCAN_WB_KELVIN": "5000"}):
+                used = scan_views.white_balance([image], [mask])
+                self.assertAlmostEqual(float(used[2]), 173 / 119, places=2, msg="another setting: the backdrop")
+            self.assertIsNone(white_card.load(6500, path=os.path.join(folder, "none.json")))
+            with open(path, "w") as f:
+                f.write("{broken")
+            self.assertIsNone(white_card.load(6500, path=path))
+        self.assertIsNone(white_card.gains_of(np.array([250.0, 50.0, 10.0])), "no sheet is that coloured")
+        even = np.full((300, 400, 3), (200, 140, 130), np.uint8)
+        np.testing.assert_allclose(white_card.sheet_colour(even), (200, 140, 130))
+        busy = np.random.default_rng(0).integers(0, 255, (300, 400, 3), dtype=np.uint8)
+        self.assertIsNone(white_card.sheet_colour(busy), "no even surface: no sheet")
+
+    def test_the_camera_white_balance_setting(self):
+        from oak_camera import white_balance_kelvin
+        for value, expected in (("", 6500), ("auto", None), ("5000", 5000), ("99999", 12000), ("x", 6500)):
+            with mock.patch.dict(os.environ, {"SCAN_WB_KELVIN": value}):
+                self.assertEqual(white_balance_kelvin(), expected, value)
+
+    def table_scene(self, artifact_top):
+        image = np.full((400, 600, 3), (200, 200, 200), np.uint8)
+        cv2.ellipse(image, (300, 330), (290, 80), 0, 0, 360, (150, 165, 0), -1)   # green-cyan turntable
+        image[100:200, 250:350] = artifact_top
+        image[200:340, 250:350] = (90, 110, 60)        # its lower half, tinted by the table
+        mask = np.zeros((400, 600), bool)
+        mask[100:340, 250:350] = True
+        return image, mask
+
+    def test_the_table_reflection_is_taken_out_of_the_artifact(self):
+        image, mask = self.table_scene((60, 40, 90))        # a dark red jar
+        out = ds.remove_table_tint(image, mask)
+        lab_in = cv2.cvtColor(image, cv2.COLOR_BGR2LAB).astype(int)
+        lab_out = cv2.cvtColor(out, cv2.COLOR_BGR2LAB).astype(int)
+        self.assertGreater(lab_out[320, 300, 1], lab_in[320, 300, 1] + 10, "the lower part is less green")
+        np.testing.assert_array_equal(out[150, 300], image[150, 300], "the upper part keeps its colour")
+        np.testing.assert_array_equal(out[380, 20], image[380, 20], "outside the artifact nothing changes")
+
+    def test_an_artifact_of_the_table_colour_keeps_it(self):
+        image, mask = self.table_scene((120, 140, 30))      # a green bronze
+        np.testing.assert_array_equal(ds.remove_table_tint(image, mask), image)
+        grey = np.full((400, 600, 3), 150, np.uint8)
+        np.testing.assert_array_equal(ds.remove_table_tint(grey, mask), grey, "a grey table: no colour")
+
+    def test_the_second_pass_moves_a_leaked_edge_to_the_outline(self):
+        # the stereo leaked beside a thin neck into the backdrop and was sure foreground for GrabCut
+        image = np.full((600, 600, 3), (200, 190, 185), np.uint8)
+        image[250:560, 180:420] = (60, 40, 110)          # body
+        image[120:250, 270:330] = (60, 40, 110)          # neck
+        image[100:130, 250:340] = (60, 40, 110)          # lip
+        mask = np.zeros((600, 600), bool)
+        mask[250:560, 180:420] = True
+        mask[130:250, 270:360] = True                    # neck + backdrop on its right
+        mask[100:130, 250:330] = True                    # lip without its right end
+        out = ds.snap_edges(image, mask)
+        self.assertFalse(out[190, 350], "the backdrop beside the neck is gone")
+        self.assertTrue(out[115, 329] and out[115, 252], "the lip stays (its last few pixels may go with the stumps)")
+        self.assertTrue(out[400, 300] and out[180, 300], "body and neck stay")
+        cv2.setRNGSeed(123)
+        np.testing.assert_array_equal(ds.snap_edges(image, mask), out, "the same photo gives the same mask")
+        self.assertIs(ds.snap_edges(image, np.zeros((600, 600), bool)).any(), np.False_)
 
     def test_flatten_background(self):
         image = scene(640, 480)

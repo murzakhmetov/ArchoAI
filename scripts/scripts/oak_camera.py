@@ -14,6 +14,7 @@ The live window (main thread) calls ``read()``; ``shot()`` and ``lock_exposure()
 thread. Depth and IMU packets are collected by whichever call comes first, under a lock.
 """
 import collections
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -35,6 +36,24 @@ FPS = 8.0
 # reads and reports a lost camera. Without a window (start-up, scan_accuracy.py) it reads every frame.
 FOCUS_OWN_READ_AFTER = 0.4
 DEPTH_FRAMES = 5  # depth frames averaged (median) for one shot: less noise, fewer holes
+
+
+DEFAULT_WB_KELVIN = 6500
+
+
+def white_balance_kelvin():
+    """The fixed white balance of the colour camera in kelvin (SCAN_WB_KELVIN, default 6500), or None
+    for the camera's automatic one (SCAN_WB_KELVIN=auto). The automatic one, fooled by the green
+    turntable and a cool LED light, made a white sheet of paper read R 29 / B 253 and a maroon jar
+    blue; at 5000 K and above the paper had four times more red. What is left is taken out with the
+    white sheet calibration (white_card.py)."""
+    value = (os.getenv("SCAN_WB_KELVIN") or str(DEFAULT_WB_KELVIN)).strip().lower()
+    if value in ("auto", "0", "off", "none"):
+        return None
+    try:
+        return int(min(12000, max(1000, float(value))))
+    except ValueError:
+        return DEFAULT_WB_KELVIN
 
 
 @dataclass
@@ -167,6 +186,11 @@ class OakCamera:
         self.focused_lens = None
         self._sweep_box = None
         p.start()
+        self.wb_kelvin = white_balance_kelvin()
+        if self.wb_kelvin is not None:  # the live window shows the colours the scan will have
+            control = dai.CameraControl()
+            control.setManualWhiteBalance(self.wb_kelvin)
+            self._control.send(control)
         threading.Thread(target=self._focus_quietly, daemon=True).start()  # a sharp preview from the start
 
     # --- VideoCapture-like interface for the live window -------------------------------------------
@@ -343,7 +367,10 @@ class OakCamera:
         if lens is not None:
             control.setManualFocusRaw(float(lens))
         control.setAutoExposureLock(True)
-        control.setAutoWhiteBalanceLock(True)
+        if getattr(self, "wb_kelvin", None) is None:
+            control.setAutoWhiteBalanceLock(True)
+        else:
+            control.setManualWhiteBalance(self.wb_kelvin)
         self._control.send(control)
         time.sleep(0.3)
         return self._lens
@@ -358,7 +385,17 @@ class OakCamera:
     def unlock(self):
         control = dai.CameraControl()
         control.setAutoExposureLock(False)
-        control.setAutoWhiteBalanceLock(False)
+        if getattr(self, "wb_kelvin", None) is None:
+            control.setAutoWhiteBalanceLock(False)
+        self._control.send(control)
+
+    def set_exposure(self, microseconds=None, iso=100):
+        """Fixed exposure (white_card.py), or the automatic one again with microseconds=None."""
+        control = dai.CameraControl()
+        if microseconds is None:
+            control.setAutoExposureEnable()
+        else:
+            control.setManualExposure(int(microseconds), int(iso))
         self._control.send(control)
 
     # --- stills --------------------------------------------------------------------------------------

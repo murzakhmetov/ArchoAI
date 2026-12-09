@@ -1105,10 +1105,11 @@ def scan(table, view, camera=None):
     # photos are ready ~15 s sooner. Two workers: the camera and the turntable need a core too.
     analysis = ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS)
     pending = {}
+    sharp = set(tripo_views(list(range(SCAN_STEPS))).values())  # the second edge pass: Tripo's views only
 
     def on_shot(i, shot):
         if not isinstance(shot, (bytes, bytearray)):
-            pending[i] = analysis.submit(scan_views.analyze_shot, shot, i)
+            pending[i] = analysis.submit(scan_views.analyze_shot, shot, i, i in sharp)
 
     try:
         shots = capture_turn(table, view, camera, on_shot=on_shot)

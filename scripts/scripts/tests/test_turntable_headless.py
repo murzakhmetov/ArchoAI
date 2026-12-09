@@ -6,6 +6,7 @@ and so does the keyboard in a terminal.
 Run from scripts/scripts:  python -m pytest tests/test_turntable_headless.py -v
 """
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import subprocess
 import sys
 import time

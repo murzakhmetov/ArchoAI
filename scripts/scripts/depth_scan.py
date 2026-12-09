@@ -307,15 +307,32 @@ def measure(det, depth, K, up=None):
     t_contour = (plane + offset) / np.maximum(along, MIN_RAY_FORWARD)
     on_contour = rays * t_contour[:, None]
     points = np.where(good[:, None], rays * z[:, None], on_contour)[good | usable]
+    heights = points @ up
+    outline_height = float(np.percentile(heights, 99.5) - np.percentile(heights, 0.5))
     if det.plane is not None and own.sum() > 100:
         # the artifact stands on the turntable top: its height is how far its highest depth points
         # are above that plane (no guess about the outline needed)
         normal, level = det.plane
         height = float(np.percentile(rays[own] * z[own][:, None] @ normal - level, 99.5))
-        return height, width
-    heights = points @ up
-    height = float(np.percentile(heights, 99.5) - np.percentile(heights, 0.5))
-    return height, width
+        # A glossy thin neck often has no stereo depth: then the highest depth point is its shoulder.
+        # One jar gave 98 mm in five views of a turn and 117 mm in the sixth (and 117 mm in every view
+        # of the turn before); the outline said 121-129 mm in all of them. combine() leaves such a view
+        # out of the height.
+        return Measurement(height, width, top_missing=height < TOP_SEEN_SHARE * outline_height)
+    return Measurement(outline_height, width)
+
+
+TOP_SEEN_SHARE = 0.9  # depth height below this share of the outline height: the depth missed the top
+
+
+class Measurement(tuple):
+    """(height_mm, visible_width_mm) of one view; top_missing: its height comes from depth that did
+    not reach the artifact's top (see measure)."""
+
+    def __new__(cls, height, width, top_missing=False):
+        self = super().__new__(cls, (height, width))
+        self.top_missing = bool(top_missing)
+        return self
 
 
 def combine(measurements):
@@ -328,6 +345,8 @@ def combine(measurements):
     heights = [m[0] for m in measurements if m is not None]
     if not heights:
         return None
+    seen = [m[0] for m in measurements if m is not None and not getattr(m, "top_missing", False)]
+    heights = seen or heights  # views whose depth missed the top only when no other view has it
     widths = []
     if n % 2 == 0:
         for i in range(n // 2):
@@ -346,18 +365,15 @@ TABLE_SHADOW_MIN_CHROMA = 8  # ... that still have this much colour
 TABLE_SHADOW_DARKER = 12     # ... and are this much darker (Lab L) than the table
 
 
-def table_like(small, seed=None):
-    """Pixels of the turntable's colour (bool, size of ``small``), or none when the table is grey /
-    white or has the artifact's colour. The table colour is the most common saturated hue in the
-    lower part of the picture (the turntable top fills it); only the colour (Lab a, b) counts, not the
-    lightness, so the artifact's shadow on the table is still table."""
+def table_colour(small, lab=None):
+    """Lab colour (OpenCV 0..255 scale) of the turntable top, or None when the table is grey / white
+    or not found: the most common saturated hue in the lower part of the picture (see table_like)."""
     sh, sw = small.shape[:2]
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     lower = hsv[int(sh * 0.4):]
     saturated = (lower[:, :, 1] > 70) & (lower[:, :, 2] > 40)
-    none = np.zeros((sh, sw), bool)
     if saturated.sum() < 0.03 * lower.shape[0] * lower.shape[1]:
-        return none
+        return None
     # A desk lit by a tinted lamp is "saturated" too, in nearly the turntable's hue (a cyan room light:
     # desk hue 99, S 176; green turntable hue 91, S 250): the median of both is neither colour, and the
     # table was then ignored. A painted turntable is far more saturated: use only that when it is there.
@@ -369,9 +385,23 @@ def table_like(small, seed=None):
     smooth = np.convolve(np.concatenate([hist[-15:], hist, hist[:15]]), np.ones(31), mode="same")[15:-15]
     peak = int(np.argmax(smooth))  # hue is circular (0..179); the window is +-15
     in_peak = saturated & (np.abs((hue - peak + 90) % 180 - 90) <= 15)
-    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32) if lab is None else lab
     colour = np.median(lab[int(sh * 0.4):][in_peak], axis=0)
     if np.hypot(colour[1] - 128, colour[2] - 128) < 12:  # a grey / white table: colour says nothing
+        return None
+    return colour
+
+
+def table_like(small, seed=None):
+    """Pixels of the turntable's colour (bool, size of ``small``), or none when the table is grey /
+    white or has the artifact's colour. The table colour is the most common saturated hue in the
+    lower part of the picture (the turntable top fills it); only the colour (Lab a, b) counts, not the
+    lightness, so the artifact's shadow on the table is still table."""
+    sh, sw = small.shape[:2]
+    none = np.zeros((sh, sw), bool)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    colour = table_colour(small, lab)
+    if colour is None:
         return none
     if seed is not None and seed.any():
         art = np.median(lab[seed > 0], axis=0)
@@ -483,6 +513,7 @@ def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, g
     if sure_fg.any() and (gc == cv2.GC_BGD).any():
         try:
             bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+            cv2.setRNGSeed(0)  # GrabCut seeds its colour models at random: same photo, same mask
             cv2.grabCut(small, gc, None, bgd, fgd, iterations, cv2.GC_INIT_WITH_MASK)
             refined = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
             # the depth seed bleeds onto the table at the artifact's foot (and overrides the table
@@ -504,6 +535,73 @@ def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, g
     result = cv2.morphologyEx(result, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     full = cv2.resize(result * 255, (w, h), interpolation=cv2.INTER_LINEAR)
     return cv2.GaussianBlur(full, (0, 0), max(1.0, w / 2000)) > 127
+
+
+SNAP_WORK_WIDTH = 700   # second GrabCut pass: the artifact's own crop at this width (~2.5 s on the Pi 5)
+SNAP_BAND_SHARE = 0.08  # ... the edge of the first mask may move by this share of that width
+
+
+def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share=SNAP_BAND_SHARE):
+    """mask with its edge moved to the colour edge of the photo, by a second GrabCut on a crop around
+    the artifact (about three times the detail of refine_mask, which works on the whole photo). The
+    depth seed of refine_mask is sure foreground there, and at a thin neck the stereo leaks beside it
+    into the backdrop: on a jar it added backdrop on one side of the neck and missed the lip on the
+    other, and Tripo built a crooked neck. Here only the inside of the mask (shrunk by the band) is
+    sure; table colour and everything beyond the band are background. Returns mask itself when the
+    result is not sane (area off by more than a quarter) or GrabCut fails."""
+    if mask is None or not mask.any():
+        return mask
+    h, w = image.shape[:2]
+    step = 4 if min(h, w) >= 400 else 1
+    ys, xs = np.nonzero(mask[:: step, :: step])
+    if xs.size < 20:
+        return mask
+    x0, x1, y0, y1 = xs.min() * step, xs.max() * step + step, ys.min() * step, ys.max() * step + step
+    mx, my = int((x1 - x0) * 0.12), int((y1 - y0) * 0.12)
+    x0, y0, x1, y1 = max(0, x0 - mx), max(0, y0 - my), min(w, x1 + mx), min(h, y1 + my)
+    crop_img = image[y0:y1, x0:x1]
+    scale = min(1.0, work_width / crop_img.shape[1])
+    size = (max(1, round(crop_img.shape[1] * scale)), max(1, round(crop_img.shape[0] * scale)))
+    small = cv2.resize(crop_img, size, interpolation=cv2.INTER_AREA)
+    inside = cv2.resize(mask[y0:y1, x0:x1].astype(np.uint8), size, interpolation=cv2.INTER_NEAREST)
+    band = max(3, int(band_share * size[0]))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band + 1, 2 * band + 1))
+    sure = cv2.erode(inside, kernel)
+    if not sure.any():
+        return mask
+    gc = np.where(cv2.dilate(inside, kernel) > 0, np.where(inside > 0, cv2.GC_PR_FGD, cv2.GC_PR_BGD),
+                  cv2.GC_BGD).astype(np.uint8)
+    gc[sure > 0] = cv2.GC_FGD
+    # In front of the turntable the edge stays as refine_mask found it: a glaze there mirrors the table,
+    # most at the outline, and its colour edge is no outline (the jar's foot came out narrow). Only
+    # where the backdrop is behind it (above the table's far edge) may the edge move.
+    table_rows = np.nonzero(table_like(small, inside).sum(1) > 0.05 * size[0])[0]
+    if table_rows.size:
+        below = np.zeros_like(inside, dtype=bool)
+        below[table_rows[0]:] = True
+        gc[below & (inside > 0)] = cv2.GC_FGD
+        gc[below & (inside == 0)] = cv2.GC_BGD
+    try:
+        bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        cv2.setRNGSeed(0)  # GrabCut seeds its colour models at random: same photo, same mask
+        cv2.grabCut(small, gc, None, bgd, fgd, iterations, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return mask
+    out = np.isin(gc, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+    count, labels = cv2.connectedComponents(out)
+    keep = np.unique(labels[(sure > 0) & (out > 0)])
+    out = np.isin(labels, keep[keep > 0]).astype(np.uint8)
+    found = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    filled = np.zeros_like(out)
+    cv2.drawContours(filled, found[0] if len(found) == 2 else found[1], -1, 1, -1)  # highlights, stripes
+    filled = drop_thin_parts(filled, sure, protect=inside).astype(np.uint8)  # backdrop strips beside it
+    if not 0.75 < filled.sum() / max(1, inside.sum()) < 1.25:
+        return mask
+    full = cv2.resize(filled * 255, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+    full = cv2.GaussianBlur(full, (0, 0), max(1.0, (x1 - x0) / 1500)) > 127
+    result = np.zeros_like(mask, dtype=bool)
+    result[y0:y1, x0:x1] = full
+    return result
 
 
 def colour_mask(image, work_width=1000, iterations=5):
@@ -570,8 +668,131 @@ def square_box(masks, shape, margin=0.12):
 
 
 def crop(image, box):
+    """image[box]; a box that reaches past the photo (centred_box) is filled with zeros there."""
     x0, y0, x1, y1 = box
-    return image[y0:y1, x0:x1]
+    h, w = image.shape[:2]
+    if x0 >= 0 and y0 >= 0 and x1 <= w and y1 <= h:
+        return image[y0:y1, x0:x1]
+    out = np.zeros((y1 - y0, x1 - x0) + image.shape[2:], image.dtype)
+    sx0, sy0, sx1, sy1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
+    if sx1 > sx0 and sy1 > sy0:
+        out[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = image[sy0:sy1, sx0:sx1]
+    return out
+
+
+def centred_box(mask, box):
+    """box (same size) moved so the artifact is in its middle. The artifact seldom stands exactly on
+    the turntable's axis, so in one shared box it shifts left and right from view to view (by ~6 %
+    of the picture between the left and the right view of a jar). Tripo takes every view as the
+    artifact seen from the middle, and such shifts made the model a little crooked. The 1st-99th
+    percentile of the mask ignores a stray speck. The box may reach past the photo (crop() pads)."""
+    if mask is None or not mask.any():
+        return box
+    step = 4 if min(mask.shape) >= 400 else 1
+    ys, xs = np.nonzero(mask[:: step, :: step])
+    if xs.size < 20:
+        return box
+    cx = (np.percentile(xs, 1) + np.percentile(xs, 99)) / 2 * step
+    cy = (np.percentile(ys, 1) + np.percentile(ys, 99)) / 2 * step
+    side_x, side_y = box[2] - box[0], box[3] - box[1]
+    x0, y0 = int(round(cx - side_x / 2)), int(round(cy - side_y / 2))
+    return x0, y0, x0 + side_x, y0 + side_y
+
+
+TINT_OWN_SHARE = 0.15  # an artifact with more of its upper part in the table's hue keeps its colour
+TINT_MIN_CHROMA = 8    # ... (Lab a/b units toward the table colour)
+
+
+def remove_table_tint(image, mask):
+    """image with the turntable's colour taken out of the artifact where it stands in front of the
+    table. A glaze mirrors the table below it: the lower half of a maroon jar came out teal on a
+    green-cyan table, and so did its 3D model. Only the part of each pixel's colour (Lab a/b) that
+    points toward the table colour is removed, with a soft start at the table's far edge; other colours
+    stay. Nothing changes when the table is grey, not found, or when the artifact's upper part already
+    has the table's hue (a green bronze on a green table keeps its green)."""
+    if mask is None or not mask.any():
+        return image
+    h, w = image.shape[:2]
+    width = min(600, w)
+    small = cv2.resize(image, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+    colour = table_colour(small)
+    if colour is None:
+        return image
+    rows = np.nonzero(table_like(small).sum(1) > 0.05 * width)[0]
+    if not rows.size:
+        return image
+    edge = int(rows[0] * h / small.shape[0])
+    step = 4 if min(h, w) >= 400 else 1
+    ys, xs = np.nonzero(mask[:: step, :: step])
+    if xs.size < 20:
+        return image
+    x0, x1 = xs.min() * step, min(w, xs.max() * step + step)
+    y0, y1 = ys.min() * step, min(h, ys.max() * step + step)
+    if edge >= y1:
+        return image
+    direction = np.array([colour[1] - 128, colour[2] - 128], np.float32)
+    direction /= np.linalg.norm(direction)
+    region = image[y0:y1, x0:x1]
+    inside = mask[y0:y1, x0:x1]
+    lab = cv2.cvtColor(region, cv2.COLOR_BGR2LAB).astype(np.float32)
+    toward = (lab[:, :, 1] - 128) * direction[0] + (lab[:, :, 2] - 128) * direction[1]
+    split = edge - y0 if edge - y0 > 0.15 * (y1 - y0) else int(0.4 * (y1 - y0))
+    upper = inside.copy()
+    upper[split:] = False
+    if upper.sum() < 100 or (toward[upper] > TINT_MIN_CHROMA).mean() > TINT_OWN_SHARE:
+        return image
+    ramp = max(1, int(0.05 * (y1 - y0)))
+    weight = np.clip((np.arange(y1 - y0, dtype=np.float32) - (edge - y0 - ramp)) / (2 * ramp), 0, 1)[:, None]
+    remove = np.maximum(toward, 0) * weight * inside
+    lab[:, :, 1] -= remove * direction[0]
+    lab[:, :, 2] -= remove * direction[1]
+    fixed = cv2.cvtColor(np.clip(lab + 0.5, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+    out = image.copy()
+    target = out[y0:y1, x0:x1]
+    changed = remove > 0
+    target[changed] = fixed[changed]
+    return out
+
+
+WB_MAX_GAIN = 2.0  # a backdrop that needs more than this per colour channel is no grey backdrop
+
+
+def white_balance_gains(image, mask, max_gain=WB_MAX_GAIN):
+    """(B, G, R) gains that make the backdrop above the artifact grey, or None (no usable backdrop).
+    The OAK-D's automatic white balance, locked for the turn, left a venue's cool LED light and the
+    green table strongly blue: a white wall at B 230 / R 119, a maroon jar at B 117 / R 60, and
+    Tripo made the jar blue. Its manual setting goes to 6500 K at most, still blue. The backdrop
+    above the artifact is used, not the floor: the floor around the table is green from the table.
+    The brighter half of the backdrop is taken (no dark cables or gaps, nothing clipped)."""
+    if mask is None or not mask.any():
+        return None
+    top = int(np.argmax(mask.any(1)))
+    h, w = image.shape[:2]
+    if top < h * 0.05:
+        return None
+    region = image[:top]
+    width = min(400, w)
+    small = cv2.resize(region, (width, max(1, round(top * width / w))), interpolation=cv2.INTER_AREA)
+    pixels = small.reshape(-1, 3).astype(np.float32)
+    brightest = pixels.max(1)
+    ok = (brightest < 250) & (brightest > 60)
+    if ok.sum() < 0.1 * len(pixels):
+        return None
+    light = pixels.mean(1)
+    ok &= light >= np.percentile(light[ok], 50)
+    grey = pixels[ok].mean(0)
+    gains = grey[1] / np.maximum(grey, 1.0)
+    if gains.max() > max_gain or gains.min() < 1.0 / max_gain:
+        return None
+    return gains
+
+
+def apply_gains(image, gains):
+    """image with its B, G and R multiplied by gains (clipped at 255); image itself when gains is None."""
+    if gains is None:
+        return image
+    table = np.stack([np.clip(np.arange(256) * g + 0.5, 0, 255) for g in gains], 1).astype(np.uint8)
+    return cv2.LUT(image, table.reshape(1, 256, 3))
 
 
 def cutout_webp(image, mask, box, max_side=1024, quality=92):

@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import struct
 import sys
 import types

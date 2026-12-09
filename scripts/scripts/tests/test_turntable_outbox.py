@@ -13,6 +13,7 @@ import http.server
 import io
 import json
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import re
 import runpy
 import shutil

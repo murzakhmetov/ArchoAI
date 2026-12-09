@@ -7,6 +7,7 @@ they are there. Plain sweeps instead of hypothesis: CI installs only requirement
 Run from scripts/scripts:  python -m pytest tests/test_depth_scan_geometry.py -q
 """
 import os
+os.environ["SCAN_WHITE_CARD"] = "/nonexistent/white_balance.json"  # tests never use the Pi's own calibration
 import sys
 import unittest
 

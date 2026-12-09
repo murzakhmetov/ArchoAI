@@ -12,12 +12,15 @@ that holds it in every view. Without it (USB webcam) the photos are used as they
 """
 import math
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
 import depth_scan as ds
+import white_card
+from oak_camera import white_balance_kelvin
 
 CRACK_SIZE = (512, 512)  # DeepCrack resolution for a square crop of the artifact (3.5 s on the Pi 5)
 TRIPO_MAX_BYTES = 19_000_000  # Tripo accepts up to 20 MB per photo
@@ -104,14 +107,18 @@ class ViewResult:
     note: str = None
 
 
-def analyze_shot(shot, index=0):
-    """Decode, find, cut out and measure one OAK-D view (~2.5 s on the Pi 5, GrabCut most of it)."""
+def analyze_shot(shot, index=0, sharp=True):
+    """Decode, find, cut out and measure one OAK-D view (~2.5 s on the Pi 5, GrabCut most of it).
+    sharp: also the second GrabCut pass on the edge (depth_scan.snap_edges, ~2.3 s): needed only for
+    the views Tripo gets."""
     image = cv2.imdecode(np.frombuffer(shot.jpeg, np.uint8), cv2.IMREAD_COLOR)
     unsure = getattr(shot, "depth_stale", False) or getattr(shot, "up_assumed", False)
     # A depth frame older than the photo, or a guessed gravity axis, would give a wrong size: none.
     det = None if unsure else ds.find_object(shot.depth, shot.intrinsics, shot.up)
     if det is not None:
         mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
+        if sharp:
+            mask = ds.snap_edges(image, mask)  # a sharper edge (a thin neck); see there
         measurement = ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up)
         note = None
         if measurement is None:
@@ -123,6 +130,36 @@ def analyze_shot(shot, index=0):
     return ViewResult(image, None, ds.colour_mask(image), None,
                       f"view {index + 1}: depth/IMU not fresh, no size" if unsure else
                       f"view {index + 1}: no depth (camera closer than 20 cm or the artifact out of view)")
+
+
+def table_tint_on():
+    """SCAN_TABLE_TINT=0 keeps the turntable's reflection on the artifact (depth_scan.remove_table_tint)."""
+    return (os.getenv("SCAN_TABLE_TINT") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def white_balance(images, masks, log=None):
+    """Gains for every view of one turn (one light, one fixed camera setting): the white sheet
+    calibration (white_card.py) when there is one for the camera's white balance setting, else the
+    median of the views' backdrop gains (depth_scan.white_balance_gains), or None.
+    SCAN_WHITE_BALANCE=0: None."""
+    if (os.getenv("SCAN_WHITE_BALANCE") or "1").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    calibrated = white_card.load(white_balance_kelvin())
+    if calibrated is not None:
+        if log is not None:
+            log(f"  Colour: white sheet calibration (red x{calibrated[2]:.2f}, blue x{calibrated[0]:.2f}).")
+        return calibrated
+    found = [ds.white_balance_gains(image, mask) for image, mask in zip(images, masks) if mask is not None]
+    found = [g for g in found if g is not None]
+    if not found:
+        return None
+    gains = np.median(np.array(found), axis=0)
+    if np.all(np.abs(gains - 1.0) < 0.04):
+        return None  # already grey: leave the photos as the camera took them
+    if log is not None:
+        log(f"  Colour: white balance from the backdrop (red x{gains[2]:.2f}, blue x{gains[0]:.2f}); "
+            f"a white sheet calibration (white_card.py) is more exact.")
+    return gains
 
 
 def gemini_jpeg(image, box):
@@ -140,23 +177,34 @@ def prepare(shots, log=print, analyzed=None, tripo_indexes=None):
     if not shots or isinstance(shots[0], (bytes, bytearray)):
         return from_webcam(shots)
     if analyzed is None:
-        analyzed = [analyze_shot(shot, i) for i, shot in enumerate(shots)]
+        analyzed = [analyze_shot(shot, i, sharp=tripo_indexes is None or i in tripo_indexes)
+                    for i, shot in enumerate(shots)]
     images = [r.image for r in analyzed]
     detections = [r.detection for r in analyzed]
     masks = [r.mask for r in analyzed]
     measurements = [r.measurement for r in analyzed]
     notes = [r.note for r in analyzed if r.note]
     found = [m for m in masks if m is not None]
+    gains = white_balance(images, masks, log)
+    tint = table_tint_on()
+    if gains is not None or tint:
+        def colour(pair):
+            image, mask = pair
+            image = ds.apply_gains(image, gains)
+            return ds.remove_table_tint(image, mask) if tint else image
+        with ThreadPoolExecutor(max_workers=3) as pool:  # OpenCV leaves the GIL: ~0.3 s a view at once
+            images = list(pool.map(colour, zip(images, masks)))
     box = ds.square_box(found, images[0].shape)
     photos = [ds.jpeg(ds.crop(image, box)) for image in images]
 
     tripo = []
     for i, (image, mask) in enumerate(zip(images, masks)):
         if mask is not None and (tripo_indexes is None or i in tripo_indexes):
+            own = ds.centred_box(mask, box)  # the artifact in the middle of every view (see there)
             if TRIPO_IMAGE_FORMAT == "webp":
-                cut = ds.cutout_webp(image, mask, box, max_side=TRIPO_MAX_SIDE)
+                cut = ds.cutout_webp(image, mask, own, max_side=TRIPO_MAX_SIDE)
             else:
-                cut = ds.cutout_png(image, mask, box, max_side=TRIPO_MAX_SIDE)
+                cut = ds.cutout_png(image, mask, own, max_side=TRIPO_MAX_SIDE)
             if len(cut) <= TRIPO_MAX_BYTES:
                 tripo.append((cut, f"view_{i + 1}.{TRIPO_IMAGE_FORMAT}", f"image/{TRIPO_IMAGE_FORMAT}"))
                 continue
