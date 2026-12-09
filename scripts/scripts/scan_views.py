@@ -162,6 +162,35 @@ def white_balance(images, masks, log=None):
     return gains
 
 
+def without_backdrop(shots, images, detections, masks, measurements, tripo_indexes=None, log=None):
+    """Masks (and sizes) with the room behind the turntable taken out where GrabCut caught it
+    (depth_scan.backdrop_leaks: the other views of the turn show that pixel as unchanged backdrop).
+    Only the views Tripo gets are corrected; all views serve as reference. SCAN_BACKDROP_CHECK=0: off."""
+    if (os.getenv("SCAN_BACKDROP_CHECK") or "1").strip().lower() in ("0", "false", "no", "off"):
+        return masks, measurements
+    seeds = [None if det is None else det.mask for det in detections]
+    views = [i for i in range(len(masks)) if detections[i] is not None
+             and (tripo_indexes is None or i in tripo_indexes)]
+    try:
+        leaks = ds.backdrop_leaks(images, masks, seeds, views=views)
+    except (cv2.error, ValueError) as error:  # a check, never a reason to lose the scan
+        if log is not None:
+            log(f"  Backdrop check skipped: {error}")
+        return masks, measurements
+    masks, measurements = list(masks), list(measurements)
+    for i, leak in enumerate(leaks):
+        if leak is None:
+            continue
+        before = int(masks[i].sum())
+        masks[i] = ds.without_leak(masks[i], leak, seeds[i])
+        shot = shots[i]
+        measurements[i] = ds.measure(ds.with_mask(detections[i], masks[i]), shot.depth, shot.intrinsics, shot.up)
+        if log is not None:
+            log(f"  View {i + 1}: {100 * (before - int(masks[i].sum())) / max(1, before):.1f}% of the cut-out was "
+                f"the room behind the turntable (the other views show it there), taken out.")
+    return masks, measurements
+
+
 def gemini_jpeg(image, box):
     """The square crop for Gemini, at most GEMINI_MAX_SIDE pixels (see there)."""
     square = ds.crop(image, box)
@@ -183,6 +212,7 @@ def prepare(shots, log=print, analyzed=None, tripo_indexes=None):
     detections = [r.detection for r in analyzed]
     masks = [r.mask for r in analyzed]
     measurements = [r.measurement for r in analyzed]
+    masks, measurements = without_backdrop(shots, images, detections, masks, measurements, tripo_indexes, log)
     notes = [r.note for r in analyzed if r.note]
     found = [m for m in masks if m is not None]
     gains = white_balance(images, masks, log)

@@ -185,6 +185,102 @@ class CutoutTests(unittest.TestCase):
         self.assertFalse(table[180, 200], "the artifact")
         self.assertFalse(table[20, 20], "the desk")
 
+    def test_the_table_mirrored_on_a_glaze_is_the_artifact_not_the_table(self):
+        # measured on a maroon jar: table L 160 a -41; its shadow L 102-125, the same green; the jar's
+        # lower edge L 80-112, a -12..-26 (the table mirrored), behind a sharp step from the lit table
+        small = np.zeros((300, 400, 3), np.uint8)
+        small[:] = (200, 200, 205)                                                   # grey room
+        cv2.ellipse(small, (200, 220), (190, 70), 0, 0, 360, (146, 172, 19), -1)    # lit turntable
+        shadow = np.zeros((300, 400), np.uint8)
+        cv2.ellipse(shadow, (200, 262), (70, 18), 0, 0, 360, 255, -1)
+        shadow = cv2.GaussianBlur(shadow, (0, 0), 8) / 255.0                         # a soft shadow
+        small[:] = (small * (1 - 0.35 * shadow[..., None])).astype(np.uint8)
+        small[70:250, 140:260] = (70, 51, 44)                                        # the dark jar
+        small[150:250, 140:156] = (96, 100, 34)                                      # its edges mirror
+        small[150:250, 244:260] = (96, 100, 34)                                      # the table
+        seed = np.zeros((300, 400), np.uint8)
+        seed[90:230, 165:235] = 1
+        table = ds.table_like(small, seed)
+        self.assertTrue(table[200, 60], "the lit turntable")
+        self.assertTrue(table[262, 200], "the soft shadow in front of the jar")
+        self.assertFalse(table[200, 147] or table[200, 252], "the mirrored band is the jar")
+        self.assertFalse(table[200, 200], "the jar")
+        mask = ds.refine_mask(cv2.resize(small, (1000, 750), interpolation=cv2.INTER_NEAREST),
+                              seed.astype(bool))
+        width = np.count_nonzero(mask[int(200 * 2.5)])
+        self.assertGreater(width, 0.9 * 120 * 2.5, "the cut-out keeps the jar's full width at its foot")
+
+    def test_a_lit_floor_of_the_table_colour_behind_the_table_stays_background(self):
+        small = np.zeros((300, 400, 3), np.uint8)
+        small[:] = (235, 225, 170)                                                   # cyan floor
+        small[:60] = (240, 235, 235)
+        cv2.ellipse(small, (200, 220), (190, 70), 0, 0, 360, (150, 165, 0), -1)
+        cv2.ellipse(small, (200, 220), (190, 70), 0, 0, 360, (60, 70, 0), 2)         # its rim: an edge
+        small[255:285, 20:70] = (150, 165, 0)       # floor in the table's colour, beyond the rim, as light
+        small[60:210, 150:250] = (60, 40, 90)
+        seed = np.zeros((300, 400), np.uint8)
+        seed[80:200, 170:230] = 1
+        table = ds.table_like(small, seed)
+        self.assertTrue(table[240, 60], "the turntable")
+        self.assertTrue(table[270, 45], "as light as the table: still the table's colour, not the artifact")
+
+    @staticmethod
+    def turn_scene(views=6, noise_seed=0):
+        """One turn of a round maroon jar with light rings on a green turntable, a light shelf edge in
+        the room behind it at the jar's shoulder: the same photo every view (a round jar), sensor noise."""
+        rng = np.random.default_rng(noise_seed)
+        base = np.full((750, 1000, 3), (200, 200, 205), np.uint8)
+        base[300:340] = (236, 230, 238)                                               # the shelf edge
+        cv2.ellipse(base, (500, 600), (480, 160), 0, 0, 360, (146, 172, 19), -1)      # the turntable
+        base[150:620, 400:600] = (70, 51, 44)                                         # the jar
+        base[250:270, 400:600] = (225, 215, 228)                                      # its light rings
+        base[350:370, 400:600] = (225, 215, 228)
+        images = [np.clip(base + rng.normal(0, 1.5, base.shape), 0, 255).astype(np.uint8) for _ in range(views)]
+        jar = np.zeros((750, 1000), bool)
+        jar[150:620, 400:600] = True
+        seed = np.zeros((750, 1000), bool)
+        seed[200:580, 430:570] = True
+        return images, jar, seed
+
+    def test_the_room_caught_in_one_view_is_taken_out(self):
+        images, jar, seed = self.turn_scene()
+        masks = [jar.copy() for _ in images]
+        masks[2][300:340, 600:700] = True   # GrabCut took the shelf edge for a light ring: a "handle"
+        leaks = ds.backdrop_leaks(images, masks, [seed] * len(images))
+        self.assertEqual([i for i, leak in enumerate(leaks) if leak is not None], [2])
+        self.assertGreater(leaks[2][300:340, 610:700].mean(), 0.9)
+        self.assertFalse(leaks[2][jar].any(), "nothing of the jar")
+        fixed = ds.without_leak(masks[2], leaks[2], seed)
+        self.assertLess(np.count_nonzero(fixed ^ jar), 0.01 * jar.sum())
+
+    def test_a_part_only_one_view_sees_sideways_stays(self):
+        images, jar, seed = self.turn_scene()
+        masks = [jar.copy() for _ in images]
+        images[0][280:360, 600:680] = (40, 60, 90)   # a handle, turned toward the camera in the others
+        masks[0][280:360, 600:680] = True
+        leaks = ds.backdrop_leaks(images, masks, [seed] * len(images))
+        self.assertTrue(all(leak is None for leak in leaks))
+
+    def test_wrong_masks_in_a_few_views_take_nothing_from_the_others(self):
+        images, jar, seed = self.turn_scene()
+        masks = [jar.copy() for _ in images]
+        for i in (4, 5):
+            masks[i][150:300, 520:600] = False   # two views lost the jar's shoulder
+        for i in (3, 4, 5):
+            masks[i][540:620] = False            # three lost its foot (in front of the table)
+        leaks = ds.backdrop_leaks(images, masks, [seed] * len(images), views=[0, 1, 2])
+        self.assertTrue(all(leak is None for leak in leaks))
+
+    def test_a_clipped_highlight_stays_white_after_the_white_balance(self):
+        image = np.full((40, 40, 3), (200, 120, 110), np.uint8)   # a cool light on a maroon glaze
+        image[10:20, 10:20] = 255                                  # its shine, clipped
+        image[25:30, 25:30] = (250, 248, 246)                      # almost clipped
+        fixed = ds.apply_gains(image, (0.67, 1.0, 1.06))
+        self.assertEqual(fixed[15, 15].tolist(), [255, 255, 255], "no yellow speck")
+        near = fixed[27, 27].astype(int)
+        self.assertLess(near.max() - near.min(), 30, "nearly clipped: nearly grey")
+        self.assertEqual(fixed[35, 35].tolist(), [134, 120, 117], "the rest as before")
+
     def test_colour_mask_without_depth(self):
         mask = ds.colour_mask(scene(1600, 1200))
         self.assertIsNotNone(mask)
@@ -312,9 +408,9 @@ class CutoutTests(unittest.TestCase):
 
     def table_scene(self, artifact_top):
         image = np.full((400, 600, 3), (200, 200, 200), np.uint8)
-        cv2.ellipse(image, (300, 330), (290, 80), 0, 0, 360, (150, 165, 0), -1)   # green-cyan turntable
-        image[100:200, 250:350] = artifact_top
-        image[200:340, 250:350] = (90, 110, 60)        # its lower half, tinted by the table
+        cv2.ellipse(image, (300, 330), (290, 100), 0, 0, 360, (150, 165, 0), -1)  # green-cyan turntable
+        image[100:250, 250:350] = artifact_top
+        image[250:340, 250:350] = (90, 110, 60)        # its part in front of the table, tinted by it
         mask = np.zeros((400, 600), bool)
         mask[100:340, 250:350] = True
         return image, mask

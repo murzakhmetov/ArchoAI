@@ -420,7 +420,32 @@ def table_like(small, seed=None):
         turn = np.abs((np.degrees(np.arctan2(b, a)) - hue + 180) % 360 - 180)
         shadow = lab[:, :, 0] < colour[0] - TABLE_SHADOW_DARKER  # a shadow is darker than the table
         near |= shadow & (turn < TABLE_HUE_DEGREES) & (np.hypot(a, b) > TABLE_SHADOW_MIN_CHROMA)
-    return near
+    return near & ~mirrored_table(lab, near, colour)
+
+
+TABLE_EDGE_STEP = 4.0  # Lab lightness per pixel (smoothed, at ~1000 px width): an outline, not a shadow
+
+
+def mirrored_table(lab, near, colour):
+    """The part of ``near`` (table colour) that is the table mirrored on the artifact, not the table:
+    darker than the table and cut off from the lit table top by a sharp lightness edge. A glaze mirrors
+    the table at its lower edge, so that band has the table's hue; it was taken for the table's shadow
+    and a jar came out ~50 px (full photo) too narrow at its foot, with a step under its shoulder, and
+    Tripo modelled that. The artifact's outline there is a sharp edge (~13 lightness per pixel); a shadow
+    on the table fades into the lit top (~1-2 per pixel) and stays table, so does a lit table part
+    behind an edge (the floor around the turntable may have its colour too)."""
+    light = lab[:, :, 0]
+    smooth = cv2.GaussianBlur(light, (0, 0), 1.0)
+    step = np.hypot(cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3)) / 8
+    edge = cv2.dilate((step > TABLE_EDGE_STEP).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    darker = light < colour[0] - TABLE_SHADOW_DARKER
+    lit = near & ~darker & ~edge
+    if not lit.any():
+        return np.zeros_like(near)
+    count, labels = cv2.connectedComponents((near & ~edge).astype(np.uint8))
+    reached = np.unique(labels[lit])
+    reached = reached[reached > 0]
+    return near & darker & ~np.isin(labels, reached)
 
 
 def drop_thin_parts(mask, keep_touching=None, share=0.2, protect=None, protect_share=0.3):
@@ -539,6 +564,7 @@ def refine_mask(image, coarse, work_width=1000, iterations=5, background=None, g
 
 SNAP_WORK_WIDTH = 700   # second GrabCut pass: the artifact's own crop at this width (~2.5 s on the Pi 5)
 SNAP_BAND_SHARE = 0.08  # ... the edge of the first mask may move by this share of that width
+SNAP_HAIRLINE = 5       # ... and lines thinner than this many pixels there are taken off
 
 
 def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share=SNAP_BAND_SHARE):
@@ -595,6 +621,12 @@ def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share
     filled = np.zeros_like(out)
     cv2.drawContours(filled, found[0] if len(found) == 2 else found[1], -1, 1, -1)  # highlights, stripes
     filled = drop_thin_parts(filled, sure, protect=inside).astype(np.uint8)  # backdrop strips beside it
+    # A hairline left along a shelf edge (given back above when the first mask had the strip there):
+    # Tripo made a thin fin of it. Nothing of an artifact is this thin (~1 mm), so it goes; the outline
+    # right at the body is kept.
+    hair = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (SNAP_HAIRLINE, SNAP_HAIRLINE))
+    body = cv2.morphologyEx(filled, cv2.MORPH_OPEN, hair)
+    filled = filled & cv2.dilate(body, np.ones((3, 3), np.uint8))
     if not 0.75 < filled.sum() / max(1, inside.sum()) < 1.25:
         return mask
     full = cv2.resize(filled * 255, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
@@ -602,6 +634,133 @@ def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share
     result = np.zeros_like(mask, dtype=bool)
     result[y0:y1, x0:x1] = full
     return result
+
+
+BACKDROP_WORK_WIDTH = 1000  # the views of one turn compared at this width
+BACKDROP_SAME = 8.0         # Lab distance (after a slight blur): the same backdrop in two photos of a turn
+BACKDROP_MIN_SHARE = 0.002  # of the mask: smaller pieces along the outline are noise
+BACKDROP_MAX_SHARE = 0.10   # more would be no leak but wrong masks in other views: then nothing is taken
+
+
+def table_far_edge(small, mask):
+    """The row of the turntable's far edge in every column of ``small`` (float array), or None. Taken
+    from the table colour (table_like) left and right of the artifact, which hides the edge's middle:
+    a parabola through it (the edge of a round top is an ellipse in the photo)."""
+    near = table_like(small, mask)
+    if not near.any():
+        return None
+    near = cv2.morphologyEx(near.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(near)
+    if count < 2:
+        return None
+    top = labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    h, w = top.shape
+    first = np.argmax(top, axis=0)
+    hidden = cv2.dilate(mask.astype(np.uint8), np.ones((1, 2 * (w // 50) + 1), np.uint8)).any(axis=0)
+    use = top.any(axis=0) & ~hidden & (first > 0)  # an edge at row 0 is the photo's edge, not the table's
+    if use.sum() < 0.1 * w:
+        return None
+    x, y = np.nonzero(use)[0].astype(np.float64), first[use].astype(np.float64)
+    for _ in range(3):
+        coef = np.polyfit(x, y, 2)
+        off = np.abs(np.polyval(coef, x) - y)
+        keep = off <= max(2.0, 3 * np.median(off))
+        x, y = x[keep], y[keep]
+    if len(x) < 0.1 * w or np.median(np.abs(np.polyval(coef, x) - y)) > 3:
+        return None
+    return np.polyval(coef, np.arange(w))
+
+
+def backdrop_leaks(images, masks, seeds=None, views=None, work_width=BACKDROP_WORK_WIDTH):
+    """For views of one turn (fixed camera and exposure, the room standing still, only the turntable
+    turning): the part of every view's mask that is the room behind the turntable (bool, photo size;
+    None when nothing is). GrabCut sometimes takes a light strip of the room at the artifact's side
+    for a light part of the artifact (a maroon jar with light rings: a "handle" from a shelf edge, and
+    Tripo modelled it). Where other views see that pixel outside their mask, with the same colour,
+    it is backdrop in this view too; a handle that only this view sees sideways has its own colour
+    there and stays. Safe guards: only above the turntable's far edge (in front of the table a round
+    artifact looks the same in every view, and a view whose mask lost the artifact's foot would take
+    it from the others too); only what all views that leave it out see alike, and at least three of
+    them for some of it (two wrong masks are not enough); never the depth seed; nothing if the result
+    would be large. seeds: the depth seed of every view (any size) or None; views: indexes to look
+    at (default all)."""
+    n = len(images)
+    present = [i for i in range(n) if images[i] is not None and masks[i] is not None]
+    result = [None] * n
+    if len(present) < 3:
+        return result
+    h, w = images[present[0]].shape[:2]
+    sh = int(round(h * work_width / w))
+    labs, smalls, small_masks, outs = {}, {}, {}, {}
+    for i in present:
+        if images[i].shape[:2] != (h, w) or masks[i].shape[:2] != (h, w):
+            return result  # not one turn of one camera
+        small = cv2.resize(images[i], (work_width, sh), interpolation=cv2.INTER_AREA)
+        smalls[i] = small
+        labs[i] = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32), (0, 0), 1.5)
+        small_masks[i] = cv2.resize(masks[i].astype(np.uint8), (work_width, sh), interpolation=cv2.INTER_NEAREST) > 0
+        outs[i] = cv2.dilate(small_masks[i].astype(np.uint8), np.ones((5, 5), np.uint8)) == 0
+    for i in present if views is None else [v for v in views if v in labs]:
+        mask = small_masks[i]
+        area = int(mask.sum())
+        edge = table_far_edge(smalls[i], mask)
+        if not area or edge is None:
+            continue
+        rows = np.arange(sh)[:, None]
+        candidate = mask & (rows < edge[None, :] - 2)
+        if seeds is not None and seeds[i] is not None:
+            seed = cv2.resize(seeds[i].astype(np.uint8), (work_width, sh), interpolation=cv2.INTER_NEAREST) > 0
+            candidate &= ~seed
+        if not candidate.any():
+            continue
+        n_out = np.zeros((sh, work_width), np.int32)
+        n_same = np.zeros_like(n_out)
+        for j in present:
+            if j == i:
+                continue
+            same = np.linalg.norm(labs[i] - labs[j], axis=2) < BACKDROP_SAME
+            n_out += outs[j]
+            n_same += outs[j] & same
+        alike = candidate & (n_out >= 2) & (n_same == n_out)
+        alike = cv2.morphologyEx(alike.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        sure = (alike > 0) & (n_out >= 3)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(alike, connectivity=8)
+        ids = np.unique(labels[sure])
+        ids = [k for k in ids[ids > 0] if stats[k, cv2.CC_STAT_AREA] >= BACKDROP_MIN_SHARE * area]
+        if not ids:
+            continue
+        leak = np.isin(labels, ids)
+        if leak.sum() > BACKDROP_MAX_SHARE * area:
+            continue
+        full = cv2.resize(leak.astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_LINEAR) > 127
+        result[i] = full & masks[i]
+    return result
+
+
+def without_leak(mask, leak, seed=None):
+    """``mask`` without ``leak`` (backdrop_leaks): what is left connected to the depth seed (else the
+    biggest part), thin rests at the cut taken off too."""
+    if leak is None or not leak.any():
+        return mask
+    left = (mask & ~leak).astype(np.uint8)
+    h, w = left.shape
+    ys, xs = np.nonzero(leak)
+    k = max(3, int(round(0.01 * w)) | 1)  # a sliver of a few pixels along the cut
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    zone = cv2.dilate(leak.astype(np.uint8), kernel, iterations=3) > 0
+    opened = cv2.morphologyEx(left, cv2.MORPH_OPEN, kernel) > 0
+    left[zone & ~opened] = 0
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(left)
+    if count < 2:
+        return mask
+    ids = None
+    if seed is not None:
+        seed = cv2.resize(seed.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0
+        ids = np.unique(labels[seed & (left > 0)])
+        ids = ids[ids > 0]
+    if ids is None or not len(ids):
+        ids = [1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))]
+    return np.isin(labels, ids)
 
 
 def colour_mask(image, work_width=1000, iterations=5):
@@ -787,12 +946,25 @@ def white_balance_gains(image, mask, max_gain=WB_MAX_GAIN):
     return gains
 
 
+HIGHLIGHT_FROM = 235  # a channel above this is near clipping: the white balance fades into plain white
+
+
 def apply_gains(image, gains):
-    """image with its B, G and R multiplied by gains (clipped at 255); image itself when gains is None."""
+    """image with its B, G and R multiplied by gains (clipped at 255); image itself when gains is None.
+    A clipped highlight (255, 255, 255) is white whatever the light's colour was; the gains would make
+    it coloured (blue x0.67: yellow, and Tripo painted a glaze's shine as yellow specks). From
+    HIGHLIGHT_FROM to 255 in the brightest channel the pixel goes over into grey of that brightness."""
     if gains is None:
         return image
     table = np.stack([np.clip(np.arange(256) * g + 0.5, 0, 255) for g in gains], 1).astype(np.uint8)
-    return cv2.LUT(image, table.reshape(1, 256, 3))
+    out = cv2.LUT(image, table.reshape(1, 256, 3))
+    peak = image.max(axis=2)
+    ys, xs = np.nonzero(peak > HIGHLIGHT_FROM)
+    if ys.size:
+        top = peak[ys, xs].astype(np.float32)
+        share = ((top - HIGHLIGHT_FROM) / (255 - HIGHLIGHT_FROM))[:, None]
+        out[ys, xs] = np.clip(out[ys, xs] * (1 - share) + top[:, None] * share + 0.5, 0, 255).astype(np.uint8)
+    return out
 
 
 def cutout_webp(image, mask, box, max_side=1024, quality=92):
