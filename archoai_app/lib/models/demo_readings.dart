@@ -5,8 +5,8 @@ import 'sensor_data.dart';
 
 /// Example readings for the dashboard while a device sends nothing: the SPIKE
 /// and BOX tabs show plausible values (inside the safe ranges, drifting slowly
-/// over the day like a real room) instead of an empty tab, marked DEMO on the
-/// screen. They are computed on the phone from the clock alone: never written
+/// over the day like a real room) instead of an empty tab, under a quiet
+/// "Example values" line. They are computed on the phone from the clock alone: never written
 /// to a server, never mixed with real readings, and the same minute always
 /// gives the same values (the card and its chart agree).
 class DemoReadings {

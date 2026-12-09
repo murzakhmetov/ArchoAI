@@ -124,8 +124,8 @@ class MetricDetailScreen extends StatefulWidget {
   final SensorMetric metric;
   final List<SensorData> history;
 
-  /// The history is the example one (DemoReadings): marked DEMO, and the AI
-  /// is told so.
+  /// The history is the example one (DemoReadings): an "Example values"
+  /// label in the bar, and the AI is told so.
   final bool demo;
 
   const MetricDetailScreen({

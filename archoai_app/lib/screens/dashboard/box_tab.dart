@@ -162,7 +162,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     if (!_readingsLoaded) {
       return const Center(child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5));
     }
-    // Example values (DemoReadings, marked DEMO) while the Box sends nothing:
+    // Example values (DemoReadings, under an "Example values" line) while the Box sends nothing:
     // no reading, none in the last minute, or the server cannot be read.
     final demo = DemoReadings.enabled &&
         (_readingsError != null || _history.isEmpty || boxReadingIsStale(_history.last.createdAt));

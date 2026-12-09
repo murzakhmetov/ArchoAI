@@ -1,5 +1,5 @@
 // While a device sends nothing, the SPIKE and BOX tabs show example values
-// (DemoReadings) marked DEMO instead of an empty tab. The values look like a
+// (DemoReadings) under a quiet "Example values" line instead of an empty tab. The values look like a
 // real room's: inside the safe ranges, NORMAL, drifting slowly. They come from
 // the clock alone, so nothing is ever written anywhere, and real readings end
 // the example values at once.
@@ -11,6 +11,7 @@ import 'package:archoai_app/screens/dashboard/box_tab.dart';
 import 'package:archoai_app/screens/dashboard/dashboard_screen.dart';
 import 'package:archoai_app/services/box_readings_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -143,10 +144,10 @@ void main() {
   });
 
   group('SPIKE tab', () {
-    testWidgets('no reading at all: example values marked DEMO instead of an empty tab', (tester) async {
+    testWidgets('no reading at all: example values, said so in the status line', (tester) async {
       await _pumpDashboard(tester, _Spike(const []));
       expect(find.byKey(const Key('demo-badge')), findsOneWidget);
-      expect(find.text('Пример значений: SPIKE сейчас не передаёт данные'), findsOneWidget);
+      expect(find.text('Пример значений · SPIKE не передаёт данные'), findsOneWidget);
       expect(find.text('Нет данных с датчиков'), findsNothing);
       expect(find.text('--'), findsNothing, reason: 'every card has a value');
       _expectShown((t) => DemoReadings.spikeAt(t).temperature.toStringAsFixed(1));
@@ -168,11 +169,21 @@ void main() {
       expect(find.text('--'), findsNothing);
     });
 
-    testWidgets('a fresh real reading is shown as it is, without DEMO', (tester) async {
+    testWidgets('a fresh real reading is shown as it is, without the example line', (tester) async {
       await _pumpDashboard(tester, _Spike([_real(DateTime.now().subtract(const Duration(seconds: 6)))]));
       expect(find.byKey(const Key('demo-badge')), findsNothing);
       expect(find.text('27.3'), findsOneWidget);
       expect(find.text('880'), findsOneWidget);
+    });
+
+    testWidgets('the detail screen of an example metric says so too, and draws the day', (tester) async {
+      await _pumpDashboard(tester, _Spike(const []));
+      await tester.tap(find.text('ТЕМПЕРАТУРА ВОЗДУХА'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Пример значений'), findsOneWidget);
+      expect(find.byType(LineChart), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('switched off: the tab says there is no data, as before', (tester) async {
@@ -184,10 +195,10 @@ void main() {
   });
 
   group('BOX tab', () {
-    testWidgets('no reading: example values marked DEMO', (tester) async {
+    testWidgets('no reading: example values, said so at the top', (tester) async {
       await _pumpBox(tester, const []);
       expect(find.byKey(const Key('demo-badge')), findsOneWidget);
-      expect(find.text('Пример значений: Box сейчас не передаёт данные'), findsOneWidget);
+      expect(find.text('Пример значений · Box не передаёт данные'), findsOneWidget);
       expect(find.text('Нет данных с ESP32 (Box)'), findsNothing);
       _expectShown((t) => DemoReadings.boxAt(t).temperature.toStringAsFixed(1));
       _expectShown((t) => DemoReadings.boxAt(t).humidity.toStringAsFixed(1));

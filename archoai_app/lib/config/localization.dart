@@ -154,7 +154,7 @@ abstract class AppStrings {
   String dataServerNoLink(String error);
   String firebaseNoLink(String error);
   String get noBoxData;
-  String get demoChip;
+  String get demoShort;
   String get demoSpikeNote;
   String get demoBoxNote;
   String get boxWritesTable;
@@ -431,9 +431,9 @@ class RuStrings extends AppStrings {
   @override String dataServerNoLink(String error) => 'Нет связи с сервером данных: $error';
   @override String firebaseNoLink(String error) => 'Нет связи с Firebase: $error';
   @override String get noBoxData => 'Нет данных с ESP32 (Box)';
-  @override String get demoChip => 'ДЕМО';
-  @override String get demoSpikeNote => 'Пример значений: SPIKE сейчас не передаёт данные';
-  @override String get demoBoxNote => 'Пример значений: Box сейчас не передаёт данные';
+  @override String get demoShort => 'Пример значений';
+  @override String get demoSpikeNote => 'Пример значений · SPIKE не передаёт данные';
+  @override String get demoBoxNote => 'Пример значений · Box не передаёт данные';
   @override String get boxWritesTable => 'ESP32 пишет показания в таблицу box_data';
   @override String get boxDataLivesOn => 'Данные Box хранятся на сервере, к которому подключена коробка';
   @override String boxAppIsOn(String host) => ' (сейчас приложение на: $host)';
@@ -725,9 +725,9 @@ class EnStrings extends AppStrings {
   @override String dataServerNoLink(String error) => 'No connection to the data server: $error';
   @override String firebaseNoLink(String error) => 'No connection to Firebase: $error';
   @override String get noBoxData => 'No data from the ESP32 (Box)';
-  @override String get demoChip => 'DEMO';
-  @override String get demoSpikeNote => 'Example values: the SPIKE sends no data right now';
-  @override String get demoBoxNote => 'Example values: the Box sends no data right now';
+  @override String get demoShort => 'Example values';
+  @override String get demoSpikeNote => 'Example values · the SPIKE sends no data';
+  @override String get demoBoxNote => 'Example values · the Box sends no data';
   @override String get boxWritesTable => 'The ESP32 writes its readings to the box_data table';
   @override String get boxDataLivesOn => 'Box data is stored on the server the box is connected to';
   @override String boxAppIsOn(String host) => ' (the app is now on: $host)';
