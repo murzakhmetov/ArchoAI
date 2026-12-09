@@ -118,7 +118,7 @@ def analyze_shot(shot, index=0, sharp=True):
     if det is not None:
         mask = ds.refine_mask(image, det.mask, background=det.background, table=det.table)
         if sharp:
-            mask = ds.snap_edges(image, mask)  # a sharper edge (a thin neck); see there
+            mask = ds.snap_edges(image, mask, seed=det.mask)  # a sharper edge (a thin neck); see there
         measurement = ds.measure(ds.with_mask(det, mask), shot.depth, shot.intrinsics, shot.up)
         note = None
         if measurement is None:

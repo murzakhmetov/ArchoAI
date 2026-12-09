@@ -318,7 +318,8 @@ def measure(det, depth, K, up=None):
         # One jar gave 98 mm in five views of a turn and 117 mm in the sixth (and 117 mm in every view
         # of the turn before); the outline said 121-129 mm in all of them. combine() leaves such a view
         # out of the height.
-        return Measurement(height, width, top_missing=height < TOP_SEEN_SHARE * outline_height)
+        return Measurement(height, width, top_missing=height < TOP_SEEN_SHARE * outline_height,
+                           outline=outline_height)
     return Measurement(outline_height, width)
 
 
@@ -329,9 +330,10 @@ class Measurement(tuple):
     """(height_mm, visible_width_mm) of one view; top_missing: its height comes from depth that did
     not reach the artifact's top (see measure)."""
 
-    def __new__(cls, height, width, top_missing=False):
+    def __new__(cls, height, width, top_missing=False, outline=None):
         self = super().__new__(cls, (height, width))
         self.top_missing = bool(top_missing)
+        self.outline = outline  # the height from the outline (see measure)
         return self
 
 
@@ -346,6 +348,11 @@ def combine(measurements):
     if not heights:
         return None
     seen = [m[0] for m in measurements if m is not None and not getattr(m, "top_missing", False)]
+    outlines = [m.outline for m in measurements if m is not None and getattr(m, "outline", None)]
+    if not seen and outlines:
+        # No view's depth reached the glossy top (a jar 115-120 mm tall came out 95 mm from depth after
+        # the camera was moved closer): the outline's height is far nearer.
+        heights = outlines
     heights = seen or heights  # views whose depth missed the top only when no other view has it
     widths = []
     if n % 2 == 0:
@@ -567,14 +574,15 @@ SNAP_BAND_SHARE = 0.08  # ... the edge of the first mask may move by this share 
 SNAP_HAIRLINE = 5       # ... and lines thinner than this many pixels there are taken off
 
 
-def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share=SNAP_BAND_SHARE):
+def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share=SNAP_BAND_SHARE, seed=None):
     """mask with its edge moved to the colour edge of the photo, by a second GrabCut on a crop around
     the artifact (about three times the detail of refine_mask, which works on the whole photo). The
     depth seed of refine_mask is sure foreground there, and at a thin neck the stereo leaks beside it
     into the backdrop: on a jar it added backdrop on one side of the neck and missed the lip on the
     other, and Tripo built a crooked neck. Here only the inside of the mask (shrunk by the band) is
     sure; table colour and everything beyond the band are background. Returns mask itself when the
-    result is not sane (area off by more than a quarter) or GrabCut fails."""
+    result is not sane (area off by more than a quarter) or GrabCut fails. seed: the depth seed (any
+    size): only a thin part it saw survives the cleanup (without it, anything inside mask does)."""
     if mask is None or not mask.any():
         return mask
     h, w = image.shape[:2]
@@ -620,7 +628,13 @@ def snap_edges(image, mask, work_width=SNAP_WORK_WIDTH, iterations=3, band_share
     found = cv2.findContours(out, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     filled = np.zeros_like(out)
     cv2.drawContours(filled, found[0] if len(found) == 2 else found[1], -1, 1, -1)  # highlights, stripes
-    filled = drop_thin_parts(filled, sure, protect=inside).astype(np.uint8)  # backdrop strips beside it
+    protect = inside
+    if seed is not None and np.any(seed):
+        # A white box behind a jar's shoulder came back as a flag on every view (it was in the first mask)
+        # and Tripo built white fins: only what the depth camera saw at the artifact is a real thin part.
+        full_seed = cv2.resize(seed.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
+        protect = cv2.resize(full_seed[y0:y1, x0:x1], size, interpolation=cv2.INTER_NEAREST)
+    filled = drop_thin_parts(filled, sure, protect=protect).astype(np.uint8)  # backdrop strips beside it
     # A hairline left along a shelf edge (given back above when the first mask had the strip there):
     # Tripo made a thin fin of it. Nothing of an artifact is this thin (~1 mm), so it goes; the outline
     # right at the body is kept.
@@ -640,6 +654,7 @@ BACKDROP_WORK_WIDTH = 1000  # the views of one turn compared at this width
 BACKDROP_SAME = 8.0         # Lab distance (after a slight blur): the same backdrop in two photos of a turn
 BACKDROP_MIN_SHARE = 0.002  # of the mask: smaller pieces along the outline are noise
 BACKDROP_MAX_SHARE = 0.10   # more would be no leak but wrong masks in other views: then nothing is taken
+BACKDROP_FOOT_FROM = 0.75   # the lowest quarter of the artifact (its foot) is never taken
 
 
 def table_far_edge(small, mask):
@@ -703,11 +718,19 @@ def backdrop_leaks(images, masks, seeds=None, views=None, work_width=BACKDROP_WO
     for i in present if views is None else [v for v in views if v in labs]:
         mask = small_masks[i]
         area = int(mask.sum())
-        edge = table_far_edge(smalls[i], mask)
-        if not area or edge is None:
+        if not area:
             continue
+        # Not at the foot: a glaze mirrors the turntable there the same way in every view, and a view
+        # whose mask lost the foot would take it from the others. Above the table's far edge (when it
+        # is seen) or above the lowest quarter of the artifact, whichever reaches lower: the camera
+        # may look so flat that the shoulder is level with the far edge.
+        mask_rows = np.nonzero(mask.any(axis=1))[0]
+        limit = np.full(work_width, mask_rows[0] + BACKDROP_FOOT_FROM * (mask_rows[-1] - mask_rows[0]))
+        edge = table_far_edge(smalls[i], mask)
+        if edge is not None:
+            limit = np.maximum(limit, edge - 2)
         rows = np.arange(sh)[:, None]
-        candidate = mask & (rows < edge[None, :] - 2)
+        candidate = mask & (rows < limit[None, :])
         if seeds is not None and seeds[i] is not None:
             seed = cv2.resize(seeds[i].astype(np.uint8), (work_width, sh), interpolation=cv2.INTER_NEAREST) > 0
             candidate &= ~seed
