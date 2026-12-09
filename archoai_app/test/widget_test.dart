@@ -9,10 +9,13 @@ import 'package:archoai_app/widgets/status_badge.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 Widget _host(Widget child) => MaterialApp(home: Scaffold(body: Center(child: child)));
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   group('StatusBadge', () {
     const styles = <(String, IconData, Color)>[
       ('CRITICAL', Icons.error_outline_rounded, AppColors.red),

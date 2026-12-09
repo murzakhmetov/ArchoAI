@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 final _cyrillic = RegExp(r'[Ѐ-ӿ]');
 
@@ -138,6 +139,8 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {

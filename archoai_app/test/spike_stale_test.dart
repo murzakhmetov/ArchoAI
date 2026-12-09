@@ -8,6 +8,7 @@ import 'package:archoai_app/services/box_readings_service.dart';
 import 'package:archoai_app/services/spike_data_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 class _Spike implements SpikeDataSource {
   _Spike(this.rows);
@@ -60,6 +61,8 @@ List<double> _cardOpacities(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   group('spikeStaleLabel', () {
     final now = DateTime(2026, 12, 5, 12, 0);
 

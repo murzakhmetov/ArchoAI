@@ -6,9 +6,11 @@ import 'package:intl/intl.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
 import '../../models/box_data.dart';
+import '../../models/demo_readings.dart';
 import '../../services/box_readings_service.dart';
 import '../../services/backend_service.dart';
 import '../../services/redact.dart';
+import '../../widgets/demo_badge.dart';
 import '../../widgets/metric_card.dart';
 
 const Duration _pollInterval = Duration(seconds: 3);
@@ -150,8 +152,8 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     }
   }
 
-  List<double> _sparkline(double Function(BoxReading) pick) {
-    final values = _history.map(pick).toList();
+  List<double> _sparkline(List<BoxReading> history, double Function(BoxReading) pick) {
+    final values = history.map(pick).toList();
     return values.length > _sparklinePoints ? values.sublist(values.length - _sparklinePoints) : values;
   }
 
@@ -160,7 +162,12 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
     if (!_readingsLoaded) {
       return const Center(child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5));
     }
-    final latest = _history.isEmpty ? null : _history.last;
+    // Example values (DemoReadings, marked DEMO) while the Box sends nothing:
+    // no reading, none in the last minute, or the server cannot be read.
+    final demo = DemoReadings.enabled &&
+        (_readingsError != null || _history.isEmpty || boxReadingIsStale(_history.last.createdAt));
+    final shown = demo ? DemoReadings.boxHistory(DateTime.now(), count: _sparklinePoints) : _history;
+    final latest = shown.isEmpty ? null : shown.last;
     return RefreshIndicator(
       onRefresh: _refresh,
       color: AppColors.cyan,
@@ -169,18 +176,21 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
         children: [
-          if (_readingsError != null) ...[
+          if (demo) ...[
+            DemoBadge(note: S.current.demoBoxNote),
+            const SizedBox(height: 12),
+          ] else if (_readingsError != null) ...[
             _ErrorBanner(text: S.current.dataServerNoLink('$_readingsError')),
             const SizedBox(height: 12),
           ],
           if (latest != null) ...[
-            if (boxStaleLabel(latest.createdAt) case final staleLabel?) ...[
-              _ErrorBanner(text: staleLabel),
+            if (!demo && boxStaleLabel(latest.createdAt) != null) ...[
+              _ErrorBanner(text: boxStaleLabel(latest.createdAt)!),
               const SizedBox(height: 12),
             ],
             // Dimmed while the numbers are old, so they are not read as current.
             Opacity(
-              opacity: boxReadingIsStale(latest.createdAt) ? 0.45 : 1.0,
+              opacity: !demo && boxReadingIsStale(latest.createdAt) ? 0.45 : 1.0,
               child: Column(
                 children: [
                   MetricCard(
@@ -189,7 +199,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
                     unit: '°C',
                     icon: Icons.thermostat_outlined,
                     accentColor: AppColors.cyan,
-                    sparklineData: _sparkline((r) => r.temperature),
+                    sparklineData: _sparkline(shown, (r) => r.temperature),
                   ),
                   const SizedBox(height: 12),
                   MetricCard(
@@ -198,7 +208,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
                     unit: '%',
                     icon: Icons.water_drop_outlined,
                     accentColor: AppColors.mint,
-                    sparklineData: _sparkline((r) => r.humidity),
+                    sparklineData: _sparkline(shown, (r) => r.humidity),
                   ),
                 ],
               ),

@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import '../../widgets/app_logo.dart';
 import '../../config/app_colors.dart';
 import '../../config/localization.dart';
+import '../../models/demo_readings.dart';
 import '../../models/sensor_data.dart';
 import '../../models/sensor_metric.dart';
 import '../../services/box_readings_service.dart';
 import '../../services/redact.dart';
 import '../../services/spike_data_source.dart';
+import '../../widgets/demo_badge.dart';
 import '../../widgets/metric_card.dart';
 import '../chat/ai_chat_screen.dart';
 import '../../widgets/glass_card.dart';
@@ -82,6 +84,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _pollingLatest = false;
   bool _loadingNow = false;
   int _failedLoads = 0;
+  List<SensorData>? _demoHistoryCache;
+
+  /// True while the tab shows example values (DemoReadings) instead of an
+  /// empty tab: the SPIKE sends nothing (no reading, none in the last two
+  /// minutes, or the server cannot be read). Real readings end it at once.
+  bool get _demo =>
+      DemoReadings.enabled &&
+      !_isLoading &&
+      (_error != null || _latestData == null || !isDeviceOnline(_latestData!.createdAt));
+
+  /// The example readings of the last 24 hours, made again once a minute.
+  List<SensorData> _demoHistory() {
+    final now = DateTime.now();
+    final cached = _demoHistoryCache;
+    if (cached != null && now.difference(cached.last.createdAt) < DemoReadings.step) return cached;
+    return _demoHistoryCache = DemoReadings.spikeHistory(now);
+  }
 
   @override
   void initState() {
@@ -240,10 +259,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return values.reversed.toList();
   }
 
-  void _navigateToDetail(SensorMetric metric) {
+  void _navigateToDetail(SensorMetric metric, List<SensorData> history, {bool demo = false}) {
     // No reading of this metric in the 24 hours (e.g. no soil sensor yet, or
     // the device was off): say so instead of doing nothing.
-    if (!_history.any((d) => metric.valueOf(d) != null)) {
+    if (!history.any((d) => metric.valueOf(d) != null)) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(S.current.noReadings24h)));
@@ -256,22 +275,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
         builder: (context) => MetricDetailScreen(
           metric: metric,
           // A snapshot: the live list keeps changing under the realtime stream.
-          history: List<SensorData>.unmodifiable(_history),
+          history: List<SensorData>.unmodifiable(history),
+          demo: demo,
         ),
       ),
     );
   }
 
-  Widget _buildMetricCard(SensorMetric metric) {
-    final value = metric.valueOf(_latestData!);
+  Widget _buildMetricCard(SensorMetric metric, SensorData latest, List<SensorData> history, bool demo) {
+    final value = metric.valueOf(latest);
     return MetricCard(
       title: metric.label,
       value: value == null ? '--' : value.toStringAsFixed(metric.decimals),
       unit: metric.unit,
       icon: metric.icon,
       accentColor: metric.color,
-      sparklineData: _extractSparkline(_history, metric),
-      onTap: () => _navigateToDetail(metric),
+      sparklineData: _extractSparkline(history, metric),
+      onTap: () => _navigateToDetail(metric, history, demo: demo),
     );
   }
 
@@ -296,13 +316,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  List<Widget> _buildMetricSection(String title, IconData icon, Iterable<SensorMetric> metrics) {
+  List<Widget> _buildMetricSection(String title, IconData icon, Iterable<SensorMetric> metrics,
+      SensorData latest, List<SensorData> history, bool demo) {
     return [
       _buildSectionHeader(title, icon),
       for (final metric in metrics) ...[
-        _buildMetricCard(metric),
+        _buildMetricCard(metric, latest, history, demo),
         const SizedBox(height: 12),
       ],
+    ];
+  }
+
+  /// The metric cards and the summary of [latest] and [history]: the real
+  /// readings, or with [demo] the example ones (never dimmed).
+  List<Widget> _buildReadings(SensorData latest, List<SensorData> history, {required bool demo}) {
+    return [
+      // Dimmed while the numbers are old, so they are not read as current
+      // (the cards stay tappable).
+      Opacity(
+        opacity: !demo && spikeStaleLabel(latest.createdAt) != null ? 0.45 : 1.0,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ..._buildMetricSection(
+              S.current.airSection,
+              Icons.air_rounded,
+              SensorMetric.values.where((m) => !m.isSoil),
+              latest,
+              history,
+              demo,
+            ),
+            const SizedBox(height: 4),
+            ..._buildMetricSection(
+              S.current.soilSection,
+              Icons.grass_rounded,
+              SensorMetric.values.where((m) => m.isSoil),
+              latest,
+              history,
+              demo,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 4),
+
+      // Summary card
+      GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              S.current.microclimateSummary,
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildSummaryRow(
+              S.current.dataPoints24h,
+              '${history.length}',
+              AppColors.textPrimary,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 100),
     ];
   }
 
@@ -434,6 +515,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildSpikeTab() {
+    final demo = _demo;
+    final demoHistory = demo ? _demoHistory() : null;
     return RefreshIndicator(
       onRefresh: _loadData,
       color: AppColors.cyan,
@@ -441,7 +524,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          if (_latestData != null)
+          if (demo)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+                child: DemoBadge(note: S.current.demoSpikeNote),
+              ),
+            )
+          else if (_latestData != null)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
@@ -456,6 +546,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: AppColors.cyan,
                   strokeWidth: 2.5,
                 ),
+              ),
+            )
+          else if (demoHistory != null)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate(_buildReadings(demoHistory.last, demoHistory, demo: true)),
               ),
             )
           else if (_error != null)
@@ -538,55 +635,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  // Dimmed while the numbers are old, so they are not read as
-                  // current (the cards stay tappable).
-                  Opacity(
-                    opacity: spikeStaleLabel(_latestData!.createdAt) != null ? 0.45 : 1.0,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ..._buildMetricSection(
-                          S.current.airSection,
-                          Icons.air_rounded,
-                          SensorMetric.values.where((m) => !m.isSoil),
-                        ),
-                        const SizedBox(height: 4),
-                        ..._buildMetricSection(
-                          S.current.soilSection,
-                          Icons.grass_rounded,
-                          SensorMetric.values.where((m) => m.isSoil),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-
-                  // Summary card
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          S.current.microclimateSummary,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSummaryRow(
-                          S.current.dataPoints24h,
-                          '${_history.length}',
-                          AppColors.textPrimary,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 100),
-                ]),
+                delegate: SliverChildListDelegate(_buildReadings(_latestData!, _history, demo: false)),
               ),
             ),
         ],

@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 const _token = 'TESTTOKEN-123';
 
@@ -45,6 +46,8 @@ void _tallScreen(WidgetTester tester) {
 }
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   group('BoxService errors', () {
     test('a failed request is a BoxServiceException without the token', () async {
       final service = BoxService(

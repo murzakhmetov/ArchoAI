@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 // A fresh report: an old updated_at shows the ESP32 as offline.
 final _nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -72,6 +73,8 @@ void _tallScreen(WidgetTester tester) {
 }
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   group('Box models', () {
     test('empty Firebase means fans off, auto mode, full power when switched on', () {
       final snap = FanSnapshot.fromJson(null);

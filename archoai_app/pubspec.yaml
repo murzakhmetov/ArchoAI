@@ -1,7 +1,7 @@
 name: archoai_app
 description: "ArchoAI - Archaeological Artifact Analysis"
 publish_to: 'none'
-version: 1.1.6+8
+version: 1.1.7+9
 
 environment:
   sdk: ^3.11.3

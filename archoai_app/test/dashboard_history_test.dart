@@ -14,6 +14,7 @@ import 'package:archoai_app/widgets/metric_card.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:archoai_app/models/demo_readings.dart';
 
 class _Spike implements SpikeDataSource {
   _Spike(this.rows, {List<SensorData>? history}) : historyRows = history ?? rows;
@@ -85,6 +86,8 @@ String _pointCount(WidgetTester tester) {
 }
 
 void main() {
+  // These tests check the tabs with real readings, or none: no example values.
+  DemoReadings.enabled = false;
   group('a failed first load (app-6)', () {
     testWidgets('is retried by itself: readings and realtime come back without a tap', (tester) async {
       _tallScreen(tester);
