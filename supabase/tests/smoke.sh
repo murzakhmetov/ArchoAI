@@ -177,8 +177,9 @@ must_fail "anon cannot link files" \
   "begin; set local role anon; select public.link_model_files(); rollback;" "permission denied"
 
 # 20261208000001: the scanner (anon) finishes a row it inserted early. Without the file these two fail with PGRST202/42883.
+# The id is given as a literal: anon cannot read artifacts, so a sub-select run as anon finds no row.
 ok_rows   "anon finishes a processing artifact with a scan model link, once" \
-  "begin; insert into public.artifacts(name,status) values ('smoke-fin','processing'); set local role anon; select public.finish_scan_artifact((select id from public.artifacts where name='smoke-fin'), 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as first, public.finish_scan_artifact((select id from public.artifacts where name='smoke-fin'), 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as again; rollback;" '"first": *true.*"again": *false|"again": *false.*"first": *true'
+  "begin; insert into public.artifacts(id,name,status) values ('5c0ffee0-0000-4000-8000-00000000f1a1','smoke-fin','processing'); set local role anon; select public.finish_scan_artifact('5c0ffee0-0000-4000-8000-00000000f1a1', 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as first, public.finish_scan_artifact('5c0ffee0-0000-4000-8000-00000000f1a1', 'http://x.test/storage/v1/object/public/models-01/artifact_model_1_ab12cd34.glb') as again; rollback;" '"first": *true.*"again": *false|"again": *false.*"first": *true'
 ok_rows   "the finish_scan_artifact probe (nil uuid) answers false" \
   "begin; set local role anon; select public.finish_scan_artifact('00000000-0000-0000-0000-000000000000') as probe; rollback;" '"probe": *false'
 must_fail "finish_scan_artifact refuses a link that is not a scan model" \
