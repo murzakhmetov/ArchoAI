@@ -550,6 +550,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             )
           else if (demoHistory != null)
             SliverPadding(
+              key: const Key('spike-example-readings'),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               sliver: SliverList(
                 delegate: SliverChildListDelegate(_buildReadings(demoHistory.last, demoHistory, demo: true)),

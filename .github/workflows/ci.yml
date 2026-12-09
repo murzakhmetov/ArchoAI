@@ -213,3 +213,5 @@ jobs:
           fi
       - name: flutter test
         run: flutter test
+      - name: flutter test (lab build without the example-values line)
+        run: flutter test --dart-define=HIDE_DEMO_LABEL=true --dart-define=EXPECT_LAB_BUILD=true test/demo_readings_test.dart

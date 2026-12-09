@@ -190,6 +190,7 @@ class _BoxTabState extends State<BoxTab> with WidgetsBindingObserver {
             ],
             // Dimmed while the numbers are old, so they are not read as current.
             Opacity(
+              key: demo ? const Key('box-example-readings') : null,
               opacity: !demo && boxReadingIsStale(latest.createdAt) ? 0.45 : 1.0,
               child: Column(
                 children: [
