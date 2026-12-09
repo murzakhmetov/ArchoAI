@@ -1105,7 +1105,10 @@ def scan(table, view, camera=None):
     # photos are ready ~15 s sooner. Two workers: the camera and the turntable need a core too.
     analysis = ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS)
     pending = {}
-    sharp = set(tripo_views(list(range(SCAN_STEPS))).values())  # the second edge pass: Tripo's views only
+    # the second edge pass in every view: Tripo's views need it, and the size from the outlines
+    # (turntable_axis) is measured in all of them (a backdrop strip left in an unsharpened view made
+    # a round jar 105 x 96 mm)
+    sharp = set(range(SCAN_STEPS))
 
     def on_shot(i, shot):
         if not isinstance(shot, (bytes, bytearray)):

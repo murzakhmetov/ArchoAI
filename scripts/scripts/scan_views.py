@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 import depth_scan as ds
+import turntable_axis
 import white_card
 from oak_camera import white_balance_kelvin
 
@@ -191,6 +192,35 @@ def without_backdrop(shots, images, detections, masks, measurements, tripo_index
     return masks, measurements
 
 
+def axis_dimensions(shots, images, masks, dimensions, log=None):
+    """dimensions from the outlines around the turntable's axis (turntable_axis.sizes: no depth of the
+    artifact itself, which misses a glossy top) instead of the depth measurement, when the turntable's
+    rim is found and the result is not far off the depth's. SCAN_AXIS_SIZE=0: depth only."""
+    if (os.getenv("SCAN_AXIS_SIZE") or "1").strip().lower() in ("0", "false", "no", "off"):
+        return dimensions
+    try:
+        found = turntable_axis.sizes(shots, images, masks)
+    except (cv2.error, ValueError, np.linalg.LinAlgError) as error:
+        if log is not None:
+            log(f"  Size from the turntable axis skipped: {error}")
+        return dimensions
+    if found is None:
+        return dimensions
+    views = [(h, w) for h, w in zip(*found)]
+    axis = ds.combine([None if h is None or w is None else (h, w) for h, w in views])
+    if axis is None:
+        return dimensions
+    if dimensions and not 0.7 < axis[2] / max(dimensions[2], 1e-6) < 1.5:
+        if log is not None:
+            log(f"  Size from the turntable axis ({axis[2]:.0f} mm tall) too far from the depth's "
+                f"({dimensions[2]:.0f} mm): the depth's is kept.")
+        return dimensions
+    if log is not None and dimensions:
+        log(f"  Size from the outlines around the turntable axis: height {axis[2]:.0f} mm "
+            f"(depth alone: {dimensions[2]:.0f} mm).")
+    return axis
+
+
 def gemini_jpeg(image, box):
     """The square crop for Gemini, at most GEMINI_MAX_SIDE pixels (see there)."""
     square = ds.crop(image, box)
@@ -206,7 +236,7 @@ def prepare(shots, log=print, analyzed=None, tripo_indexes=None):
     if not shots or isinstance(shots[0], (bytes, bytearray)):
         return from_webcam(shots)
     if analyzed is None:
-        analyzed = [analyze_shot(shot, i, sharp=tripo_indexes is None or i in tripo_indexes)
+        analyzed = [analyze_shot(shot, i, sharp=True)  # every view: the outline sizes use all (see run_scan)
                     for i, shot in enumerate(shots)]
     images = [r.image for r in analyzed]
     detections = [r.detection for r in analyzed]
@@ -255,6 +285,7 @@ def prepare(shots, log=print, analyzed=None, tripo_indexes=None):
         crack_real_size = (round(side_mm, 1), round(side_mm, 1))
 
     dimensions = ds.combine(measurements)
+    dimensions = axis_dimensions(shots, images, masks, dimensions, log)
     on_table = sum(1 for det in detections if det is not None and det.plane is not None)
     tilts = [ds.tilt_degrees(s.up) for s in shots if getattr(s, "up", None) is not None]
     tilt = float(np.median(tilts)) if tilts else None
